@@ -4210,31 +4210,10 @@ html[data-theme="dark"] #article.wiki-content details.opennamu_TOC{
 }
 
 
-/* Bridge the reference skin to AonWiki's existing renderer classes. */
+
+
+/* AonWiki compatibility bridge */
 #article.wiki-content.wiki[data-wiki]{overflow:hidden}
-#article.wiki-content.wiki[data-wiki] p{margin-top:0;margin-bottom:1rem}
-#article.wiki-content.wiki[data-wiki] h1,
-#article.wiki-content.wiki[data-wiki] h2,
-#article.wiki-content.wiki[data-wiki] h3,
-#article.wiki-content.wiki[data-wiki] h4,
-#article.wiki-content.wiki[data-wiki] h5,
-#article.wiki-content.wiki[data-wiki] h6{border-bottom:1px solid light-dark(#ccc,#383b40);margin:1.2em 0 .8em;padding-bottom:5px}
-#article.wiki-content.wiki[data-wiki] h1{font-size:2em}
-#article.wiki-content.wiki[data-wiki] h2{font-size:1.8em}
-#article.wiki-content.wiki[data-wiki] h3{font-size:1.6em}
-#article.wiki-content.wiki[data-wiki] h4{font-size:1.4em}
-#article.wiki-content.wiki[data-wiki] h5{font-size:1.2em}
-#article.wiki-content.wiki[data-wiki] h6{font-size:1em}
-#article.wiki-content.wiki[data-wiki] .wiki-numbered-list,
-#article.wiki-content.wiki[data-wiki] .wiki-unordered-list{margin:.4em 0 .4em 1.5em;padding-left:.5rem}
-#article.wiki-content.wiki[data-wiki] .wiki-numbered-list li,
-#article.wiki-content.wiki[data-wiki] .wiki-unordered-list li{margin:.4em 0}
-#article.wiki-content.wiki[data-wiki] .wiki-bracket-table,
-#article.wiki-content.wiki[data-wiki] table.wiki-table{border-collapse:collapse;background-color:light-dark(#f5f5f5,#2d2f34)}
-#article.wiki-content.wiki[data-wiki] .wiki-bracket-table td,
-#article.wiki-content.wiki[data-wiki] .wiki-bracket-table th,
-#article.wiki-content.wiki[data-wiki] table.wiki-table td,
-#article.wiki-content.wiki[data-wiki] table.wiki-table th{border:1px solid light-dark(#ddd,#383b40);padding:5px 10px}
-#article.wiki-content.wiki[data-wiki] pre{background-color:light-dark(#eee,#2d2f34);border:1px solid light-dark(#ddd,#383b40);border-radius:3px;overflow-x:auto;padding:7px}
-#article.wiki-content.wiki[data-wiki] .wiki-quote{background:light-dark(#eee,#2d2f34);border:2px dashed light-dark(#ccc,#383b40);border-left:5px solid light-dark(#71bc6d,#666c75);display:table;margin:1em 0;padding:1em}
-#article.wiki-content.wiki[data-wiki] .wiki-list-end-divider{border:0;border-top:.0625rem solid light-dark(#ccc,#383b40);height:0;margin:.5em 0}
+#article.wiki-content.wiki[data-wiki] img{max-width:100%}
+#article.wiki-content.wiki[data-wiki] .wiki-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media screen and (max-width:727.98px){#article.wiki-content.wiki[data-wiki]{font-size:15px}.wiki[data-wiki] .wiki-table{max-width:none}.wiki[data-wiki] .wiki-table-wrap{margin-left:calc(-1 * var(--article-padding-x,0px));margin-right:calc(-1 * var(--article-padding-x,0px));padding-left:var(--article-padding-x,0px);padding-right:var(--article-padding-x,0px)}}
