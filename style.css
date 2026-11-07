@@ -4212,6 +4212,8 @@ html[data-theme="dark"] #article.wiki-content details.opennamu_TOC{
 
 
 
+
+
 /* AonWiki compatibility bridge */
 #article.wiki-content.wiki[data-wiki]{overflow:hidden}
 #article.wiki-content.wiki[data-wiki] img{max-width:100%}
