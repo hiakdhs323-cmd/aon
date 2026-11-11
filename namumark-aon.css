@@ -1,3 +1,21 @@
+:root {
+  color-scheme: light dark;
+}
+
+@media print {
+  :root { color-scheme: light; }
+}
+
+/* Browser/renderer color-scheme controls light/dark; AonWiki does not select a theme. */
+.theseed-dark-mode .namumark-wasm-content .wiki-theme-dark {
+  display: inline-block;
+}
+
+/* The renderer skin decides which theme asset is visible when its upstream marker is present. */
+.theseed-dark-mode .namumark-wasm-content .wiki-theme-dark {
+  display: none;
+}
+
 /* AonWiki host integration: keep the renderer palette/layout intact. */
 .namumark-wasm-content{box-sizing:border-box;min-width:0;overflow:hidden;}
 .namumark-wasm-content img{max-width:100%;}
