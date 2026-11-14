@@ -265,11 +265,11 @@ html[data-theme="dark"] .official-status{border-color:#356f68;background:#203b38
 .wiki-content h2{margin:23px 0 10px;padding:0 0 5px;border-bottom:1px solid var(--wiki-border-strong);font-size:20px;font-weight:600;color:var(--wiki-text)}
 .wiki-content .wiki-heading-number,.wiki-content .wiki-heading-number-label{color:var(--wiki-link)!important;text-decoration:none!important}
 .wiki-content .wiki-heading-text{color:var(--wiki-text)!important}
-#article.wiki-content a.wiki-heading-number,
-#article.wiki-content a.wiki-heading-number:visited,
-#article.wiki-content a.wiki-heading-number:hover,
-#article.wiki-content a.wiki-heading-number:focus{color:var(--wiki-link)!important;text-decoration:none!important}
-#article.wiki-content .wiki-heading-text{color:var(--wiki-text)!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) a.wiki-heading-number,
+:is(#article.wiki-content,.editor-preview.wiki-content) a.wiki-heading-number:visited,
+:is(#article.wiki-content,.editor-preview.wiki-content) a.wiki-heading-number:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) a.wiki-heading-number:focus{color:var(--wiki-link)!important;text-decoration:none!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-heading-text{color:var(--wiki-text)!important}
 .wiki-content h3{margin:19px 0 8px;padding:0 0 4px;border-bottom:1px solid var(--wiki-border);font-size:17px;font-weight:600}
 .wiki-content h4{margin:19px 0 8px;padding:0 0 4px;border-bottom:1px solid var(--wiki-border);font-size:19px;font-weight:600}
 .wiki-content h5{margin:17px 0 7px;font-size:17px;font-weight:700}
@@ -790,26 +790,26 @@ html[data-theme="dark"] .legacy-wiki-content th{background:var(--wiki-panel-soft
 }
 
 /* Final article layout fixes. Keep article prose compact and lists flush with prose. */
-#article.wiki-content {
+:is(#article.wiki-content,.editor-preview.wiki-content) {
   font-size:13px !important;
   line-height:1.65 !important;
 }
-#article.wiki-content ul,
-#article.wiki-content ol {
+:is(#article.wiki-content,.editor-preview.wiki-content) ul,
+:is(#article.wiki-content,.editor-preview.wiki-content) ol {
   margin:7px 0 14px 0 !important;
   padding-left:0 !important;
   list-style-position:inside !important;
 }
-#article.wiki-content li {
+:is(#article.wiki-content,.editor-preview.wiki-content) li {
   margin-left:0 !important;
   padding-left:0 !important;
 }
-#article.wiki-content li > ul,
-#article.wiki-content li > ol {
+:is(#article.wiki-content,.editor-preview.wiki-content) li > ul,
+:is(#article.wiki-content,.editor-preview.wiki-content) li > ol {
   margin-left:1em !important;
   padding-left:0 !important;
 }
-#article.wiki-content hr.wiki-list-end-divider {
+:is(#article.wiki-content,.editor-preview.wiki-content) hr.wiki-list-end-divider {
   display:block !important;
   box-sizing:border-box !important;
   width:100% !important;
@@ -819,8 +819,8 @@ html[data-theme="dark"] .legacy-wiki-content th{background:var(--wiki-panel-soft
   border:0 !important;
   border-top:1px solid var(--wiki-border-strong) !important;
 }
-#article.wiki-content .namumark_legacy_TOC,
-#article.wiki-content .namumark_legacy_TOC_fold {
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_fold {
   margin:8px 0 12px !important;
   padding:6px 12px 8px !important;
   line-height:1.35 !important;
@@ -828,50 +828,50 @@ html[data-theme="dark"] .legacy-wiki-content th{background:var(--wiki-panel-soft
 
 
 /* AonWiki final article layout: prose and top-level lists share one left edge. */
-#article.wiki-content { --wiki-article-size:12px; font-size:12px !important; line-height:1.62 !important; }
-#article.wiki-content p { font-size:12px !important; line-height:1.62 !important; }
-#article.wiki-content > ul,#article.wiki-content > ol,#article.wiki-content .wiki-unordered-list,#article.wiki-content .wiki-numbered-list {
+:is(#article.wiki-content,.editor-preview.wiki-content) { --wiki-article-size:12px; font-size:12px !important; line-height:1.62 !important; }
+:is(#article.wiki-content,.editor-preview.wiki-content) p { font-size:12px !important; line-height:1.62 !important; }
+:is(#article.wiki-content,.editor-preview.wiki-content) > ul,:is(#article.wiki-content,.editor-preview.wiki-content) > ol,:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-unordered-list,:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-numbered-list {
  box-sizing:border-box !important; margin:6px 0 12px !important; padding:0 !important; list-style-position:inside !important;
 }
-#article.wiki-content li { margin-left:0 !important; padding-left:0 !important; font-size:12px !important; line-height:1.62 !important; }
-#article.wiki-content li[style*="margin-left"] { margin-left:0 !important; }
-#article.wiki-content hr.wiki-list-end-divider {
+:is(#article.wiki-content,.editor-preview.wiki-content) li { margin-left:0 !important; padding-left:0 !important; font-size:12px !important; line-height:1.62 !important; }
+:is(#article.wiki-content,.editor-preview.wiki-content) li[style*="margin-left"] { margin-left:0 !important; }
+:is(#article.wiki-content,.editor-preview.wiki-content) hr.wiki-list-end-divider {
  display:block !important; visibility:visible !important; width:100% !important; height:0 !important;
  margin:16px 0 !important; padding:0 !important; border:0 !important; border-top:1px solid var(--wiki-border-strong) !important;
 }
-#article.wiki-content .namumark_legacy_TOC,#article.wiki-content .namumark_legacy_TOC_fold {
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC,:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_fold {
  margin-top:4px !important; margin-bottom:8px !important; padding-top:4px !important; padding-bottom:6px !important; line-height:1.3 !important;
 }
 
 
 /* Compact, theme-aware article tables and heading scale. */
-#article.wiki-content h2{font-size:21px!important;margin:20px 0 9px!important}
-#article.wiki-content h3{font-size:18px!important;margin:17px 0 7px!important}
-#article.wiki-content h4{font-size:14px!important}
-#article.wiki-content table{font-size:13px!important;border-spacing:0}
-#article.wiki-content th,#article.wiki-content td{padding:4px 7px!important;font-size:12px!important;line-height:1.45!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) h2{font-size:21px!important;margin:20px 0 9px!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) h3{font-size:18px!important;margin:17px 0 7px!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) h4{font-size:14px!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) table{font-size:13px!important;border-spacing:0}
+:is(#article.wiki-content,.editor-preview.wiki-content) th,:is(#article.wiki-content,.editor-preview.wiki-content) td{padding:4px 7px!important;font-size:12px!important;line-height:1.45!important}
 /* Keep NamuMark-authored cell colors. Only provide a soft default for label cells. */
-#article.wiki-content th{background:var(--wiki-panel-soft);color:var(--wiki-text)}
-#article.wiki-content td{color:var(--wiki-text)}
+:is(#article.wiki-content,.editor-preview.wiki-content) th{background:var(--wiki-panel-soft);color:var(--wiki-text)}
+:is(#article.wiki-content,.editor-preview.wiki-content) td{color:var(--wiki-text)}
 /* Label/value tables: keep a clear two-column structure without overriding authored cell colors. */
-#article.wiki-content table td:first-child:not([style*="background"]){
+:is(#article.wiki-content,.editor-preview.wiki-content) table td:first-child:not([style*="background"]){
   width:28%;
   min-width:112px;
   text-align:center;
   font-weight:600;
   background:var(--wiki-panel-soft);
 }
-#article.wiki-content table td:not(:first-child){
+:is(#article.wiki-content,.editor-preview.wiki-content) table td:not(:first-child){
   text-align:left;
 }
-#article.wiki-content table td[style*="background"],
-#article.wiki-content table th[style*="background"]{
+:is(#article.wiki-content,.editor-preview.wiki-content) table td[style*="background"],
+:is(#article.wiki-content,.editor-preview.wiki-content) table th[style*="background"]{
   /* Inline NamuMark background colors remain authoritative. */
 }
 
-#article.wiki-content td a,#article.wiki-content th a{color:var(--wiki-link)!important}
-#article.wiki-content .wiki-table-wrap{border:1px solid var(--wiki-border);border-radius:4px;background:var(--wiki-panel);padding:2px}
-#article.wiki-content .wiki-table-wrap table{min-width:100%}
+:is(#article.wiki-content,.editor-preview.wiki-content) td a,:is(#article.wiki-content,.editor-preview.wiki-content) th a{color:var(--wiki-link)!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-table-wrap{border:1px solid var(--wiki-border);border-radius:4px;background:var(--wiki-panel);padding:2px}
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-table-wrap table{min-width:100%}
 
 
 /* Editor syntax guide: compact reference-sheet styling. */
@@ -889,45 +889,45 @@ html[data-theme="dark"] .legacy-wiki-content th{background:var(--wiki-panel-soft
 
 
 /* Table cells should read as compact data, not oversized mini-headings. */
-#article.wiki-content table td,
-#article.wiki-content table th{
+:is(#article.wiki-content,.editor-preview.wiki-content) table td,
+:is(#article.wiki-content,.editor-preview.wiki-content) table th{
   font-size:14px!important;
   line-height:1.45!important;
   padding:5px 8px!important;
 }
-#article.wiki-content table td{font-weight:400}
-#article.wiki-content table th{font-weight:600}
-#article.wiki-content table p{font-size:inherit!important;line-height:inherit!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) table td{font-weight:400}
+:is(#article.wiki-content,.editor-preview.wiki-content) table th{font-weight:600}
+:is(#article.wiki-content,.editor-preview.wiki-content) table p{font-size:inherit!important;line-height:inherit!important}
 
 
 /* Two-column wiki information tables: label on the left, readable content on the right. */
-#article.wiki-content .wiki-table-wrap table,
-#article.wiki-content .table_safe table{
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-table-wrap table,
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe table{
   width:100%;
   min-width:100%;
   table-layout:auto;
 }
-#article.wiki-content table td,
-#article.wiki-content table th{
+:is(#article.wiki-content,.editor-preview.wiki-content) table td,
+:is(#article.wiki-content,.editor-preview.wiki-content) table th{
   vertical-align:middle;
   overflow-wrap:anywhere;
 }
-#article.wiki-content table td:first-child{
+:is(#article.wiki-content,.editor-preview.wiki-content) table td:first-child{
   font-weight:600;
 }
-#article.wiki-content table td:not(:first-child){
+:is(#article.wiki-content,.editor-preview.wiki-content) table td:not(:first-child){
   text-align:left;
 }
 
-#article.wiki-content{font-family:var(--wiki-font);font-synthesis:none;}
-#article.wiki-content :where(p,li,td,th,blockquote,summary){font-family:inherit;}
+:is(#article.wiki-content,.editor-preview.wiki-content){font-family:var(--wiki-font);font-synthesis:none;}
+:is(#article.wiki-content,.editor-preview.wiki-content) :where(p,li,td,th,blockquote,summary){font-family:inherit;}
 
 
 
 
 /* Requested article typography, compact collapsible TOC and missing include links */
-#article.wiki-content{font-size:14px!important}
-#article.wiki-content :where(p,li,td,th,blockquote){font-size:14px!important}
+:is(#article.wiki-content,.editor-preview.wiki-content){font-size:14px!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) :where(p,li,td,th,blockquote){font-size:14px!important}
 .wiki-content a.namumark_legacy_not_exist_link,.wiki-content a.namumark_legacy_not_exist_link:visited{color:var(--wiki-danger)!important;text-decoration:underline;text-decoration-color:currentColor}
 .wiki-content .namumark_legacy_TOC{font-size:12px;line-height:1.5}
 .wiki-content .namumark_legacy_TOC>summary{font-size:12px;cursor:pointer;list-style:none}
@@ -2196,53 +2196,53 @@ html[data-theme="light"] .discussion-empty{
   .article-tools button{min-height:29px;padding:4px 8px;font-size:11px}
   .article-tools .tool-spacer{display:none}
   .article-tools .article-language{margin-left:auto;font-size:10px}
-  #article.wiki-content{
+  :is(#article.wiki-content,.editor-preview.wiki-content){
     min-width:0;padding:13px 0 22px;
     font-size:13px!important;line-height:1.68!important
   }
-  #article.wiki-content p{font-size:13px;line-height:1.68;margin-bottom:9px}
-  #article.wiki-content h1{font-size:21px;margin:22px 0 11px}
-  #article.wiki-content h2{font-size:19px;margin:21px 0 9px}
-  #article.wiki-content h3{font-size:17px;margin:18px 0 8px}
-  #article.wiki-content h4{font-size:15px;margin:16px 0 7px}
-  #article.wiki-content table{font-size:12px}
-  #article.wiki-content th,#article.wiki-content td{padding:5px 7px}
-  #article.wiki-content .wiki-table-wrap,
-  #article.wiki-content .table_safe,
-  #article.wiki-content .wiki-table-scroll{max-width:100%;overflow-x:auto}
-  #article.wiki-content .namumark_legacy_TOC{
+  :is(#article.wiki-content,.editor-preview.wiki-content) p{font-size:13px;line-height:1.68;margin-bottom:9px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) h1{font-size:21px;margin:22px 0 11px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) h2{font-size:19px;margin:21px 0 9px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) h3{font-size:17px;margin:18px 0 8px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) h4{font-size:15px;margin:16px 0 7px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) table{font-size:12px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) th,:is(#article.wiki-content,.editor-preview.wiki-content) td{padding:5px 7px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .wiki-table-wrap,
+  :is(#article.wiki-content,.editor-preview.wiki-content) .table_safe,
+  :is(#article.wiki-content,.editor-preview.wiki-content) .wiki-table-scroll{max-width:100%;overflow-x:auto}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC{
     display:block;width:100%;min-width:0;max-width:100%;
     margin:0 0 15px;padding:0;border:1px solid var(--wiki-border-strong);
     border-radius:5px;background:var(--wiki-panel);overflow:hidden;
     font-size:12px;line-height:1.65
   }
-  #article.wiki-content .namumark_legacy_TOC_title{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_title{
     display:flex;align-items:center;justify-content:space-between;gap:12px;
     min-height:39px;margin:0;padding:8px 11px;
     border:0;background:var(--wiki-panel-soft);color:var(--wiki-text);
     text-align:left;font-size:13px;font-weight:700;cursor:pointer;list-style:none
   }
-  #article.wiki-content .namumark_legacy_TOC_title::-webkit-details-marker{display:none}
-  #article.wiki-content .namumark_legacy_TOC_title::after{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_title::-webkit-details-marker{display:none}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_title::after{
     content:"⌄";flex:0 0 auto;color:var(--wiki-muted);font-size:17px;line-height:1
   }
-  #article.wiki-content .namumark_legacy_TOC:not([open])>.namumark_legacy_TOC_title::after{content:"›";font-size:19px}
-  #article.wiki-content .namumark_legacy_TOC_contents{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC:not([open])>.namumark_legacy_TOC_title::after{content:"›";font-size:19px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_contents{
     padding:8px 11px 10px;
     border-top:1px solid var(--wiki-border);font-size:12px;line-height:1.65
   }
-  #article.wiki-content .namumark_legacy_TOC_contents a{font-size:12px;line-height:1.65}
-  #article.wiki-content .namumark_legacy_TOC_list{display:inline;font-size:12px;line-height:1.65}
-  #article.wiki-content .namumark_legacy_TOC_fold{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_contents a{font-size:12px;line-height:1.65}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_list{display:inline;font-size:12px;line-height:1.65}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_fold{
     display:block;width:100%;min-width:0;max-width:100%;
     margin:0 0 15px;border:1px solid var(--wiki-border-strong);border-radius:5px;
     background:var(--wiki-panel);overflow:hidden
   }
-  #article.wiki-content .namumark_legacy_TOC_fold>summary{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_fold>summary{
     min-height:39px;padding:8px 11px;background:var(--wiki-panel-soft);
     color:var(--wiki-text);font-size:13px;text-align:left
   }
-  #article.wiki-content .namumark_legacy_TOC_fold .namumark_legacy_TOC{border-top:1px solid var(--wiki-border);border-radius:0}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_fold .namumark_legacy_TOC{border-top:1px solid var(--wiki-border);border-radius:0}
   .global-rail{display:flex;flex-direction:column;gap:9px;margin:12px}
   .rail-panel{border-radius:5px}
   .rail-list{max-height:260px;overflow-y:auto}
@@ -2501,7 +2501,7 @@ html[data-theme="dark"] .legacy-wiki-content caption{color:#f2f3f4}
 
 /* Category strip: plain "분류:" line, no legacy plus/minus widget. */
 /* Category bar: boxed "분류: 항목 | 항목" layout. */
-#article.wiki-content .namumark_legacy_category{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category{
   display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;
   box-sizing:border-box;width:100%;min-width:0;
   margin:10px 0 12px;padding:6px 9px;
@@ -2509,27 +2509,27 @@ html[data-theme="dark"] .legacy-wiki-content caption{color:#f2f3f4}
   background:var(--wiki-panel);color:var(--wiki-text);
   font-size:12px;line-height:1.6;
 }
-#article.wiki-content .namumark_legacy_category_label{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_label{
   display:inline;flex:0 0 auto;margin:0;color:var(--wiki-text);font-weight:700;
 }
-#article.wiki-content .namumark_legacy_category_links{display:inline;min-width:0;overflow-wrap:anywhere}
-#article.wiki-content .namumark_legacy_category_links a{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links{display:inline;min-width:0;overflow-wrap:anywhere}
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a{
   display:inline;margin:0;padding:0;border:0;background:transparent;
   color:var(--wiki-link);font-size:12px;text-decoration:none;
 }
-#article.wiki-content .namumark_legacy_category_links a:hover{text-decoration:underline}
-html[data-theme="light"] #article.legacy-wiki-content .namumark_legacy_category{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:hover{text-decoration:underline}
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) .namumark_legacy_category{
   background:#fff;border-color:#cbd2d8;color:#20252a;
 }
-html[data-theme="light"] #article.legacy-wiki-content .namumark_legacy_category_label{color:#20252a}
-html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category{
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) .namumark_legacy_category_label{color:#20252a}
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) .namumark_legacy_category{
   background:#171a1d;border-color:#515960;color:#e7eaed;
 }
-html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category_label{color:#f1f3f5}
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) .namumark_legacy_category_label{color:#f1f3f5}
 
 /* The TOC is a clean disclosure header: no native marker, no glyph icon,
    and only one CSS-drawn chevron. Keep it expanded on first render. */
-#article.wiki-content details.namumark_legacy_TOC{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC{
   display:block!important;
   float:none!important;
   clear:none!important;
@@ -2546,7 +2546,7 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category_l
   box-shadow:none!important;
   overflow:visible;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title{
   position:relative;
   display:flex!important;
   align-items:center;
@@ -2573,19 +2573,19 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category_l
   outline:none;
   box-shadow:none!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::-webkit-details-marker{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::-webkit-details-marker{
   display:none!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::marker{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::marker{
   content:""!important;
   font-size:0!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title:focus,
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title:focus-visible{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title:focus,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title:focus-visible{
   outline:none!important;
   box-shadow:inset 0 0 0 2px var(--wiki-primary)!important;
 }
-#article.wiki-content .namumark_legacy_TOC_label{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_label{
   display:block;
   flex:1 1 auto;
   min-width:0;
@@ -2593,8 +2593,8 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category_l
   color:var(--wiki-text)!important;
   text-align:left!important;
 }
-#article.wiki-content .namumark_legacy_TOC_toggle{display:none!important}
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_toggle{display:none!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::after{
   content:"";
   display:block;
   flex:0 0 auto;
@@ -2606,11 +2606,11 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category_l
   transform:rotate(45deg);
   transition:transform .16s ease;
 }
-#article.wiki-content details.namumark_legacy_TOC:not([open])>summary.namumark_legacy_TOC_title::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC:not([open])>summary.namumark_legacy_TOC_title::after{
   transform:rotate(-45deg);
   margin-bottom:0;
 }
-#article.wiki-content .namumark_legacy_TOC_contents{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_contents{
   box-sizing:border-box;
   min-width:0;
   max-width:100%;
@@ -2623,23 +2623,23 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_category_l
   line-height:1.7!important;
   overflow-wrap:anywhere;
 }
-#article.wiki-content .namumark_legacy_TOC_contents *,
-#article.wiki-content .namumark_legacy_TOC_list,
-#article.wiki-content .namumark_legacy_TOC_link{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_contents *,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_list,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link{
   font-size:12px!important;
   line-height:1.7!important;
 }
-#article.wiki-content .namumark_legacy_TOC_link{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link{
   color:var(--wiki-link);
   text-decoration:none;
 }
-#article.wiki-content .namumark_legacy_TOC_link:hover{text-decoration:underline}
-html[data-theme="light"] #article.legacy-wiki-content .namumark_legacy_TOC_label{color:#20252a!important}
-html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_TOC_label{color:#f1f3f5!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link:hover{text-decoration:underline}
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) .namumark_legacy_TOC_label{color:#20252a!important}
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) .namumark_legacy_TOC_label{color:#f1f3f5!important}
 
 /* Expand/collapse blocks: remove browser marker and replace the old text
    triangle with the same geometric chevron used by the TOC. */
-#article.wiki-content details.wiki-fold{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold{
   display:block;
   box-sizing:border-box;
   width:100%;
@@ -2653,7 +2653,7 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_TOC_label{
   color:var(--wiki-text);
   overflow:hidden;
 }
-#article.wiki-content details.wiki-fold>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary{
   position:relative;
   display:flex;
   align-items:center;
@@ -2678,10 +2678,10 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_TOC_label{
   outline:none;
   box-shadow:none;
 }
-#article.wiki-content details.wiki-fold>summary::-webkit-details-marker{display:none!important}
-#article.wiki-content details.wiki-fold>summary::marker{content:""!important;font-size:0!important}
-#article.wiki-content details.wiki-fold>summary::before{content:none!important;display:none!important}
-#article.wiki-content details.wiki-fold>summary::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::-webkit-details-marker{display:none!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::marker{content:""!important;font-size:0!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::before{content:none!important;display:none!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::after{
   content:"";
   display:block;
   flex:0 0 auto;
@@ -2693,27 +2693,27 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_TOC_label{
   transform:rotate(-45deg);
   transition:transform .16s ease;
 }
-#article.wiki-content details.wiki-fold[open]>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold[open]>summary{
   border-bottom:1px solid var(--wiki-border);
 }
-#article.wiki-content details.wiki-fold[open]>summary::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold[open]>summary::after{
   transform:rotate(45deg);
   margin-bottom:0;
 }
-#article.wiki-content details.wiki-fold>summary:focus-visible{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus-visible{
   outline:2px solid var(--wiki-primary);
   outline-offset:-2px;
 }
 
 /* Bracket-table information boxes and ordinary NamuMark tables. */
-#article.wiki-content .bracket-table-wrap{
+:is(#article.wiki-content,.editor-preview.wiki-content) .bracket-table-wrap{
   box-sizing:border-box;
   max-width:100%;
   overflow-x:auto;
   overflow-y:hidden;
   -webkit-overflow-scrolling:touch;
 }
-#article.wiki-content table.wiki-bracket-table{
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table{
   width:100%;
   max-width:100%;
   margin:8px 0;
@@ -2724,34 +2724,34 @@ html[data-theme="dark"] #article.legacy-wiki-content .namumark_legacy_TOC_label{
   font-size:13px;
   line-height:1.55;
 }
-#article.wiki-content table.wiki-bracket-table th{
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table th{
   background:var(--wiki-panel-soft);
   color:var(--wiki-text);
   font-weight:700;
   text-align:center;
 }
-#article.wiki-content table.wiki-bracket-table td{
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table td{
   background:var(--wiki-panel);
   color:var(--wiki-text);
 }
-#article.wiki-content table.wiki-bracket-table th,
-#article.wiki-content table.wiki-bracket-table td{
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table th,
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table td{
   min-width:0;
   padding:6px 8px;
   border:1px solid var(--wiki-border-strong);
   vertical-align:middle;
   overflow-wrap:anywhere;
 }
-html[data-theme="light"] #article.legacy-wiki-content table.wiki-bracket-table th{
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) table.wiki-bracket-table th{
   background:#f1f3f5;color:#20252a;border-color:#cbd2d8;
 }
-html[data-theme="light"] #article.legacy-wiki-content table.wiki-bracket-table td{
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) table.wiki-bracket-table td{
   background:#fff;color:#20252a;border-color:#cbd2d8;
 }
-html[data-theme="dark"] #article.legacy-wiki-content table.wiki-bracket-table th{
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) table.wiki-bracket-table th{
   background:#2b3035;color:#f1f3f5;border-color:#515960;
 }
-html[data-theme="dark"] #article.legacy-wiki-content table.wiki-bracket-table td{
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) table.wiki-bracket-table td{
   background:#171a1d;color:#e7eaed;border-color:#515960;
 }
 
@@ -2909,28 +2909,28 @@ html[data-theme="dark"] #editor-highlight .mk-code-fence{color:#a5abb1!important
 /* Responsive article and editor sizing; prevent nested tables and toolbars
    from forcing a wider-than-screen layout. */
 @media(max-width:700px){
-  #article.wiki-content details.namumark_legacy_TOC{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC{
     display:block!important;
     width:100%;
     min-width:0;
     max-width:100%;
     margin:8px 0 13px!important;
   }
-  #article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title{
     min-height:40px;
     padding:9px 4px!important;
     font-size:13px!important;
   }
-  #article.wiki-content .namumark_legacy_TOC_contents{padding:8px 4px!important}
-  #article.wiki-content details.wiki-fold>summary{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_contents{padding:8px 4px!important}
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary{
     min-height:40px;
     padding:9px 10px;
     font-size:13px;
   }
-  #article.wiki-content table.wiki-bracket-table{font-size:12px}
-  #article.wiki-content table.wiki-bracket-table th,
-  #article.wiki-content table.wiki-bracket-table td{padding:5px 6px}
-  #article.wiki-content .namumark_legacy_category{font-size:12px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table{font-size:12px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table th,
+  :is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table td{padding:5px 6px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category{font-size:12px}
   .editor-card{width:100%;max-width:100%;margin:0;border-radius:0}
   .editor-code-wrap{height:min(58dvh,560px);min-height:250px}
   #editor-highlight,#editor-content{font-size:12px;line-height:1.55}
@@ -2945,53 +2945,53 @@ html[data-theme="dark"] #editor-highlight .mk-code-fence{color:#a5abb1!important
   .rail-scroll-tools button{min-width:76px!important}
 }
 @media(max-width:420px){
-  #article.wiki-content{padding-left:0;padding-right:0}
-  #article.wiki-content table:not(.wiki-bracket-table){font-size:11px}
-  #article.wiki-content th,#article.wiki-content td{padding:4px 5px}
+  :is(#article.wiki-content,.editor-preview.wiki-content){padding-left:0;padding-right:0}
+  :is(#article.wiki-content,.editor-preview.wiki-content) table:not(.wiki-bracket-table){font-size:11px}
+  :is(#article.wiki-content,.editor-preview.wiki-content) th,:is(#article.wiki-content,.editor-preview.wiki-content) td{padding:4px 5px}
   .rail-scroll-tools button{min-width:72px!important}
   .editor-actions{gap:6px}
   .editor-actions .button{min-width:76px}
 }
 
 /* Final TOC colors: keep a distinct card and filled contents in both themes. */
-#article.wiki-content details.namumark_legacy_TOC,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC{
   background:var(--wiki-panel)!important;
   border:1px solid var(--wiki-border-strong)!important;
   border-radius:4px!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_title,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_title,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_title{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_title,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_title,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_title{
   background:var(--wiki-panel-soft)!important;
   color:var(--wiki-text)!important;
   border-bottom:1px solid var(--wiki-border)!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
   background:var(--wiki-panel)!important;
   color:var(--wiki-text)!important;
   padding:8px 10px 10px!important;
 }
 @media(max-width:700px){
-  #article.wiki-content details.namumark_legacy_TOC{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC{
     display:block!important;width:100%;min-width:0;max-width:100%;
   }
 }
 
 /* Team-section folds: centered charcoal rows, matching the reference table. */
-#article.wiki-content details.wiki-fold{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold{
   display:block;width:100%;min-width:0;max-width:100%;
   margin:0 0 2px;padding:0;
   border:1px solid var(--wiki-border-strong);border-radius:0;
   background:var(--wiki-panel);color:var(--wiki-text);
   box-shadow:none!important;overflow:hidden;
 }
-#article.wiki-content details.wiki-fold>summary,
-#article.wiki-content details.wiki-fold>summary:focus,
-#article.wiki-content details.wiki-fold>summary:focus-visible{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus-visible{
   position:relative;display:flex!important;align-items:center;justify-content:center!important;
   box-sizing:border-box;width:100%;min-height:42px;margin:0;padding:9px 30px;
   border:0!important;border-radius:0!important;
@@ -3000,79 +3000,79 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   font-family:inherit;font-size:13px;font-weight:750;line-height:1.4;
   text-align:center!important;list-style:none!important;cursor:pointer;
 }
-#article.wiki-content details.wiki-fold>summary::-webkit-details-marker,
-#article.wiki-content details.wiki-fold>summary::marker{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::-webkit-details-marker,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::marker{
   display:none!important;content:""!important;font-size:0!important;
 }
-#article.wiki-content details.wiki-fold>summary::before,
-#article.wiki-content details.wiki-fold>summary::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::before,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::after{
   display:none!important;content:none!important;
 }
-#article.wiki-content details.wiki-fold[open]>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold[open]>summary{
   border-bottom:1px solid var(--wiki-border)!important;
 }
-html[data-theme="light"] #article.legacy-wiki-content details.wiki-fold{
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.wiki-fold{
   border-color:#cbd2d8;background:#fff;
 }
-html[data-theme="light"] #article.legacy-wiki-content details.wiki-fold>summary{
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.wiki-fold>summary{
   background:#e9edf1!important;color:#20252a!important;
 }
-html[data-theme="dark"] #article.legacy-wiki-content details.wiki-fold{
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.wiki-fold{
   border-color:#51565c;background:#232629;
 }
-html[data-theme="dark"] #article.legacy-wiki-content details.wiki-fold>summary{
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.wiki-fold>summary{
   background:#2b2e32!important;color:#f1f3f5!important;
 }
 @media(max-width:700px){
-  #article.wiki-content details.wiki-fold>summary{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary{
     min-height:42px;padding:9px 24px;font-size:13px;
   }
 }
 /* Ordinary table defaults do not override inline per-column/cell colors. */
-#article.wiki-content table td{background-color:inherit}
-#article.wiki-content table tr:nth-child(even):not([style*="background"]){
+:is(#article.wiki-content,.editor-preview.wiki-content) table td{background-color:inherit}
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr:nth-child(even):not([style*="background"]){
   background:var(--wiki-panel-soft);
 }
 
 /* Table color cascade: let authored table and row fills show through cells. */
-#article.wiki-content table td{background-color:transparent}
-#article.wiki-content table[style*="background"] th{background-color:transparent}
-#article.wiki-content table tr[style*="background"]>td,
-#article.wiki-content table tr[style*="background"]>th{background-color:transparent}
-#article.wiki-content table tr:nth-child(even):not([style*="background"]){background:var(--wiki-panel-soft)}
-html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):not([style*="background"]){background:#242629}
+:is(#article.wiki-content,.editor-preview.wiki-content) table td{background-color:transparent}
+:is(#article.wiki-content,.editor-preview.wiki-content) table[style*="background"] th{background-color:transparent}
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr[style*="background"]>td,
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr[style*="background"]>th{background-color:transparent}
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr:nth-child(even):not([style*="background"]){background:var(--wiki-panel-soft)}
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) table tr:nth-child(even):not([style*="background"]){background:#242629}
 
 
 /* Compact, valid spacer rows emitted by the NamuMark table parser. */
-#article.wiki-content .table_safe{margin-block:10px}
-#article.wiki-content .table_safe>table:not(.wiki-bracket-table){
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe{margin-block:10px}
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe>table:not(.wiki-bracket-table){
   margin:0;
   border:1px solid var(--wiki-border-strong);
   border-spacing:0;
   line-height:1.55;
 }
-#article.wiki-content .table_safe>table:not(.wiki-bracket-table) th,
-#article.wiki-content .table_safe>table:not(.wiki-bracket-table) td{
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe>table:not(.wiki-bracket-table) th,
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe>table:not(.wiki-bracket-table) td{
   padding:4px 7px;
   line-height:1.55!important;
 }
-#article.wiki-content table tr.aonwiki-table-spacer>td{
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr.aonwiki-table-spacer>td{
   padding:0!important;
   border:0!important;
   background-color:transparent!important;
   line-height:0!important;
   font-size:0!important;
 }
-#article.wiki-content table tr.aonwiki-table-spacer{background:transparent}
-#article.wiki-content table[style*="background"] th,
-#article.wiki-content table.wiki-bracket-table[style*="background"] td,
-#article.wiki-content table.wiki-bracket-table[style*="background"] th{
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr.aonwiki-table-spacer{background:transparent}
+:is(#article.wiki-content,.editor-preview.wiki-content) table[style*="background"] th,
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table[style*="background"] td,
+:is(#article.wiki-content,.editor-preview.wiki-content) table.wiki-bracket-table[style*="background"] th{
   background-color:transparent;
 }
-#article.wiki-content table tr:nth-child(even):not([style*="background"]):not(.aonwiki-table-spacer){
+:is(#article.wiki-content,.editor-preview.wiki-content) table tr:nth-child(even):not([style*="background"]):not(.aonwiki-table-spacer){
   background:var(--wiki-panel-soft);
 }
-html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):not([style*="background"]):not(.aonwiki-table-spacer){
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) table tr:nth-child(even):not([style*="background"]):not(.aonwiki-table-spacer){
   background:#242629;
 }
 
@@ -3150,7 +3150,7 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
 /* =========================================================
    EntryWiki-style folding: a compact text row, not a panel
    ========================================================= */
-#article.wiki-content details.wiki-fold{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold{
   display:block;
   box-sizing:border-box;
   width:100%;
@@ -3165,9 +3165,9 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
   box-shadow:none!important;
   overflow:visible;
 }
-#article.wiki-content details.wiki-fold>summary,
-#article.wiki-content details.wiki-fold>summary:focus,
-#article.wiki-content details.wiki-fold>summary:focus-visible{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus-visible{
   display:flex!important;
   align-items:center;
   justify-content:flex-start!important;
@@ -3194,13 +3194,13 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
   overflow-wrap:anywhere;
   cursor:pointer;
 }
-#article.wiki-content details.wiki-fold>summary::-webkit-details-marker,
-#article.wiki-content details.wiki-fold>summary::marker{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::-webkit-details-marker,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::marker{
   display:none!important;
   content:""!important;
   font-size:0!important;
 }
-#article.wiki-content details.wiki-fold>summary::before{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::before{
   display:inline-block!important;
   flex:0 0 10px;
   width:10px;
@@ -3212,33 +3212,33 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
   line-height:1;
   text-align:center;
 }
-#article.wiki-content details.wiki-fold[open]>summary::before{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold[open]>summary::before{
   content:"▾"!important;
 }
-#article.wiki-content details.wiki-fold>summary::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::after{
   display:none!important;
   content:none!important;
 }
-#article.wiki-content details.wiki-fold>summary:hover{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:hover{
   color:var(--wiki-link)!important;
   text-decoration:underline;
   text-underline-offset:2px;
 }
-#article.wiki-content details.wiki-fold[open]>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold[open]>summary{
   border:0!important;
   background:transparent!important;
 }
-#article.wiki-content .table_safe td details.wiki-fold{
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe td details.wiki-fold{
   margin:0;
 }
-#article.wiki-content .table_safe td details.wiki-fold>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe td details.wiki-fold>summary{
   min-height:23px;
   padding:0 2px;
   font-size:12px;
   font-weight:500;
 }
 @media(max-width:700px){
-  #article.wiki-content details.wiki-fold>summary{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary{
     min-height:23px;
     padding:0 2px;
     font-size:13px;
@@ -3249,7 +3249,7 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
 /* =========================================================
    EntryWiki-style folding: a compact text row with native disclosure
    ========================================================= */
-#article.wiki-content details.wiki-fold{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold{
   display:block!important;
   box-sizing:border-box;
   width:100%;
@@ -3264,9 +3264,9 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
   box-shadow:none!important;
   overflow:visible;
 }
-#article.wiki-content details.wiki-fold>summary,
-#article.wiki-content details.wiki-fold>summary:focus,
-#article.wiki-content details.wiki-fold>summary:focus-visible{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:focus-visible{
   display:list-item!important;
   box-sizing:border-box;
   width:100%;
@@ -3292,29 +3292,29 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
   overflow-wrap:anywhere;
   cursor:pointer;
 }
-#article.wiki-content details.wiki-fold[open]>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold[open]>summary{
   list-style-type:disclosure-open!important;
   border:0!important;
   background:transparent!important;
 }
-#article.wiki-content details.wiki-fold>summary::-webkit-details-marker{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::-webkit-details-marker{
   display:inline-block!important;
 }
-#article.wiki-content details.wiki-fold>summary::marker{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::marker{
   content:normal!important;
   color:var(--wiki-muted)!important;
   font-size:inherit!important;
 }
-#article.wiki-content details.wiki-fold>summary::before,
-#article.wiki-content details.wiki-fold>summary::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::before,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary::after{
   display:none!important;
   content:none!important;
 }
-#article.wiki-content details.wiki-fold>summary:hover{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary:hover{
   color:var(--wiki-text)!important;
   text-decoration:none;
 }
-#article.wiki-content details.wiki-fold>.wiki-fold-content{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>.wiki-fold-content{
   display:block;
   box-sizing:border-box;
   width:100%;
@@ -3329,16 +3329,16 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
   box-shadow:none!important;
   overflow-wrap:anywhere;
 }
-#article.wiki-content details.wiki-fold>.wiki-fold-content>*:first-child{margin-top:0}
-#article.wiki-content details.wiki-fold>.wiki-fold-content>*:last-child{margin-bottom:0}
-#article.wiki-content .table_safe td details.wiki-fold{margin:0 0 10px}
-#article.wiki-content .table_safe td details.wiki-fold>summary{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>.wiki-fold-content>*:first-child{margin-top:0}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>.wiki-fold-content>*:last-child{margin-bottom:0}
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe td details.wiki-fold{margin:0 0 10px}
+:is(#article.wiki-content,.editor-preview.wiki-content) .table_safe td details.wiki-fold>summary{
   min-height:23px;
   line-height:23px;
   font-size:12px;
 }
 @media(max-width:700px){
-  #article.wiki-content details.wiki-fold>summary{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.wiki-fold>summary{
     min-height:23px;
     line-height:23px;
     font-size:13px;
@@ -3351,11 +3351,11 @@ html[data-theme="dark"] #article.legacy-wiki-content table tr:nth-child(even):no
 :root{--wiki-body-link:#00a69c;--wiki-body-link-hover:#43c9b5}
 html[data-theme="dark"]{--wiki-body-link:#35c6ad;--wiki-body-link-hover:#75ddc9}
 html[data-theme="light"]{--wiki-body-link:#008b68;--wiki-body-link-hover:#006d53}
-#article.wiki-content a:not(.namumark_legacy_not_exist_link):not([id*="fn_"]):not([href*="fn_"]){color:var(--wiki-body-link);text-decoration:none}
-#article.wiki-content a:not(.namumark_legacy_not_exist_link):not([id*="fn_"]):not([href*="fn_"]):hover{
+:is(#article.wiki-content,.editor-preview.wiki-content) a:not(.namumark_legacy_not_exist_link):not([id*="fn_"]):not([href*="fn_"]){color:var(--wiki-body-link);text-decoration:none}
+:is(#article.wiki-content,.editor-preview.wiki-content) a:not(.namumark_legacy_not_exist_link):not([id*="fn_"]):not([href*="fn_"]):hover{
  color:var(--wiki-body-link-hover);text-decoration:underline;text-underline-offset:2px
 }
-#article.wiki-content .wiki-external-link-icon{
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-external-link-icon{
  display:inline-block;box-sizing:border-box;width:13px;height:13px;padding:2px;margin-left:3px;
  border:0;border-radius:1px;background:#00a63c;color:#fff;stroke:#fff;vertical-align:-2px
 }
@@ -3460,7 +3460,7 @@ button.aon-has-icon{display:inline-flex;justify-content:center}
 .search-suggestion-more{justify-content:center;color:var(--wiki-body-link);font-size:11px}
 @media(max-width:560px){
  .aon-ui-icon{width:13px;height:13px;flex-basis:13px}
- #article.wiki-content .wiki-external-link-icon{width:12px;height:12px;padding:2px}
+ :is(#article.wiki-content,.editor-preview.wiki-content) .wiki-external-link-icon{width:12px;height:12px;padding:2px}
  .search-page-heading{padding:12px 0 9px}
  .search-result-row{gap:6px;padding:8px 2px}
  .search-result-snippet{font-size:11px}
@@ -3483,9 +3483,9 @@ button.aon-has-icon{display:inline-flex;justify-content:center}
 
 
 /* Reference-style table of contents: compact bordered panel with separated number/title colors. */
-#article.wiki-content details.namumark_legacy_TOC,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC{
   display:block!important;
   box-sizing:border-box;
   width:fit-content!important;
@@ -3502,9 +3502,9 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   font-size:14px!important;
   line-height:1.55!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title{
   display:flex!important;
   align-items:center;
   justify-content:space-between;
@@ -3523,14 +3523,14 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   cursor:pointer;
   list-style:none!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::-webkit-details-marker{display:none!important}
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::marker{content:""!important;font-size:0!important}
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title .namumark_legacy_TOC_label{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::-webkit-details-marker{display:none!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::marker{content:""!important;font-size:0!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title .namumark_legacy_TOC_label{
   display:block;flex:1 1 auto;min-width:0;margin:0!important;
   color:var(--wiki-text)!important;text-align:left!important
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title .namumark_legacy_TOC_toggle{display:none!important}
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title .namumark_legacy_TOC_toggle{display:none!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title::after{
   content:"";
   display:block;
   flex:0 0 8px;
@@ -3541,13 +3541,13 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   transform:rotate(45deg);
   transition:transform .15s ease;
 }
-#article.wiki-content details.namumark_legacy_TOC:not([open])>summary.namumark_legacy_TOC_title::after{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC:not([open])>summary.namumark_legacy_TOC_title::after{
   margin-bottom:0;
   transform:rotate(-45deg)
 }
-#article.wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
   box-sizing:border-box;
   min-width:0;max-width:100%;
   margin:0!important;
@@ -3559,7 +3559,7 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   line-height:1.55!important;
   overflow-wrap:anywhere
 }
-#article.wiki-content .namumark_legacy_TOC_entry{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_entry{
   display:block;
   min-width:0;
   margin:0!important;
@@ -3568,38 +3568,38 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   line-height:1.55!important;
   white-space:normal
 }
-#article.wiki-content .namumark_legacy_TOC_indent{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_indent{
   display:inline-block;
   width:20px;
   height:1px;
   vertical-align:baseline
 }
-#article.wiki-content .namumark_legacy_TOC_link,
-#article.wiki-content .namumark_legacy_TOC_link:visited{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link:visited{
   display:inline;
   color:var(--wiki-text)!important;
   font-size:14px!important;
   line-height:1.55!important;
   text-decoration:none!important
 }
-#article.wiki-content .namumark_legacy_TOC_number{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_number{
   color:var(--wiki-link)!important;
   font-size:14px!important;
   font-weight:400;
   font-variant-numeric:tabular-nums
 }
-#article.wiki-content .namumark_legacy_TOC_text{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_text{
   color:var(--wiki-text)!important;
   font-size:14px!important;
   font-weight:400
 }
-#article.wiki-content .namumark_legacy_TOC_link:hover,
-#article.wiki-content .namumark_legacy_TOC_link:focus{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link:focus{
   text-decoration:underline!important;
   text-underline-offset:2px
 }
 @media(max-width:700px){
-  #article.wiki-content details.namumark_legacy_TOC{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC{
     width:fit-content!important;
     min-width:0!important;
     max-width:100%!important
@@ -3608,34 +3608,34 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
 
 
 /* Final spacing and fixed compact width to match the supplied TOC reference. */
-#article.wiki-content details.namumark_legacy_TOC,
-html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC,
-html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC,
+html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC,
+html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC{
   box-sizing:border-box!important;
   width:174px!important;
   min-width:174px!important;
   max-width:100%!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
-#article.wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
   padding-left:17px!important;
   padding-right:17px!important;
 }
-#article.wiki-content .namumark_legacy_TOC_entry{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_entry{
   line-height:1.55!important;
 }
-#article.wiki-content .namumark_legacy_TOC_number{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_number{
   margin-right:1px;
 }
-#article.wiki-content .namumark_legacy_TOC_link{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link{
   white-space:normal!important;
   overflow-wrap:normal;
   word-break:normal;
 }
 @media(max-width:700px){
-  #article.wiki-content details.namumark_legacy_TOC,
-  html[data-theme="light"] #article.legacy-wiki-content details.namumark_legacy_TOC,
-  html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC{
+  :is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC,
+  html[data-theme="light"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC,
+  html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-wiki-content) details.namumark_legacy_TOC{
     width:min(174px,100%)!important;
     min-width:0!important;
   }
@@ -3643,26 +3643,26 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
 
 
 /* Larger TOC typography while preserving the compact reference panel geometry. */
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
-#article.wiki-content details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title .namumark_legacy_TOC_label{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title,
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>summary.namumark_legacy_TOC_title .namumark_legacy_TOC_label{
   font-size:18px!important;
   line-height:1.4!important;
 }
-#article.wiki-content details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
+:is(#article.wiki-content,.editor-preview.wiki-content) details.namumark_legacy_TOC>.namumark_legacy_TOC_contents{
   font-size:15px!important;
   line-height:1.65!important;
 }
-#article.wiki-content .namumark_legacy_TOC_entry,
-#article.wiki-content .namumark_legacy_TOC_link,
-#article.wiki-content .namumark_legacy_TOC_number,
-#article.wiki-content .namumark_legacy_TOC_text{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_entry,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_link,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_number,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_TOC_text{
   font-size:15px!important;
   line-height:1.65!important;
 }
 
 
 /* Category label and links follow the compact reference treatment. */
-#article.wiki-content .namumark_legacy_category{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category{
   display:inline-flex!important;
   align-items:center;
   flex-wrap:wrap;
@@ -3679,7 +3679,7 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   font-size:12px!important;
   line-height:1.5!important;
 }
-#article.wiki-content .namumark_legacy_category_label{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_label{
   display:inline!important;
   flex:0 0 auto;
   margin:0 1px 0 0!important;
@@ -3687,17 +3687,17 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   font-size:12px!important;
   font-weight:500!important;
 }
-#article.wiki-content .namumark_legacy_category_links{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links{
   display:inline!important;
   flex:0 1 auto;
   min-width:0;
   color:var(--wiki-text)!important;
   overflow-wrap:anywhere;
 }
-#article.wiki-content .namumark_legacy_category_links a,
-#article.wiki-content .namumark_legacy_category_links a:visited,
-#article.wiki-content .namumark_legacy_category_links a:hover,
-#article.wiki-content .namumark_legacy_category_links a:focus{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:visited,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:focus{
   display:inline;
   margin:0!important;
   padding:0!important;
@@ -3708,14 +3708,14 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   font-weight:400;
   text-decoration:none!important;
 }
-#article.wiki-content .namumark_legacy_category_links a:hover,
-#article.wiki-content .namumark_legacy_category_links a:focus{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:focus{
   color:var(--wiki-link-hover)!important;
   text-decoration:underline!important;
   text-underline-offset:2px;
 }
 @media(max-width:700px){
-  #article.wiki-content .namumark_legacy_category{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category{
     width:fit-content!important;
     max-width:100%!important;
     padding:3px 7px!important;
@@ -3724,7 +3724,7 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
 
 
 /* Full-width outlined category bar, matching the supplied reference. */
-#article.wiki-content .namumark_legacy_category{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category{
   display:block!important;
   box-sizing:border-box!important;
   width:100%!important;
@@ -3741,23 +3741,23 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   overflow-wrap:anywhere;
   word-break:normal;
 }
-#article.wiki-content .namumark_legacy_category_label{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_label{
   display:inline!important;
   margin:0 5px 0 0!important;
   color:var(--wiki-text)!important;
   font-size:12px!important;
   font-weight:500!important;
 }
-#article.wiki-content .namumark_legacy_category_links{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links{
   display:inline!important;
   min-width:0;
   color:var(--wiki-text)!important;
   overflow-wrap:anywhere;
 }
-#article.wiki-content .namumark_legacy_category_links a,
-#article.wiki-content .namumark_legacy_category_links a:visited,
-#article.wiki-content .namumark_legacy_category_links a:hover,
-#article.wiki-content .namumark_legacy_category_links a:focus{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:visited,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:focus{
   display:inline;
   margin:0!important;
   padding:0!important;
@@ -3769,14 +3769,14 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   text-decoration:none!important;
   overflow-wrap:anywhere;
 }
-#article.wiki-content .namumark_legacy_category_links a:hover,
-#article.wiki-content .namumark_legacy_category_links a:focus{
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a:focus{
   color:var(--wiki-link-hover)!important;
   text-decoration:underline!important;
   text-underline-offset:2px;
 }
 @media(max-width:700px){
-  #article.wiki-content .namumark_legacy_category{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category{
     display:block!important;
     width:100%!important;
     min-width:0!important;
@@ -3785,9 +3785,9 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
     padding:6px 8px!important;
     line-height:1.7!important;
   }
-  #article.wiki-content .namumark_legacy_category_label,
-  #article.wiki-content .namumark_legacy_category_links,
-  #article.wiki-content .namumark_legacy_category_links a{
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_label,
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links,
+  :is(#article.wiki-content,.editor-preview.wiki-content) .namumark_legacy_category_links a{
     font-size:12px!important;
     line-height:1.7!important;
   }
@@ -3933,7 +3933,7 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
   overscroll-behavior:contain;
 }
 @media(max-width:820px){
-  #article.wiki-content:has(.discussion-page-heading){
+  :is(#article.wiki-content,.editor-preview.wiki-content):has(.discussion-page-heading){
     min-width:0;
     width:100%;
   }
@@ -4198,10 +4198,10 @@ html[data-theme="dark"] #article.legacy-wiki-content details.namumark_legacy_TOC
 
 
 /* AonWiki compatibility bridge */
-#article.wiki-content.wiki[data-wiki]{overflow:hidden}
-#article.wiki-content.wiki[data-wiki] img{max-width:100%}
-#article.wiki-content.wiki[data-wiki] .wiki-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
-@media screen and (max-width:727.98px){#article.wiki-content.wiki[data-wiki]{font-size:15px}.wiki[data-wiki] .wiki-table{max-width:none}.wiki[data-wiki] .wiki-table-wrap{margin-left:calc(-1 * var(--article-padding-x,0px));margin-right:calc(-1 * var(--article-padding-x,0px));padding-left:var(--article-padding-x,0px);padding-right:var(--article-padding-x,0px)}}
+:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki]{overflow:hidden}
+:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki] img{max-width:100%}
+:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki] .wiki-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media screen and (max-width:727.98px){:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki]{font-size:15px}.wiki[data-wiki] .wiki-table{max-width:none}.wiki[data-wiki] .wiki-table-wrap{margin-left:calc(-1 * var(--article-padding-x,0px));margin-right:calc(-1 * var(--article-padding-x,0px));padding-left:var(--article-padding-x,0px);padding-right:var(--article-padding-x,0px)}}
 
 
 /* AonWiki compatibility: table-local broken links and real emphasis. */
@@ -4406,18 +4406,18 @@ html[data-theme="dark"] .article{border-color:#454b50}
 html[data-theme="dark"] .protection-notice{background:#332e1e!important;color:#f7e7b0!important}
 
 /* Match the familiar compact wiki typography and link colors. */
-#article.wiki-content .wiki-link-internal,
-#article.wiki-content .wiki-link-auto,
-#article.wiki-content .wiki-self-link{color:var(--wiki-body-link)}
-#article.wiki-content .wiki-link-internal:hover,
-#article.wiki-content .wiki-link-auto:hover,
-#article.wiki-content .wiki-self-link:hover{color:var(--wiki-body-link-hover)}
-#article.wiki-content h1{font-size:24px;margin:25px 0 12px}
-#article.wiki-content h2{font-size:20px;margin:22px 0 9px}
-#article.wiki-content h3{font-size:17px;margin:18px 0 7px}
-#article.wiki-content .wiki-heading-number,
-#article.wiki-content .wiki-heading-number-label{color:var(--wiki-body-link)!important}
-#article.wiki-content details[class*="TOC"]{border-radius:3px}
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-link-internal,
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-link-auto,
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-self-link{color:var(--wiki-body-link)}
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-link-internal:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-link-auto:hover,
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-self-link:hover{color:var(--wiki-body-link-hover)}
+:is(#article.wiki-content,.editor-preview.wiki-content) h1{font-size:24px;margin:25px 0 12px}
+:is(#article.wiki-content,.editor-preview.wiki-content) h2{font-size:20px;margin:22px 0 9px}
+:is(#article.wiki-content,.editor-preview.wiki-content) h3{font-size:17px;margin:18px 0 7px}
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-heading-number,
+:is(#article.wiki-content,.editor-preview.wiki-content) .wiki-heading-number-label{color:var(--wiki-body-link)!important}
+:is(#article.wiki-content,.editor-preview.wiki-content) details[class*="TOC"]{border-radius:3px}
 
 /* Keep the rail useful without stealing the reading column on smaller screens. */
 @media(max-width:980px){
@@ -5390,4 +5390,233 @@ body.editor-active .editor-public-ack{line-height:1.6}
 @media(max-width:700px){
   .editor-code-wrap.monaco-active{height:58dvh!important;min-height:320px!important}
   .editor-code-wrap.monaco-active .monaco-editor{font-size:12px}
+}
+
+
+/* Final EntryWiki-style editing shell: keep the site header and activity rail
+   visible while giving the source editor the same focused reading width. */
+body.editor-active{
+  background:#222!important;
+  color:#eee!important;
+}
+body.editor-active .site-header{
+  display:block!important;
+}
+body.editor-active .left-nav{
+  display:none!important;
+}
+body.editor-active .layout{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) 286px!important;
+  align-items:start!important;
+  gap:20px!important;
+  width:min(1280px,calc(100% - 36px))!important;
+  max-width:1280px!important;
+  margin:15px auto 36px!important;
+  padding:0!important;
+}
+body.editor-active .main{
+  display:block!important;
+  grid-column:1!important;
+  min-width:0!important;
+  width:100%!important;
+  max-width:none!important;
+  padding:0!important;
+}
+body.editor-active .global-rail{
+  display:flex!important;
+  grid-column:2!important;
+  flex-direction:column!important;
+  gap:14px!important;
+  align-self:start!important;
+  min-width:0!important;
+  margin:0!important;
+  position:sticky;
+  top:68px;
+}
+body.editor-active .editor-view{
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+  padding:0!important;
+}
+body.editor-active .editor-card{
+  box-sizing:border-box!important;
+  width:100%!important;
+  max-width:none!important;
+  margin:0!important;
+  padding:0!important;
+  overflow:hidden!important;
+  border:1px solid #45494d!important;
+  border-radius:4px!important;
+  background:#151617!important;
+  color:#eee!important;
+  box-shadow:none!important;
+}
+body.editor-active .editor-page-heading{
+  min-height:74px!important;
+  padding:14px 20px 12px!important;
+  border-bottom:0!important;
+  background:#151617!important;
+}
+body.editor-active .editor-main-field{
+  margin:0!important;
+  padding:0 20px!important;
+}
+body.editor-active .editor-toolbar-line{
+  min-height:37px!important;
+}
+body.editor-active .editor-code-wrap{
+  height:min(53vh,520px)!important;
+  min-height:390px!important;
+}
+body.editor-active .editor-preview-pane{
+  display:flex!important;
+  flex-direction:column!important;
+  width:100%!important;
+  height:min(68vh,760px)!important;
+  min-height:500px!important;
+  max-height:900px!important;
+  border:1px solid #444!important;
+  border-top:0!important;
+  background:#1e1e1e!important;
+}
+body.editor-active .editor-preview-pane .editor-preview{
+  display:block!important;
+  flex:1 1 auto!important;
+  box-sizing:border-box!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:0!important;
+  height:100%!important;
+  margin:0!important;
+  padding:22px 25px 38px!important;
+  overflow:auto!important;
+  border:0!important;
+  border-radius:0!important;
+  background:#1e1e1e!important;
+  color:#e7e7e7!important;
+  font-family:var(--wiki-font)!important;
+  font-size:14px!important;
+  line-height:1.7!important;
+  overflow-wrap:anywhere;
+}
+body.editor-active .editor-preview-pane .editor-preview[hidden]{
+  display:none!important;
+}
+.editor-preview.wiki-content{
+  --wiki-article-size:14px;
+  font-family:var(--wiki-font);
+  font-size:14px!important;
+  line-height:1.7!important;
+}
+.editor-preview.wiki-content>*:first-child{margin-top:0!important}
+.editor-preview.wiki-content>*:last-child{margin-bottom:0!important}
+.editor-preview.wiki-content p{margin:8px 0 10px;font-size:14px;line-height:1.7}
+.editor-preview.wiki-content h1,
+.editor-preview.wiki-content h2,
+.editor-preview.wiki-content h3,
+.editor-preview.wiki-content h4,
+.editor-preview.wiki-content h5,
+.editor-preview.wiki-content h6{
+  color:var(--wiki-text);
+  line-height:1.4;
+  overflow-wrap:anywhere;
+}
+.editor-preview.wiki-content img,
+.editor-preview.wiki-content video,
+.editor-preview.wiki-content iframe{
+  max-width:100%;
+}
+.editor-preview.wiki-content .wiki-table-wrap,
+.editor-preview.wiki-content .table_safe,
+.editor-preview.wiki-content .wiki-table-scroll,
+.editor-preview.wiki-content .bracket-table-wrap{
+  max-width:100%;
+  overflow-x:auto;
+  overflow-y:hidden;
+  -webkit-overflow-scrolling:touch;
+}
+.editor-preview.wiki-content table{
+  max-width:100%;
+}
+.editor-preview.wiki-content pre{
+  max-width:100%;
+  overflow:auto;
+  white-space:pre;
+}
+.editor-preview.wiki-content blockquote{
+  margin:12px 0;
+}
+.editor-preview.wiki-content hr{
+  border-color:var(--wiki-border-strong);
+}
+body.editor-active .editor-summary-field,
+body.editor-active .editor-terms-block,
+body.editor-active .editor-status{
+  margin-left:20px!important;
+  margin-right:20px!important;
+}
+body.editor-active .editor-summary-field{
+  padding-top:13px!important;
+}
+body.editor-active .editor-actions{
+  padding:12px 20px 25px!important;
+}
+@media(max-width:980px){
+  body.editor-active .layout{
+    grid-template-columns:minmax(0,1fr)!important;
+    width:min(100% - 24px,900px)!important;
+    gap:14px!important;
+  }
+  body.editor-active .global-rail{
+    display:grid!important;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    position:static;
+  }
+  body.editor-active .editor-preview-pane{
+    height:65vh!important;
+    min-height:430px!important;
+  }
+}
+@media(max-width:720px){
+  body.editor-active .site-header{display:block!important}
+  body.editor-active .layout{
+    width:100%!important;
+    margin:0 auto 18px!important;
+    gap:10px!important;
+  }
+  body.editor-active .editor-card{
+    border-left:0!important;
+    border-right:0!important;
+    border-radius:0!important;
+  }
+  body.editor-active .editor-page-heading{
+    align-items:flex-start!important;
+    flex-direction:column!important;
+    gap:8px!important;
+    padding:12px 12px 10px!important;
+  }
+  body.editor-active .editor-main-field{padding:0 10px!important}
+  body.editor-active .editor-code-wrap{
+    height:56dvh!important;
+    min-height:320px!important;
+  }
+  body.editor-active .editor-preview-pane{
+    height:65dvh!important;
+    min-height:380px!important;
+  }
+  body.editor-active .editor-preview-pane .editor-preview{
+    padding:16px 13px 28px!important;
+  }
+  body.editor-active .editor-summary-field,
+  body.editor-active .editor-terms-block,
+  body.editor-active .editor-status{
+    margin-left:10px!important;
+    margin-right:10px!important;
+  }
+  body.editor-active .editor-actions{padding:10px!important}
+  body.editor-active .global-rail{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
 }
