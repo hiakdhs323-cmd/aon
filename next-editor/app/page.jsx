@@ -209,7 +209,7 @@ export default function EditorPage() {
                   <div className="editor-preview-page">
                     <div className="breadcrumbs editor-preview-breadcrumbs">
                       <span>AonWiki</span>
-                      <span>›</span>
+                      <span data-entry-icon="chevron-right" aria-hidden="true"></span>
                       <span id="editor-preview-crumb"></span>
                     </div>
                     <section className="article editor-preview-document">
