@@ -36,11 +36,6 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
   mask: var(--aon-icon-info) center / contain no-repeat;
 }
 
-.namumark-wasm-content .wiki-link-external:not([data-aon-external-decorated]):before {
-  background-color: currentColor;
-  mask: var(--aon-icon-external-link) center / contain no-repeat;
-}
-
 .namumark-wasm-content .wiki-heading:before {
   background-color: currentColor;
   mask: var(--aon-icon-chevron-down) center 30% / .8em .8em no-repeat;
