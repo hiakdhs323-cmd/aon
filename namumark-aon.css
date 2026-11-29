@@ -31,6 +31,25 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
   color: var(--aonwiki-table-auto-fg-dark, var(--wiki-text)) !important;
 }
 
+.namumark-wasm-content .wiki-image-info-btn:before {
+  background-color: currentColor;
+  mask: var(--aon-icon-info) center / contain no-repeat;
+}
+
+.namumark-wasm-content .wiki-link-external:not([data-aon-external-decorated]):before {
+  background-color: currentColor;
+  mask: var(--aon-icon-external-link) center / contain no-repeat;
+}
+
+.namumark-wasm-content .wiki-heading:before {
+  background-color: currentColor;
+  mask: var(--aon-icon-chevron-down) center 30% / .8em .8em no-repeat;
+}
+
+.namumark-wasm-content .wiki-heading.wiki-heading-folded:before {
+  mask: var(--aon-icon-chevron-right) center 30% / .8em .8em no-repeat;
+}
+
 /* AonWiki host integration: keep the renderer palette/layout intact. */
 .namumark-wasm-content{box-sizing:border-box;min-width:0;overflow:hidden;}
 .namumark-wasm-content img{max-width:100%;}

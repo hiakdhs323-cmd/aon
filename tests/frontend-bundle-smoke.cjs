@@ -7,10 +7,16 @@ const wasm = fs.readFileSync("namumark-wasm.js", "utf8");
 const worker = fs.readFileSync("worker/src/index.js", "utf8");
 const ignored = fs.readFileSync(".assetsignore", "utf8");
 const bundle = fs.readFileSync("app.bundle.js", "utf8");
+const icons = fs.readFileSync("icons.css", "utf8");
 
-assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261121-wiki-shell-search-v3-custom-search"><\/script>/);
+assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261129-lucide-icons"><\/script>/);
 assert.doesNotMatch(html, /highlight\.min\.js|highlightjs-line-numbers\.min\.js/);
 assert.doesNotMatch(html, /src="app\.js(?:\?|")/);
+assert.match(html, /href="icons\.css\?v=[^"]+"/);
+assert.match(icons, /Generated from Lucide/);
+for (const [, name] of html.matchAll(/data-aon-icon="([a-z0-9-]+)"/g)) {
+  assert.ok(icons.includes(`--aon-icon-${name}: url("data:image/svg+xml,`), `missing Lucide asset for ${name}`);
+}
 
 assert.match(app, /import hljs from "highlight\.js"/);
 assert.match(app, /import\("\.\/Namu_test-main\/interactions\.js"\)/);
@@ -23,6 +29,7 @@ assert.match(ignored, /^namumark-wasm\.js$/m);
 assert.match(ignored, /^Namu_test-main\/$/m);
 
 assert.match(worker, /"app\.bundle\.js"/);
+assert.match(worker, /"icons\.css"/);
 assert.doesNotMatch(worker, /"Namu_test-main\/(?:namumark\.js|namumark_bg\.wasm|interactions\.js)"/);
 assert.doesNotMatch(worker, /"namumark-wasm\.js"/);
 assert.doesNotMatch(bundle, /sourceMappingURL=/);
