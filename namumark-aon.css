@@ -657,9 +657,13 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
 }
 
 .always-show-external-link-icon.namumark-wasm-content .wiki-link-external-image:before,
-.namumark-wasm-content .wiki-link-external:not([data-aon-external-decorated]):before {
-  background-color: currentColor;
-  mask: var(--aon-icon-external-link) center / contain no-repeat;
+.namumark-wasm-content .wiki-link-external:before {
+  background: green;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23fff%27 d=%27M74.6 256c0-38.3 31.1-69.4 69.4-69.4h88V144h-88c-61.8 0-112 50.2-112 112s50.2 112 112 112h88v-42.6h-88c-38.3 0-69.4-31.1-69.4-69.4m85.4 22h192v-44H160zm208-134h-88v42.6h88c38.3 0 69.4 31.1 69.4 69.4s-31.1 69.4-69.4 69.4h-88V368h88c61.8 0 112-50.2 112-112s-50.2-112-112-112%27/%3E%3C/svg%3E");
+  background-position: 50%;
+  background-repeat: no-repeat;
+  background-size: 90%;
+  color: #fff;
   content: "";
   display: inline-block;
   height: 1em;
