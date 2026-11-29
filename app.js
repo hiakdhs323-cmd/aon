@@ -1,4 +1,11 @@
 import hljs from "highlight.js";
+import {
+ Archive, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Clock,
+ ExternalLink, File, FileText, Folder, House, LayoutGrid, Link, LockKeyhole,
+ MessagesSquare, Pencil, Plus, ScrollText, Search, Settings, ShieldCheck,
+ ShieldLock, Shuffle, Trash2, Type, Upload, UserRound, UserRoundPen, X,
+ createElement as createLucideIcon,
+} from "lucide";
 window.hljs = hljs;
 // This bundle URL now invalidates the former preview-footnote-root-scope-v2 module cache key.
 
@@ -86,109 +93,19 @@ async function api(path,options={}){
 let isWikiAdmin=false;
 let currentRole="anonymous";
 let identityResolved=false;
-const AON_UI_ICON_SHAPES = {
-  search: [
-    ["circle",{cx:"7",cy:"7",r:"4"}],
-    ["path",{d:"m10 10 3.5 3.5"}]
-  ],
-  lock: [
-    ["rect",{x:"3.2",y:"7",width:"9.6",height:"7.1",rx:"1.3"}],
-    ["path",{d:"M5.4 7V5.1a2.6 2.6 0 0 1 5.2 0V7"}],
-    ["path",{d:"M8 9.5v2"}]
-  ],
-  "shield-lock": [
-    ["path",{d:"M8 1.5 13 3.4v3.5c0 3.1-1.9 5.6-5 7.6-3.1-2-5-4.5-5-7.6V3.4z"}],
-    ["rect",{x:"5.7",y:"6.5",width:"4.6",height:"4",rx:"0.8"}],
-    ["path",{d:"M6.9 6.5V5.6a1.1 1.1 0 0 1 2.2 0v.9"}]
-  ],
-  shield: [
-    ["path",{d:"M8 1.5 13 3.4v3.5c0 3.1-1.9 5.6-5 7.6-3.1-2-5-4.5-5-7.6V3.4z"}],
-    ["path",{d:"m5.5 7.7 1.6 1.6 3.5-3.5"}]
-  ],
-  user: [
-    ["circle",{cx:"8",cy:"5.2",r:"2.5"}],
-    ["path",{d:"M2.8 14c.5-2.5 2.4-3.9 5.2-3.9s4.7 1.4 5.2 3.9"}]
-  ],
-  edit: [
-    ["path",{d:"m3 11.7-.6 2.2 2.2-.6 8.2-8.2-1.6-1.6z"}],
-    ["path",{d:"m9.9 4.1 1.7 1.7"}]
-  ],
-  history: [
-    ["circle",{cx:"8",cy:"8",r:"6"}],
-    ["path",{d:"M8 4.5v3.8l2.5 1.5"}]
-  ],
-  message: [
-    ["path",{d:"M2 2.8h12v8.1H7L3 13.2v-2.3H2z"}],
-    ["path",{d:"M4.7 5.6h6.6M4.7 8h4.8"}]
-  ],
-  link: [
-    ["path",{d:"m6.4 9.6-1.2 1.2a2.1 2.1 0 0 1-3-3l2.1-2.1a2.1 2.1 0 0 1 3 0"}],
-    ["path",{d:"m9.6 6.4 1.2-1.2a2.1 2.1 0 0 1 3 3l-2.1 2.1a2.1 2.1 0 0 1-3 0"}],
-    ["path",{d:"m5.8 10.2 4.4-4.4"}]
-  ],
-  upload: [
-    ["path",{d:"M8 10V2.5m-3 3 3-3 3 3"}],
-    ["path",{d:"M3 9.5v4h10v-4"}]
-  ],
-  folder: [
-    ["path",{d:"M1.8 4h4l1.6 1.7h6.8v7.1H1.8z"}]
-  ],
-  trash: [
-    ["path",{d:"M2.5 4.5h11M6 4.5V2.8h4v1.7"}],
-    ["path",{d:"m4.1 4.5.6 9h6.6l.6-9M6.5 6.5v4.7M9.5 6.5v4.7"}]
-  ],
-  external: [
-    ["path",{d:"M9 2.5h4.5V7"}],
-    ["path",{d:"M13.2 2.8 7.1 8.9"}],
-    ["path",{d:"M11.8 8.8v4.4H2.8V4.2h4.4"}]
-  ],
-  file: [
-    ["path",{d:"M4 1.8h5l3.2 3.1v9.3H4z"}],
-    ["path",{d:"M9 1.8v3.3h3.2M6 8h4.3M6 10.5h4.3"}]
-  ]
-};
-const ENTRYWIKI_ICON_PATHS={
- clock:{d:"M6.11484 19.2188C7.32682 19.7396 8.62188 20 10 20C11.3844 20 12.6853 19.7396 13.9029 19.2188C15.1204 18.6979 16.1806 17.9818 17.0833 17.0703C17.9861 16.1589 18.6979 15.0971 19.2188 13.8852C19.7396 12.6732 20 11.3781 20 10C20 8.61667 19.7378 7.31667 19.2133 6.1C18.6888 4.88333 17.9771 3.825 17.0781 2.925C16.179 2.025 15.1218 1.3125 13.9065 0.7875C12.6911 0.2625 11.3929 0 10.012 0C8.63108 0 7.33333 0.260417 6.11875 0.78125C4.90417 1.30208 3.84115 2.01389 2.92969 2.91667C2.01823 3.81944 1.30208 4.87847 0.78125 6.09375C0.260417 7.30903 0 8.60712 0 9.98802C0 11.3689 0.260417 12.6667 0.78125 13.8813C1.30208 15.0958 2.01823 16.1589 2.92969 17.0703C3.84115 17.9818 4.90286 18.6979 6.11484 19.2188ZM14.8177 13.099L13.4896 14.4271L9.0625 10V3.75H10.9375V9.21875L14.8177 13.099Z",rule:"evenodd"},
- discussion:{d:"M20 20L16.25 16.25H6.875C6.35938 16.25 5.91797 16.0664 5.55078 15.6992C5.18359 15.332 5 14.8906 5 14.375V13.125H15C15.5156 13.125 15.957 12.9414 16.3242 12.5742C16.6914 12.207 16.875 11.7656 16.875 11.25V5H18.125C18.6406 5 19.082 5.18359 19.4492 5.55078C19.8164 5.91797 20 6.35938 20 6.875V13.4375V20ZM0 15V1.875C0 1.35938 0.183594 0.917969 0.550781 0.550782C0.917969 0.183594 1.35938 0 1.875 0H13.125C13.6406 0 14.082 0.183594 14.4492 0.550781C14.8164 0.917969 15 1.35938 15 1.875V9.375C15 9.89062 14.8164 10.332 14.4492 10.6992C14.082 11.0664 13.6406 11.25 13.125 11.25H3.75L0 15Z"},
- archive:{d:"M0.000129937 12.6792V18H20V12.6875H15.7143V13.75H13.5715V12.6875H6.42866V13.75H4.28582V12.6875L0.000129937 12.6792ZM0.000129937 10.5542L4.28582 10.5625V9.5H6.42866V10.5625H13.5715V9.5H15.7143V10.5625H19.9999L20 7.375C20 6.79062 19.7902 6.29037 19.3705 5.87422C18.9509 5.45807 18.4464 5.25 17.8572 5.25H15V3.125C15 2.54062 14.7902 2.04037 14.3706 1.62422C13.9509 1.20807 13.4465 1 12.8572 1H7.14294C6.55366 1 6.04919 1.2066 5.62956 1.61979C5.20992 2.03299 5.0001 2.53266 5.0001 3.1188V5.25H2.14297C1.5537 5.25 1.04923 5.4566 0.62959 5.86979C0.209953 6.28299 0.000129937 6.78197 0.000129937 7.36674V10.5542ZM12.8572 5.25H7.14294V3.125H12.8572V5.25Z",rule:"evenodd"},
- user:{d:"M10 10.1A4.05 4.05 0 1 0 10 2a4.05 4.05 0 0 0 0 8.1ZM2 18.2c.55-3.7 3.45-5.8 8-5.8s7.45 2.1 8 5.8H2Z",rule:"evenodd"},
- plus:{d:"M9 2.25h2v6.75h6.75v2H11v6.75H9V11H2.25V9H9V2.25Z"},
- search:{d:"M8.7 2a6.7 6.7 0 1 0 4.13 11.98l4.2 4.2 1.42-1.42-4.2-4.2A6.7 6.7 0 0 0 8.7 2Zm0 2a4.7 4.7 0 1 1 0 9.4 4.7 4.7 0 0 1 0-9.4Z",rule:"evenodd"},
- grid:{d:"M2 2h6.5v6.5H2V2Zm9.5 0H18v6.5h-6.5V2ZM2 11.5h6.5V18H2v-6.5Zm9.5 0H18V18h-6.5v-6.5Z"},
- document:{d:"M4 1.5h7l5 5V18.5H4V1.5Zm2 2v13h8V7.4h-4.2V3.5H6Zm5.8.4v1.5h1.5l-1.5-1.5ZM8 10h5v1.5H8V10Zm0 3h5v1.5H8V13Z",rule:"evenodd"},
- edit:{d:"M15.2 2.4a1.8 1.8 0 0 1 2.5 2.5l-9.3 9.3-4.1 1.1 1.1-4.1 9.8-8.8ZM6.1 12.9l-.4 1.1 1.1-.4 8.6-8.6-.7-.7-8.6 8.6Z"},
- upload:{d:"M9 13V5.8L6.2 8.6 4.8 7.2 10 2l5.2 5.2-1.4 1.4L11 5.8V13H9Zm-5 2h12v2H4v-2Z"},
- link:{d:"M7.1 13.9 5.7 15.3a3.3 3.3 0 0 1-4.7-4.7l3.1-3.1a3.3 3.3 0 0 1 4.7 0l.4.4-1.4 1.4-.4-.4a1.3 1.3 0 0 0-1.9 0l-3.1 3.1a1.3 1.3 0 0 0 1.9 1.9l1.4-1.4 1.4 1.4Zm5.8-7.8 1.4-1.4a3.3 3.3 0 0 1 4.7 4.7l-3.1 3.1a3.3 3.3 0 0 1-4.7 0l-.4-.4 1.4-1.4.4.4a1.3 1.3 0 0 0 1.9 0l3.1-3.1a1.3 1.3 0 0 0-1.9-1.9l-1.4 1.4-1.4-1.4Zm-6.2 3h6.6v2H6.7v-2Z"},
- trash:{d:"M6 2h8l.7 2H18v2H2V4h3.3L6 2Zm-1.5 5h11l-.8 11H5.3L4.5 7Zm3 2 .4 7h1.5L9 9H7.5Zm4.5 0-.4 7h1.5l.4-7H12Z",rule:"evenodd"},
- file:{d:"M4 1.5h7l5 5V18.5H4V1.5Zm2 2v13h8V7.4h-4.2V3.5H6Z",rule:"evenodd"},
- shield:{d:"M10 1 17 3.7v5.2c0 4.2-2.8 7.5-7 10.1-4.2-2.6-7-5.9-7-10.1V3.7L10 1Zm0 2.2L5 5.1v3.8c0 3.1 1.9 5.7 5 7.9 3.1-2.2 5-4.8 5-7.9V5.1l-5-1.9Z",rule:"evenodd"},
- lock:{d:"M5 8V6a5 5 0 0 1 10 0v2h1.5v10h-13V8H5Zm2 0h6V6a3 3 0 0 0-6 0v2Zm2 3v4h2v-4H9Z",rule:"evenodd"},
- settings:{d:"M10 2.2 12 3l1.3-1 2.1 2.1-1 1.3.8 2 1.6.3v3l-1.6.3-.8 2 1 1.3-2.1 2.1-1.3-1-2 .8-.3 1.6h-3L6.4 16l-2-.8-1.3 1L1 14.1l1-1.3-.8-2-1.6-.3v-3l1.6-.3.8-2-1-1.3L3 1.8l1.3 1 2-.8L6.6.4h3L10 2.2Zm-1 4.3a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z",rule:"evenodd"},
- shuffle:{d:"M15 3h3v3h-2V5.7l-3.8 3.8-1.4-1.4 3.8-3.8H15V3ZM2 5h3.2c1.2 0 2.2.5 3.1 1.4l6.4 6.4c.4.4.8.6 1.3.6H16v-1.5l2.5 2.5L16 17v-1.6h-.3c-1.1 0-2.1-.5-3-1.3L6.3 7.7c-.4-.4-.8-.7-1.3-.7H2V5Zm0 10v-2h3c.5 0 .9-.2 1.3-.6l1.2-1.2 1.4 1.4-1.2 1.2A3.8 3.8 0 0 1 5 15H2Z"}
+const AON_UI_ICONS = {
+ archive:Archive, "arrow-down":ArrowDown, "arrow-up":ArrowUp, book:BookOpen,
+ "chevron-down":ChevronDown, "chevron-right":ChevronRight, clock:Clock,
+ discussion:MessagesSquare, document:FileText, edit:Pencil, external:ExternalLink,
+ file:File, folder:Folder, grid:LayoutGrid, home:House, link:Link, lock:LockKeyhole,
+ plus:Plus, rules:ScrollText, search:Search, settings:Settings, shield:ShieldCheck,
+ "shield-lock":ShieldLock, shuffle:Shuffle, trash:Trash2, type:Type, upload:Upload,
+ user:UserRound, "user-edit":UserRoundPen, x:X,
 };
 function createAonUiIcon(name,className="aon-ui-icon"){
- const filledName=name==="history"?"clock":name==="message"?"discussion":name==="folder"?"archive":name;
- const filled=ENTRYWIKI_ICON_PATHS[filledName];
- const ns="http://www.w3.org/2000/svg";
- const svg=document.createElementNS(ns,"svg");
- svg.setAttribute("class",className);svg.setAttribute("viewBox",filled?"0 0 20 20":"0 0 16 16");
- svg.setAttribute("width","14");svg.setAttribute("height","14");
- svg.setAttribute("aria-hidden","true");svg.setAttribute("focusable","false");
- if(filled){
-  svg.setAttribute("fill","currentColor");
-  const path=document.createElementNS(ns,"path");
-  path.setAttribute("d",filled.d);path.setAttribute("fill","currentColor");
-  if(filled.rule)path.setAttribute("fill-rule",filled.rule);
-  svg.append(path);return svg;
- }
- svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");
- svg.setAttribute("stroke-width","1.45");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");
- for(const [tag,attributes] of (AON_UI_ICON_SHAPES[name]||AON_UI_ICON_SHAPES.external)){
-  const shape=document.createElementNS(ns,tag);
-  for(const [key,value] of Object.entries(attributes))shape.setAttribute(key,value);
-  svg.append(shape);
- }
- return svg;
+ return createLucideIcon(AON_UI_ICONS[name],{
+  class:className, width:18, height:18, "aria-hidden":"true", focusable:"false",
+ });
 }
 function setAonIconLabel(element,iconName,label){
  if(!element)return;
@@ -200,21 +117,14 @@ function setAonIconLabel(element,iconName,label){
  element.classList.add("aon-has-icon");
  if(element.tagName==="BUTTON")element.setAttribute("aria-label",String(label||""));
 }
-const EDIT_REQUEST_ICON="data:image/svg+xml,%3csvg%20width='20'%20height='20'%20viewBox='0%200%2020%2020'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cpath%20d='M0%2016.6923V14.0769C0%2013.6592%200.115741%2013.2642%200.347222%2012.8918C0.578704%2012.5195%200.898148%2012.2062%201.30556%2011.9519C2.32407%2011.3707%203.40148%2010.9257%204.53778%2010.617C5.67407%2010.3082%206.82815%2010.1538%208%2010.1538C8.69778%2010.1538%209.38611%2010.2083%2010.065%2010.3173C10.7439%2010.4263%2011.4074%2010.5807%2012.0556%2010.7804L10.4444%2012.3606C10.037%2012.2698%209.63315%2012.2062%209.23278%2012.1699C8.83241%2012.1335%208.42148%2012.1154%208%2012.1154C6.98148%2012.1154%205.99074%2012.2425%205.02778%2012.4968C4.06482%2012.7511%203.15741%2013.1325%202.30556%2013.641C2.21296%2013.7137%202.13889%2013.7838%202.08333%2013.8513C2.02778%2013.9191%202%2013.9943%202%2014.0769V14.7308H8.66667V16.6923H0ZM10.6667%2018V14.9215L16.5%209.22756C16.6344%209.09298%2016.7838%208.99572%2016.9481%208.93579C17.1123%208.87603%2017.2756%208.84615%2017.4378%208.84615C17.6146%208.84615%2017.7842%208.87794%2017.9464%208.94151C18.1086%209.00508%2018.2561%209.10043%2018.3889%209.22756L19.6111%2010.4535C19.7331%2010.5854%2019.8284%2010.7319%2019.8969%2010.893C19.9656%2011.0541%2020%2011.2142%2020%2011.3733C20%2011.5324%2019.9695%2011.6951%2019.9086%2011.8615C19.8475%2012.0277%2019.7483%2012.1759%2019.6111%2012.3061L13.8056%2018H10.6667ZM5.16667%207.70192C4.38889%206.9391%204%206.01282%204%204.92308C4%203.83333%204.38889%202.90705%205.16667%202.14423C5.94444%201.38141%206.88889%201%208%201C9.11111%201%2010.0556%201.38141%2010.8333%202.14423C11.6111%202.90705%2012%203.83333%2012%204.92308C12%206.01282%2011.6111%206.9391%2010.8333%207.70192C10.0556%208.46474%209.11111%208.84615%208%208.84615C6.88889%208.84615%205.94444%208.46474%205.16667%207.70192Z'%20fill='white'/%3e%3c/svg%3e";
 function setEditRequestAction(element){
- if(!element)return;
- const icon=document.createElement("img");icon.className="edit-request-icon";icon.src=EDIT_REQUEST_ICON;icon.alt="";
- const label=document.createElement("span");label.className="aon-icon-label";label.textContent="편집요청";
- element.replaceChildren(icon,label);element.classList.add("aon-has-icon","edit-request-button");
- element.setAttribute("aria-label","편집요청");
+ setAonIconLabel(element,"user-edit","편집 요청");
+ element.classList.add("edit-request-button");
 }
-function applyEntryWikiStaticIcons(){
- document.querySelectorAll("[data-entry-icon]").forEach(slot=>{
-  const icon=createAonUiIcon(slot.dataset.entryIcon,"aon-ui-icon entrywiki-filled-icon");
-  slot.replaceChildren(icon);slot.classList.add("entrywiki-icon-slot");
- });
-}
-applyEntryWikiStaticIcons();
+document.querySelectorAll("[data-entry-icon]").forEach(slot=>{
+ slot.replaceChildren(createAonUiIcon(slot.dataset.entryIcon));
+ slot.classList.add("entrywiki-icon-slot");
+});
 function applyDocumentActionIcons(){
  const controls=[
   ["page-protection","shield-lock","편집 보호"],
@@ -254,7 +164,7 @@ function decorateExternalLinks(root){
    Boolean(link.querySelector('img,picture,figure,.wiki-image,.wiki-file-image,a.wiki-link-internal[title^="파일:"],a.wiki-link-internal[title^="file:"]'));
   if(linkedImage)link.classList.add("wiki-external-image-link");
   if(!linkedImage){
-   const icon=createAonUiIcon("link","wiki-external-link-icon");
+   const icon=createAonUiIcon("external","wiki-external-link-icon");
    icon.setAttribute("aria-label","외부 링크");
    icon.setAttribute("title","외부 사이트로 이동");
    link.prepend(icon);
@@ -3810,7 +3720,7 @@ function showSearchView(){
  $("home-view").hidden=true;$("document-view").hidden=true;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("search-view").hidden=false;
  document.body.classList.remove("editor-active");
  $("home").classList.remove("active");$("new").classList.remove("active");
- $("edit").hidden=true;$("heading-edit").hidden=true;$("history").hidden=true;$("history-tab").hidden=true;
+ $("edit").hidden=true;$("heading-edit").hidden=true;$("history").hidden=true;
  $("upload").hidden=true;$("file-manager").hidden=true;$("delete-page").hidden=true;
  $("page-protection").hidden=true;$("official-document").hidden=true;$("protection-status").hidden=true;
 }
@@ -3865,7 +3775,9 @@ function renderSearchGroup(host,title,items,kind,makeRow){
   group.append(list);host.append(group);
  }
  const list=group.querySelector(".search-result-list");
- items.forEach(item=>list.append(makeRow(item)));
+ const rows=items.map(makeRow);
+ list.append(...rows);
+ return rows[0].querySelector(".search-result-title");
 }
 function makeSearchFileRow(file,query){
  const row=document.createElement("article");row.className="search-result-row search-file-row";
@@ -3916,19 +3828,20 @@ const searchPageInput=$("search-page-query");
 const searchMoreButton=$("search-more-results");
 function updateSearchMoreButton(){
  searchMoreButton.hidden=!activeSearchState.hasMore;
- searchMoreButton.disabled=activeSearchState.loading;
+ searchMoreButton.setAttribute("aria-disabled",String(activeSearchState.loading));
  searchMoreButton.textContent=activeSearchState.loading?"불러오는 중…":"결과 더 보기";
 }
 function appendSearchPageResults(host,data,state){
  const pages=data.pages||[],files=data.files||[];
  const categories=pages.filter(page=>/^분류\s*[:：]/.test(String(page.title||"")));
  const documents=pages.filter(page=>!/^분류\s*[:：]/.test(String(page.title||"")));
- renderSearchGroup(host,"문서",documents,"document",page=>makeSearchResultRow(page,state.query,"document"));
- renderSearchGroup(host,"분류",categories,"category",page=>makeSearchResultRow(page,state.query,"category"));
- renderSearchGroup(host,"파일",files,"files",file=>makeSearchFileRow(file,state.query));
+ const firstDocument=renderSearchGroup(host,"문서",documents,"document",page=>makeSearchResultRow(page,state.query,"document"));
+ const firstCategory=renderSearchGroup(host,"분류",categories,"category",page=>makeSearchResultRow(page,state.query,"category"));
+ const firstFile=renderSearchGroup(host,"파일",files,"files",file=>makeSearchFileRow(file,state.query));
  state.pageOffset+=pages.length;
  state.fileOffset+=files.length;
  state.hasMore=Boolean((pages.length||files.length)&&(data.pages_has_more||data.files_has_more||data.has_more));
+ return firstDocument||firstCategory||firstFile;
 }
 function requestSearchResults(state){
  const params=new URLSearchParams({
@@ -3993,7 +3906,10 @@ async function loadMoreSearchResults(){
  try{
   const data=await requestSearchResults(state);
   if(state!==activeSearchState)return;
-  appendSearchPageResults(host,data,state);
+  const firstNewResult=appendSearchPageResults(host,data,state);
+  if(document.activeElement===searchMoreButton){
+   (firstNewResult||$("search-results-heading")).focus();
+  }
  }catch{
   if(state!==activeSearchState)return;
   status.textContent="추가 결과를 불러오지 못했어요. 다시 시도해 주세요.";
@@ -4007,14 +3923,20 @@ async function loadMoreSearchResults(){
 }
 async function searchFor(query,scope="all"){
  const q=String(query||"").trim();if(!q){$("query").focus();return}
- await loadSearchPage(q,scope,true);
+ const loading=loadSearchPage(q,scope,true);
+ $("search-heading").focus();
+ await loading;
 }
 const headerSearchForm=$("search");
 const headerSearchInput=$("query");
 let headerSuggestionTimer=0,headerSuggestionSequence=0;
 let headerSuggestionHost=null,activeHeaderSuggestionIndex=-1;
+let headerSearchComposing=false;
 function closeHeaderSuggestions(){
  if(!headerSuggestionHost)return;
+ ++headerSuggestionSequence;
+ window.clearTimeout(headerSuggestionTimer);
+ headerSuggestionTimer=0;
  headerSuggestionHost.hidden=true;
  headerSearchInput.setAttribute("aria-expanded","false");
  headerSearchInput.removeAttribute("aria-activedescendant");
@@ -4035,6 +3957,7 @@ function setActiveHeaderSuggestion(index){
   option.classList.toggle("is-active",active);
  });
  headerSearchInput.setAttribute("aria-activedescendant",options[activeHeaderSuggestionIndex].id);
+ options[activeHeaderSuggestionIndex].scrollIntoView({block:"nearest"});
 }
 if(headerSearchForm&&headerSearchInput){
  headerSearchForm.classList.add("has-search-suggestions");
@@ -4042,29 +3965,30 @@ if(headerSearchForm&&headerSearchInput){
  headerSuggestionHost.className="search-suggestions";
  headerSuggestionHost.id="search-suggestions";
  headerSuggestionHost.setAttribute("role","listbox");
+ headerSuggestionHost.setAttribute("aria-label","문서 검색 추천");
  headerSuggestionHost.hidden=true;
+ headerSuggestionHost.addEventListener("mousedown",event=>event.preventDefault());
  headerSearchForm.append(headerSuggestionHost);
  headerSearchInput.setAttribute("role","combobox");
  headerSearchInput.setAttribute("aria-autocomplete","list");
  headerSearchInput.setAttribute("aria-haspopup","listbox");
  headerSearchInput.setAttribute("aria-expanded","false");
  headerSearchInput.setAttribute("aria-controls","search-suggestions");
- headerSearchInput.addEventListener("input",()=>{
+ function scheduleHeaderSuggestions(){
   const query=headerSearchInput.value.trim();
-  const sequence=++headerSuggestionSequence;
-  window.clearTimeout(headerSuggestionTimer);
   closeHeaderSuggestions();
   headerSuggestionHost.replaceChildren();
-  if(query.length<2)return
+  if(query.length<2||document.activeElement!==headerSearchInput)return;
+  const sequence=headerSuggestionSequence;
   headerSuggestionTimer=window.setTimeout(async()=>{
    try{
     const data=await api("/api/pages?q="+encodeURIComponent(query)+"&scope=title&limit=8&page_offset=0");
-    if(sequence!==headerSuggestionSequence||headerSearchInput.value.trim()!==query)return;
+    if(sequence!==headerSuggestionSequence||document.activeElement!==headerSearchInput||headerSearchInput.value.trim()!==query)return;
     headerSuggestionHost.replaceChildren();
     const pages=(data.pages||[]).slice(0,8);
     pages.forEach((page,index)=>{
      const item=document.createElement("button");
-     item.type="button";item.id="aon-search-suggestion-"+index;
+     item.type="button";item.tabIndex=-1;item.id="aon-search-suggestion-"+index;
      item.className="search-suggestion-item";item.setAttribute("role","option");
      item.setAttribute("aria-selected","false");
      const title=document.createElement("span");title.className="search-suggestion-title";appendSearchHighlighted(title,page.title,query);
@@ -4074,7 +3998,7 @@ if(headerSearchForm&&headerSearchInput){
      headerSuggestionHost.append(item);
     });
     const more=document.createElement("button");
-    more.type="button";more.id="aon-search-suggestion-all";
+    more.type="button";more.tabIndex=-1;more.id="aon-search-suggestion-all";
     more.className="search-suggestion-more";more.setAttribute("role","option");
     more.setAttribute("aria-selected","false");
     more.textContent=pages.length?"전체 검색 결과 보기":"‘"+query+"’ 검색 결과 보기";
@@ -4084,10 +4008,32 @@ if(headerSearchForm&&headerSearchInput){
     headerSearchInput.removeAttribute("aria-activedescendant");
     headerSearchInput.setAttribute("aria-expanded","true");
     headerSuggestionHost.hidden=false;
-   }catch(error){closeHeaderSuggestions()}
+   }catch{
+    if(sequence===headerSuggestionSequence)closeHeaderSuggestions();
+   }finally{
+    if(sequence===headerSuggestionSequence)headerSuggestionTimer=0;
+   }
   },180);
+ }
+ headerSearchInput.addEventListener("compositionstart",()=>{
+  headerSearchComposing=true;
+  closeHeaderSuggestions();
+ });
+ headerSearchInput.addEventListener("compositionend",()=>{
+  headerSearchComposing=false;
+  scheduleHeaderSuggestions();
+ });
+ headerSearchInput.addEventListener("input",event=>{
+  if(!headerSearchComposing&&!event.isComposing)scheduleHeaderSuggestions();
  });
  headerSearchInput.addEventListener("keydown",event=>{
+  if(headerSearchComposing||event.isComposing||event.keyCode===229)return;
+  if(event.key==="Escape"&&(!headerSuggestionHost.hidden||headerSuggestionTimer)){
+   event.preventDefault();
+   event.stopPropagation();
+   closeHeaderSuggestions();
+   return;
+  }
   if(headerSuggestionHost.hidden)return;
   const options=headerSuggestionHost.querySelectorAll('[role="option"]');
   if(event.key==="ArrowDown"){
@@ -4096,16 +4042,22 @@ if(headerSearchForm&&headerSearchInput){
    event.preventDefault();setActiveHeaderSuggestion(activeHeaderSuggestionIndex<0?options.length-1:activeHeaderSuggestionIndex-1);
   }else if(event.key==="Enter"&&activeHeaderSuggestionIndex>=0){
    event.preventDefault();options[activeHeaderSuggestionIndex].click();
-  }else if(event.key==="Escape"){
-   closeHeaderSuggestions();event.stopPropagation();
   }
+ });
+ headerSearchForm.addEventListener("focusout",event=>{
+  if(!headerSuggestionHost.contains(event.relatedTarget))closeHeaderSuggestions();
  });
  document.addEventListener("pointerdown",event=>{
   if(!headerSearchForm.contains(event.target))closeHeaderSuggestions();
  });
 }
 
-$("search").onsubmit=e=>{e.preventDefault();searchFor($("query").value)};
+headerSearchForm.onsubmit=event=>{
+ event.preventDefault();
+ if(headerSearchComposing)return;
+ closeHeaderSuggestions();
+ searchFor(headerSearchInput.value);
+};
 function submitSearchPage(){
  if(!searchPageInput.value.trim())return searchPageInput.focus();
  loadSearchPage(searchPageInput.value,searchPageForm.elements.scope.value,true);

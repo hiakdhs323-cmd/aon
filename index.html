@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="google-site-verification" content="XC70o4SpEu-g6fbl-xXCa1grgyoh2YvWFT2ekmdw0lU">
-<meta name="theme-color" content="#111315">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191f29" media="(prefers-color-scheme: dark)">
 <meta name="description" content="AonWiki(아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
 <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
 <meta property="og:type" content="website">
@@ -24,17 +25,17 @@
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261115-editor-preview-scope-v1">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261115-single-footnote-preview-v1">
-<link rel="stylesheet" href="design-system.css?v=20261121-wiki-shell-search-v3">
+<link rel="stylesheet" href="design-system.css?v=20261129-aonwiki-blue">
 <style id="aonwiki-workspace-styles">
 /* Search and discussion share the same controls without styling article views. */
 .wiki-workspace {
-  --workspace-card: #fff;
-  --workspace-soft: #f2f4f6;
-  --workspace-border: #e5e8eb;
-  --workspace-text: #191f28;
-  --workspace-muted: #4e5968;
-  --workspace-accent: #1b64da;
-  --workspace-accent-soft: #e8f3ff;
+  --workspace-card: var(--wiki-panel);
+  --workspace-soft: var(--wiki-panel-soft);
+  --workspace-border: var(--wiki-border);
+  --workspace-text: var(--wiki-text);
+  --workspace-muted: var(--wiki-muted);
+  --workspace-accent: var(--wiki-link);
+  --workspace-accent-soft: var(--aon-accent-soft);
   --workspace-green: #08705a;
   --workspace-green-soft: #e6f6f0;
   --workspace-gutter: clamp(16px, 3vw, 32px);
@@ -46,13 +47,6 @@
   color: var(--workspace-text);
 }
 html[data-theme="dark"] .wiki-workspace {
-  --workspace-card: #20242c;
-  --workspace-soft: #2b313b;
-  --workspace-border: #39414d;
-  --workspace-text: #f2f4f6;
-  --workspace-muted: #b0b8c1;
-  --workspace-accent: #8fbcff;
-  --workspace-accent-soft: #233b60;
   --workspace-green: #86dbc2;
   --workspace-green-soft: #203e38;
 }
@@ -335,30 +329,21 @@ body:has(#search-view:not([hidden])) .layout > .global-rail,
 body:has(#search-view:not([hidden])) #search { display: none; }
 body:has(#search-view:not([hidden])) .site-header .header-actions { margin-left: auto; }
 #search-view {
-  --search-surface: #fff;
-  --search-input: #f2f4f7;
-  --search-border: #e4e9f2;
-  --search-hero: #eaf3ff;
-  --search-text: #191f28;
-  --search-muted: #526276;
-  --search-blue: #155cd2;
-  --search-soft: #e9f2ff;
-  --search-focus: #226ee2;
+  --search-surface: var(--wiki-panel);
+  --search-input: var(--wiki-panel-soft);
+  --search-border: var(--wiki-border);
+  --search-hero: var(--aon-hero-bg);
+  --search-text: var(--wiki-text);
+  --search-muted: var(--wiki-muted);
+  --search-blue: var(--wiki-link);
+  --search-soft: var(--aon-accent-soft);
+  --search-focus: var(--aon-focus);
   --search-shadow: 0 2px 8px #173c6d08;
   width: 100%;
   max-width: none;
   padding: clamp(2px, 1vw, 10px) 0 40px;
 }
 html[data-theme="dark"] #search-view {
-  --search-surface: #202631;
-  --search-input: #2d3747;
-  --search-border: #3a4658;
-  --search-hero: #1b2b43;
-  --search-text: #f5f7fb;
-  --search-muted: #b2bfd1;
-  --search-blue: #97c2ff;
-  --search-soft: #263e62;
-  --search-focus: #8dbdff;
   --search-shadow: none;
 }
 #search-view [hidden] { display: none !important; }
@@ -376,6 +361,7 @@ html[data-theme="dark"] #search-view {
   background: var(--search-hero);
 }
 #search-heading {
+  width: fit-content;
   margin: 0 0 clamp(16px, 3vw, 26px);
   color: var(--search-text);
   font-size: clamp(1.85rem, 5vw, 2.7rem);
@@ -418,6 +404,7 @@ html[data-theme="dark"] #search-view {
   height: 22px;
   color: var(--search-blue);
 }
+#search-view .search-input-icon > svg { width: 22px; height: 22px; }
 #search-page-query {
   width: 100%;
   min-width: 0;
@@ -468,7 +455,7 @@ html[data-theme="dark"] #search-view {
   min-width: 72px;
   padding-inline: clamp(14px, 3vw, 23px);
   border-radius: 15px;
-  background: #1b64da;
+  background: var(--wiki-primary);
   color: #fff;
 }
 #search-view .search-page-submit:hover { background: #1954b4; }
@@ -625,7 +612,7 @@ html[data-theme="dark"] #search-view {
 #search-view .search-state-actions:not(:empty) { margin-top: 14px; }
 #search-view .search-create-link { display: flex; width: fit-content; margin: 12px auto 0; }
 #search-view .search-load-more { display: flex; width: 100%; margin-top: 14px; }
-#search-view button:disabled { opacity: .65; cursor: wait; }
+#search-view button[aria-disabled="true"] { opacity: .65; cursor: wait; }
 @media (max-width: 420px) {
   body:has(#search-view:not([hidden])) .layout { width: calc(100% - 24px); }
   #search-view .search-page-heading { padding: 18px 14px; }
@@ -638,12 +625,12 @@ html[data-theme="dark"] #search-view {
   <div class="topbar-inner">
     <a class="brand" href="#/" aria-label="AonWiki 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261115-private-assets-v1" alt=""><span class="brand-name">AonWiki</span></a>
     <nav class="top-nav" aria-label="주요 메뉴">
-      <button id="home" class="top-nav-link active" type="button">대문</button>
+      <button id="home" class="top-nav-link active" type="button"><span class="top-nav-icon" data-entry-icon="home" aria-hidden="true"></span> 대문</button>
       <button id="recent-changes" class="top-nav-link" type="button"><span class="top-nav-icon" data-entry-icon="clock" aria-hidden="true"></span> 최근 변경</button>
       <a class="top-nav-link" href="#/discussions"><span class="top-nav-icon" data-entry-icon="discussion" aria-hidden="true"></span> 최근 토론</a>
       <div class="special-dropdown">
         <button id="special-menu-toggle" class="top-nav-link special-menu-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="special-menu">
-          <span class="special-trigger-icon top-nav-icon" data-entry-icon="grid" aria-hidden="true"></span><span>특수 기능</span><span class="special-chevron" aria-hidden="true">▾</span>
+          <span class="special-trigger-icon top-nav-icon" data-entry-icon="grid" aria-hidden="true"></span><span>특수 기능</span><span class="special-chevron" data-entry-icon="chevron-down" aria-hidden="true"></span>
         </button>
         <div id="special-menu" class="special-menu" role="menu" aria-label="특수 기능" hidden>
           <button type="button" role="menuitem" data-special-action="board"><span class="special-menu-icon" data-entry-icon="discussion" aria-hidden="true"></span><span>게시판</span></button>
@@ -662,7 +649,7 @@ html[data-theme="dark"] #search-view {
         </div>
       </div>
     </nav>
-    <form id="search" class="searchbar" role="search"><input id="query" type="search" placeholder="문서 검색" aria-label="문서 검색" autocomplete="off" enterkeyhint="search"><button type="submit" aria-label="검색">⌕</button></form>
+    <form id="search" class="searchbar" role="search"><input id="query" type="search" placeholder="문서 검색" aria-label="문서 검색" maxlength="100" autocomplete="off" enterkeyhint="search"><button type="submit" aria-label="검색"><span data-entry-icon="search" aria-hidden="true"></span></button></form>
     <nav class="header-actions" aria-label="계정 및 설정">
       <span id="role-label" class="role-label" hidden></span>
       <button id="change-password" class="button button-plain" type="button" hidden>비밀번호</button>
@@ -683,7 +670,7 @@ html[data-theme="dark"] #search-view {
     <section id="home-view" class="home-view">
       <header class="home-hero">
         <div class="home-hero-copy">
-                    <h1 id="home-title">AonWiki</h1>
+          <h1 id="home-title">AonWiki</h1>
           <p id="home-tagline">함께 만드는 지식 백과사전</p>
           <p class="home-hero-description">다양한 주제의 문서를 함께 정리하고, 누구나 지식을 기록하고 다듬을 수 있는 한국어 위키입니다.</p>
           <div class="home-hero-actions">
@@ -697,17 +684,17 @@ html[data-theme="dark"] #search-view {
         <button class="home-shortcut home-shortcut-account" id="home-login-action" type="button">
           <span class="home-shortcut-icon" data-entry-icon="user" aria-hidden="true"></span>
           <span class="home-shortcut-copy"><strong>로그인</strong><small>계정으로 AonWiki 이용하기</small></span>
-          <span class="home-shortcut-arrow" aria-hidden="true">›</span>
+          <span class="home-shortcut-arrow" data-entry-icon="chevron-right" aria-hidden="true"></span>
         </button>
         <button class="home-shortcut home-shortcut-create" id="home-create-action" type="button">
           <span class="home-shortcut-icon" data-entry-icon="plus" aria-hidden="true"></span>
           <span class="home-shortcut-copy"><strong>새 문서 추가</strong><small>새로운 지식 등록하기</small></span>
-          <span class="home-shortcut-arrow" aria-hidden="true">›</span>
+          <span class="home-shortcut-arrow" data-entry-icon="chevron-right" aria-hidden="true"></span>
         </button>
         <button class="home-shortcut home-shortcut-categories" id="home-categories-action" type="button">
           <span class="home-shortcut-icon" data-entry-icon="grid" aria-hidden="true"></span>
           <span class="home-shortcut-copy"><strong>분류 목록</strong><small>주제별 문서 둘러보기</small></span>
-          <span class="home-shortcut-arrow" aria-hidden="true">›</span>
+          <span class="home-shortcut-arrow" data-entry-icon="chevron-right" aria-hidden="true"></span>
         </button>
       </nav>
 
@@ -733,10 +720,9 @@ html[data-theme="dark"] #search-view {
           <section class="home-panel home-intro-panel">
             <div class="home-panel-heading">
               <div>
-                <span class="home-panel-eyebrow">위키 소개</span>
                 <h2>AonWiki에 오신 것을 환영합니다</h2>
               </div>
-              <span class="home-panel-symbol" aria-hidden="true">A</span>
+              <span class="home-panel-symbol" data-entry-icon="book" aria-hidden="true"></span>
             </div>
             <article id="home-content" class="wiki-content home-content"></article>
           </section>
@@ -744,7 +730,6 @@ html[data-theme="dark"] #search-view {
           <section class="home-panel home-list-panel">
             <div class="home-panel-heading">
               <div>
-                <span class="home-panel-eyebrow">최근 활동</span>
                 <h2 id="home-list-title">최근 수정된 문서</h2>
               </div>
               <span id="page-count" class="home-panel-count"></span>
@@ -757,10 +742,9 @@ html[data-theme="dark"] #search-view {
           <section class="home-panel home-activity-panel">
             <div class="home-panel-heading">
               <div>
-                <span class="home-panel-eyebrow">기록</span>
                 <h2>최근 변경</h2>
               </div>
-              <a class="home-panel-more" href="#/recent">전체 기록 보기 <span aria-hidden="true">›</span></a>
+              <a class="home-panel-more" href="#/recent">전체 기록 보기 <span data-entry-icon="chevron-right" aria-hidden="true"></span></a>
             </div>
             <div id="home-recent-changes" class="home-recent-changes">
               <p class="loading">최근 변경을 불러오는 중입니다…</p>
@@ -772,35 +756,33 @@ html[data-theme="dark"] #search-view {
           <section class="home-panel home-guide-panel">
             <div class="home-panel-heading">
               <div>
-                <span class="home-panel-eyebrow">이용 안내</span>
                 <h2>처음 오셨나요?</h2>
               </div>
             </div>
             <p class="home-panel-description">AonWiki를 처음 이용한다면 아래 안내부터 확인해 보세요.</p>
             <a class="home-guide-link" href="#/w/AonWiki%3A%EB%AC%B8%EB%B2%95">
-              <span class="home-guide-icon">Aa</span>
+              <span class="home-guide-icon" data-entry-icon="type" aria-hidden="true"></span>
               <span><strong>AonWiki 문법</strong><small>문서 작성과 서식 사용법</small></span>
-              <span class="home-link-arrow" aria-hidden="true">›</span>
+              <span class="home-link-arrow" data-entry-icon="chevron-right" aria-hidden="true"></span>
             </a>
             <a class="home-guide-link" href="#/w/AonWiki%3A%ED%8E%B8%EC%A7%91%EC%A7%80%EC%B9%A8">
-              <span class="home-guide-icon">§</span>
+              <span class="home-guide-icon" data-entry-icon="rules" aria-hidden="true"></span>
               <span><strong>편집지침</strong><small>문서 작성의 기본 원칙</small></span>
-              <span class="home-link-arrow" aria-hidden="true">›</span>
+              <span class="home-link-arrow" data-entry-icon="chevron-right" aria-hidden="true"></span>
             </a>
             <a class="home-guide-link" href="#/w/AonWiki">
-              <span class="home-guide-icon">A</span>
+              <span class="home-guide-icon" data-entry-icon="book" aria-hidden="true"></span>
               <span><strong>AonWiki 소개</strong><small>위키의 목적과 안내</small></span>
-              <span class="home-link-arrow" aria-hidden="true">›</span>
+              <span class="home-link-arrow" data-entry-icon="chevron-right" aria-hidden="true"></span>
             </a>
           </section>
 
           <section class="home-panel home-category-panel">
             <div class="home-panel-heading">
               <div>
-                <span class="home-panel-eyebrow">주제 탐색</span>
                 <h2>주제별 분류</h2>
               </div>
-              <a class="home-panel-more" href="#/categories">모두 보기 <span aria-hidden="true">›</span></a>
+              <a class="home-panel-more" href="#/categories">모두 보기 <span data-entry-icon="chevron-right" aria-hidden="true"></span></a>
             </div>
             <div id="home-category-list" class="home-category-list">
               <p class="loading">분류를 불러오는 중입니다…</p>
@@ -808,7 +790,6 @@ html[data-theme="dark"] #search-view {
           </section>
 
           <section class="home-panel home-contribute-panel">
-            <span class="home-panel-eyebrow">참여하기</span>
             <h2 id="home-bottom-title">AonWiki에 함께 참여해 보세요</h2>
             <p id="home-bottom-text" class="home-help">새 문서를 만들거나 기존 문서를 보완해 지식을 함께 쌓을 수 있습니다.</p>
             <button id="home-new" class="button button-primary" type="button">새 문서 작성</button>
@@ -825,14 +806,14 @@ html[data-theme="dark"] #search-view {
     <section id="search-view" class="search-view" aria-labelledby="search-heading" hidden>
       <div class="search-page">
         <header class="search-page-heading">
-          <h1 id="search-heading">위키 검색</h1>
+          <h1 id="search-heading" tabindex="-1">위키 검색</h1>
           <form id="search-page-form" class="search-page-form" role="search" aria-label="위키 검색">
             <div class="search-input-row">
               <div class="search-input-box">
-                <svg class="search-input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+                <span class="search-input-icon" data-entry-icon="search" aria-hidden="true"></span>
                 <input id="search-page-query" name="q" type="search" aria-label="검색어" maxlength="100" placeholder="문서나 파일을 찾아보세요" autocomplete="off" enterkeyhint="search">
                 <button id="search-clear" type="button" aria-label="검색어 지우기" hidden>
-                  <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m5 5 6 6m0-6-6 6"/></svg>
+                  <span data-entry-icon="x" aria-hidden="true"></span>
                 </button>
               </div>
               <button type="submit" class="search-page-submit">검색</button>
@@ -847,7 +828,7 @@ html[data-theme="dark"] #search-view {
         </header>
         <div id="search-results" class="search-page-body" hidden>
           <div class="search-result-summary">
-            <h2>검색 결과</h2>
+            <h2 id="search-results-heading" tabindex="-1">검색 결과</h2>
             <p id="search-result-count" role="status"></p>
           </div>
           <div id="search-result-groups" class="search-result-groups"></div>
@@ -867,7 +848,7 @@ html[data-theme="dark"] #search-view {
     </section>
     <section id="discussion-view" class="wiki-workspace" aria-label="토론" hidden></section>
     <section id="document-view" class="document-view" hidden>
-      <div class="breadcrumbs"><a href="#/">AonWiki</a><span>›</span><span id="crumb"></span></div>
+      <div class="breadcrumbs"><a href="#/">AonWiki</a><span data-entry-icon="chevron-right" aria-hidden="true"></span><span id="crumb"></span></div>
       <section class="article">
         <div class="article-titlebar"><h1 id="title"></h1><div class="title-actions"><span id="template-status" class="template-status" hidden>공식 틀 문서</span><span id="official-status" class="official-status" hidden>공식 문서</span><span id="protection-status" class="protection-status" hidden></span><button id="page-protection" class="title-button admin-protection-button" type="button" hidden>편집 보호</button><button id="official-document" class="title-button admin-official-button" type="button" hidden>공식 문서 지정</button><button id="edit-requests" class="title-button" type="button" hidden>편집 요청</button><button id="heading-edit" class="title-button" type="button">편집</button></div></div><div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>
         <div class="article-tools">
@@ -1173,25 +1154,25 @@ hover-dark: #a5d6ff
   </main>
   <aside class="global-rail" aria-label="위키 활동">
     <section class="rail-panel">
-      <div class="rail-panel-heading"><span class="rail-heading-icon" aria-hidden="true">◷</span><h2>최근 변경 문서</h2><a href="#/recent" aria-label="최근 변경 전체 보기">›</a></div>
+      <div class="rail-panel-heading"><span class="rail-heading-icon" data-entry-icon="clock" aria-hidden="true"></span><h2>최근 변경 문서</h2><a href="#/recent" aria-label="최근 변경 전체 보기"><span data-entry-icon="chevron-right" aria-hidden="true"></span></a></div>
       <ol id="rail-recent-pages" class="rail-list"><li class="rail-muted">불러오는 중...</li></ol>
     </section>
     <section class="rail-panel">
-      <div class="rail-panel-heading"><span class="rail-heading-icon" aria-hidden="true">▤</span><h2>최근 변경 토론</h2><a href="#/discussions" aria-label="최근 토론 전체 보기">›</a></div>
+      <div class="rail-panel-heading"><span class="rail-heading-icon" data-entry-icon="discussion" aria-hidden="true"></span><h2>최근 변경 토론</h2><a href="#/discussions" aria-label="최근 토론 전체 보기"><span data-entry-icon="chevron-right" aria-hidden="true"></span></a></div>
       <ol id="rail-recent-discussions" class="rail-list"><li class="rail-muted">불러오는 중...</li></ol>
     </section>
     <section class="rail-panel rail-scroll-tools" aria-label="페이지 이동">
-      <button id="scroll-top" type="button" title="맨 위로" aria-label="맨 위로"><span class="rail-scroll-icon rail-scroll-up" aria-hidden="true"></span><span>맨 위</span></button>
-      <button id="scroll-bottom" type="button" title="맨 아래로" aria-label="맨 아래로"><span class="rail-scroll-icon rail-scroll-down" aria-hidden="true"></span><span>맨 아래</span></button>
+      <button id="scroll-top" type="button" title="맨 위로" aria-label="맨 위로"><span data-entry-icon="arrow-up" aria-hidden="true"></span><span>맨 위</span></button>
+      <button id="scroll-bottom" type="button" title="맨 아래로" aria-label="맨 아래로"><span data-entry-icon="arrow-down" aria-hidden="true"></span><span>맨 아래</span></button>
     </section>
   </aside>
 </div>
 <dialog id="dialog">
-  <div class="dialog-head"><h2 id="dialog-title">설정</h2><button id="cancel" class="dialog-close" type="button" aria-label="닫기">×</button></div>
+  <div class="dialog-head"><h2 id="dialog-title">설정</h2><button id="cancel" class="dialog-close" type="button" aria-label="닫기"><span data-entry-icon="x" aria-hidden="true"></span></button></div>
   <div id="dialog-body"></div><p id="dialog-status" class="dialog-status" role="status"></p>
   <div class="dialog-actions"><button id="save" class="button button-primary" type="button">저장</button></div>
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261121-wiki-shell-search-v3-custom-search"></script>
+<script type="module" src="app.bundle.js?v=20261129-aonwiki-blue"></script>
 </body></html>
