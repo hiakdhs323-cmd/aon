@@ -166,7 +166,7 @@ assert.match(app, /wiki-link-external/, "browser fallback must flatten nested ex
 assert.match(worker, /NamuMark can emit an invalid nested anchor/, "Worker SSR must flatten nested external image links");
 assert.match(app, /normalizeCategoryName/, "document category labels must remove repeated prefixes");
 assert.match(app, /createElement as createLucideIcon,\s*\} from "lucide"/, "wiki controls must use Lucide icons");
-assert.match(app, /createAonUiIcon\(slot\.dataset\.entryIcon\)/, "static icon slots must be hydrated");
+assert.match(app, /slot\.replaceChildren\(icon\)/, "static icon slots must be hydrated");
 assert.match(read("index.html"), /data-entry-icon="clock"/, "recent changes must display a clock icon");
 assert.match(read("index.html"), /data-entry-icon="discussion"/, "recent discussion must display a speech icon");
 assert.match(read("index.html"), /data-entry-icon="archive"/, "category menus must display an archive icon");
@@ -325,7 +325,7 @@ const clientRenderer = app.slice(app.indexOf("async function renderClientParsedD
 assert.match(clientRenderer, /extractClientNamuCategoryNames\(sourceForCategories\)/, "browser fallback categories must come from the original page source");
 assert.doesNotMatch(clientRenderer, /result\?\.categories/, "browser parser metadata must not add categories from included documents");
 assert.match(app, /renderClientParsedDocument\(data\.clientRender, staging, docTitle, source\)/, "editor preview must pass its unexpanded source for category metadata");
-assert.match(app, /renderClientParsedDocument\(data\.clientRender,staging,data\.page\.title\|\|title,data\.page\.content\|\|""\)/, "document rendering must pass its unexpanded source for category metadata");
+assert.match(app, /renderClientParsedDocument\(data\.clientRender,staging,data\.page\.title\|\|title,data\.page\.content\|\|"",true\)/, "document rendering must pass its unexpanded source for category metadata");
 
 assert.match(app, /categoryValues=categorySource == null \? \(metadata\?\.categories\|\|\[\]\) : extractClientNamuCategoryNames\(categorySource\)/, "document category bar must prefer its original source over parser metadata");
 assert.match(app, /renderDocumentMetadata\(article, renderMetadata, data\.page\.title\|\|title, data\.page\.content\|\|""\)/, "normal SSR/API pages must filter categories using their original source");

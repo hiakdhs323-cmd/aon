@@ -3,7 +3,7 @@ import {
  Archive, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, Clock,
  ExternalLink, File, FileText, Folder, House, LayoutGrid, Link, LockKeyhole,
  MessagesSquare, Pencil, Plus, ScrollText, Search, Settings, ShieldCheck,
- ShieldLock, Shuffle, Trash2, Type, Upload, UserRound, UserRoundPen, X,
+ Shuffle, Type, Upload, UserRound, X,
  createElement as createLucideIcon,
 } from "lucide";
 window.hljs = hljs;
@@ -99,17 +99,44 @@ const AON_UI_ICONS = {
  discussion:MessagesSquare, document:FileText, edit:Pencil, external:ExternalLink,
  file:File, folder:Folder, grid:LayoutGrid, home:House, link:Link, lock:LockKeyhole,
  plus:Plus, rules:ScrollText, search:Search, settings:Settings, shield:ShieldCheck,
- "shield-lock":ShieldLock, shuffle:Shuffle, trash:Trash2, type:Type, upload:Upload,
- user:UserRound, "user-edit":UserRoundPen, x:X,
+ shuffle:Shuffle, type:Type, upload:Upload, user:UserRound, x:X,
 };
 function createAonUiIcon(name,className="aon-ui-icon"){
  return createLucideIcon(AON_UI_ICONS[name],{
   class:className, width:18, height:18, "aria-hidden":"true", focusable:"false",
  });
 }
-function setAonIconLabel(element,iconName,label){
+const DOCUMENT_ICON_PATHS={
+ clock:{d:"M6.11484 19.2188C7.32682 19.7396 8.62188 20 10 20C11.3844 20 12.6853 19.7396 13.9029 19.2188C15.1204 18.6979 16.1806 17.9818 17.0833 17.0703C17.9861 16.1589 18.6979 15.0971 19.2188 13.8852C19.7396 12.6732 20 11.3781 20 10C20 8.61667 19.7378 7.31667 19.2133 6.1C18.6888 4.88333 17.9771 3.825 17.0781 2.925C16.179 2.025 15.1218 1.3125 13.9065 0.7875C12.6911 0.2625 11.3929 0 10.012 0C8.63108 0 7.33333 0.260417 6.11875 0.78125C4.90417 1.30208 3.84115 2.01389 2.92969 2.91667C2.01823 3.81944 1.30208 4.87847 0.78125 6.09375C0.260417 7.30903 0 8.60712 0 9.98802C0 11.3689 0.260417 12.6667 0.78125 13.8813C1.30208 15.0958 2.01823 16.1589 2.92969 17.0703C3.84115 17.9818 4.90286 18.6979 6.11484 19.2188ZM14.8177 13.099L13.4896 14.4271L9.0625 10V3.75H10.9375V9.21875L14.8177 13.099Z",rule:"evenodd"},
+ discussion:{d:"M20 20L16.25 16.25H6.875C6.35938 16.25 5.91797 16.0664 5.55078 15.6992C5.18359 15.332 5 14.8906 5 14.375V13.125H15C15.5156 13.125 15.957 12.9414 16.3242 12.5742C16.6914 12.207 16.875 11.7656 16.875 11.25V5H18.125C18.6406 5 19.082 5.18359 19.4492 5.55078C19.8164 5.91797 20 6.35938 20 6.875V13.4375V20ZM0 15V1.875C0 1.35938 0.183594 0.917969 0.550781 0.550782C0.917969 0.183594 1.35938 0 1.875 0H13.125C13.6406 0 14.082 0.183594 14.4492 0.550781C14.8164 0.917969 15 1.35938 15 1.875V9.375C15 9.89062 14.8164 10.332 14.4492 10.6992C14.082 11.0664 13.6406 11.25 13.125 11.25H3.75L0 15Z"},
+ archive:{d:"M0.000129937 12.6792V18H20V12.6875H15.7143V13.75H13.5715V12.6875H6.42866V13.75H4.28582V12.6875L0.000129937 12.6792ZM0.000129937 10.5542L4.28582 10.5625V9.5H6.42866V10.5625H13.5715V9.5H15.7143V10.5625H19.9999L20 7.375C20 6.79062 19.7902 6.29037 19.3705 5.87422C18.9509 5.45807 18.4464 5.25 17.8572 5.25H15V3.125C15 2.54062 14.7902 2.04037 14.3706 1.62422C13.9509 1.20807 13.4465 1 12.8572 1H7.14294C6.55366 1 6.04919 1.2066 5.62956 1.61979C5.20992 2.03299 5.0001 2.53266 5.0001 3.1188V5.25H2.14297C1.5537 5.25 1.04923 5.4566 0.62959 5.86979C0.209953 6.28299 0.000129937 6.78197 0.000129937 7.36674V10.5542ZM12.8572 5.25H7.14294V3.125H12.8572V5.25Z",rule:"evenodd"},
+ document:{d:"M4 1.5h7l5 5V18.5H4V1.5Zm2 2v13h8V7.4h-4.2V3.5H6Zm5.8.4v1.5h1.5l-1.5-1.5ZM8 10h5v1.5H8V10Zm0 3h5v1.5H8V13Z",rule:"evenodd"},
+ edit:{d:"M15.2 2.4a1.8 1.8 0 0 1 2.5 2.5l-9.3 9.3-4.1 1.1 1.1-4.1 9.8-8.8ZM6.1 12.9l-.4 1.1 1.1-.4 8.6-8.6-.7-.7-8.6 8.6Z"},
+ upload:{d:"M9 13V5.8L6.2 8.6 4.8 7.2 10 2l5.2 5.2-1.4 1.4L11 5.8V13H9Zm-5 2h12v2H4v-2Z"},
+ link:{d:"M7.1 13.9 5.7 15.3a3.3 3.3 0 0 1-4.7-4.7l3.1-3.1a3.3 3.3 0 0 1 4.7 0l.4.4-1.4 1.4-.4-.4a1.3 1.3 0 0 0-1.9 0l-3.1 3.1a1.3 1.3 0 0 0 1.9 1.9l1.4-1.4 1.4 1.4Zm5.8-7.8 1.4-1.4a3.3 3.3 0 0 1 4.7 4.7l-3.1 3.1a3.3 3.3 0 0 1-4.7 0l-.4-.4 1.4-1.4.4.4a1.3 1.3 0 0 0 1.9 0l3.1-3.1a1.3 1.3 0 0 0-1.9-1.9l-1.4 1.4-1.4-1.4Zm-6.2 3h6.6v2H6.7v-2Z"},
+ trash:{d:"M6 2h8l.7 2H18v2H2V4h3.3L6 2Zm-1.5 5h11l-.8 11H5.3L4.5 7Zm3 2 .4 7h1.5L9 9H7.5Zm4.5 0-.4 7h1.5l.4-7H12Z",rule:"evenodd"},
+ file:{d:"M4 1.5h7l5 5V18.5H4V1.5Zm2 2v13h8V7.4h-4.2V3.5H6Z",rule:"evenodd"},
+ lock:{d:"M5 8V6a5 5 0 0 1 10 0v2h1.5v10h-13V8H5Zm2 0h6V6a3 3 0 0 0-6 0v2Zm2 3v4h2v-4H9Z",rule:"evenodd"},
+};
+const DOCUMENT_STROKE_ICONS={
+  "shield-lock": [
+    ["path",{d:"M8 1.5 13 3.4v3.5c0 3.1-1.9 5.6-5 7.6-3.1-2-5-4.5-5-7.6V3.4z"}],
+    ["rect",{x:"5.7",y:"6.5",width:"4.6",height:"4",rx:"0.8"}],
+    ["path",{d:"M6.9 6.5V5.6a1.1 1.1 0 0 1 2.2 0v.9"}]
+  ]
+};
+function createDocumentIcon(name,className="aon-ui-icon"){
+ const filled=DOCUMENT_ICON_PATHS[name];
+ const nodes=filled?[["path",{d:filled.d,"fill-rule":filled.rule||"nonzero"}]]:DOCUMENT_STROKE_ICONS[name];
+ return createLucideIcon(nodes,{
+  class:className, viewBox:filled?"0 0 20 20":"0 0 16 16",
+  width:14, height:14, fill:filled?"currentColor":"none", stroke:filled?"none":"currentColor",
+  "stroke-width":1.45, "aria-hidden":"true", focusable:"false",
+ });
+}
+function setAonIconLabel(element,iconName,label,documentIcon=Boolean(element?.closest("#document-view"))){
  if(!element)return;
- const icon=createAonUiIcon(iconName);
+ const icon=documentIcon?createDocumentIcon(iconName):createAonUiIcon(iconName);
  const text=document.createElement("span");
  text.className="aon-icon-label";
  text.textContent=String(label||"");
@@ -117,12 +144,19 @@ function setAonIconLabel(element,iconName,label){
  element.classList.add("aon-has-icon");
  if(element.tagName==="BUTTON")element.setAttribute("aria-label",String(label||""));
 }
+const EDIT_REQUEST_ICON="data:image/svg+xml,%3csvg%20width='20'%20height='20'%20viewBox='0%200%2020%2020'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cpath%20d='M0%2016.6923V14.0769C0%2013.6592%200.115741%2013.2642%200.347222%2012.8918C0.578704%2012.5195%200.898148%2012.2062%201.30556%2011.9519C2.32407%2011.3707%203.40148%2010.9257%204.53778%2010.617C5.67407%2010.3082%206.82815%2010.1538%208%2010.1538C8.69778%2010.1538%209.38611%2010.2083%2010.065%2010.3173C10.7439%2010.4263%2011.4074%2010.5807%2012.0556%2010.7804L10.4444%2012.3606C10.037%2012.2698%209.63315%2012.2062%209.23278%2012.1699C8.83241%2012.1335%208.42148%2012.1154%208%2012.1154C6.98148%2012.1154%205.99074%2012.2425%205.02778%2012.4968C4.06482%2012.7511%203.15741%2013.1325%202.30556%2013.641C2.21296%2013.7137%202.13889%2013.7838%202.08333%2013.8513C2.02778%2013.9191%202%2013.9943%202%2014.0769V14.7308H8.66667V16.6923H0ZM10.6667%2018V14.9215L16.5%209.22756C16.6344%209.09298%2016.7838%208.99572%2016.9481%208.93579C17.1123%208.87603%2017.2756%208.84615%2017.4378%208.84615C17.6146%208.84615%2017.7842%208.87794%2017.9464%208.94151C18.1086%209.00508%2018.2561%209.10043%2018.3889%209.22756L19.6111%2010.4535C19.7331%2010.5854%2019.8284%2010.7319%2019.8969%2010.893C19.9656%2011.0541%2020%2011.2142%2020%2011.3733C20%2011.5324%2019.9695%2011.6951%2019.9086%2011.8615C19.8475%2012.0277%2019.7483%2012.1759%2019.6111%2012.3061L13.8056%2018H10.6667ZM5.16667%207.70192C4.38889%206.9391%204%206.01282%204%204.92308C4%203.83333%204.38889%202.90705%205.16667%202.14423C5.94444%201.38141%206.88889%201%208%201C9.11111%201%2010.0556%201.38141%2010.8333%202.14423C11.6111%202.90705%2012%203.83333%2012%204.92308C12%206.01282%2011.6111%206.9391%2010.8333%207.70192C10.0556%208.46474%209.11111%208.84615%208%208.84615C6.88889%208.84615%205.94444%208.46474%205.16667%207.70192Z'%20fill='white'/%3e%3c/svg%3e";
 function setEditRequestAction(element){
- setAonIconLabel(element,"user-edit","편집 요청");
- element.classList.add("edit-request-button");
+ if(!element)return;
+ const icon=document.createElement("img");icon.className="edit-request-icon";icon.src=EDIT_REQUEST_ICON;icon.alt="";
+ const label=document.createElement("span");label.className="aon-icon-label";label.textContent="편집요청";
+ element.replaceChildren(icon,label);element.classList.add("aon-has-icon","edit-request-button");
+ element.setAttribute("aria-label","편집요청");
 }
 document.querySelectorAll("[data-entry-icon]").forEach(slot=>{
- slot.replaceChildren(createAonUiIcon(slot.dataset.entryIcon));
+ const icon=slot.closest("#document-view")
+  ?createDocumentIcon(slot.dataset.entryIcon,"aon-ui-icon entrywiki-filled-icon")
+  :createAonUiIcon(slot.dataset.entryIcon);
+ slot.replaceChildren(icon);
  slot.classList.add("entrywiki-icon-slot");
 });
 function applyDocumentActionIcons(){
@@ -154,7 +188,7 @@ function applyDocumentActionIcons(){
   setAonIconLabel(role,isWikiAdmin?"shield":"user",label);
  }
 }
-function decorateExternalLinks(root){
+function decorateExternalLinks(root,documentView){
  if(!root)return;
  root.querySelectorAll('a.opennamu_link_out:not([data-aon-external-decorated])').forEach(link=>{
   let url;
@@ -164,7 +198,9 @@ function decorateExternalLinks(root){
    Boolean(link.querySelector('img,picture,figure,.wiki-image,.wiki-file-image,a.wiki-link-internal[title^="파일:"],a.wiki-link-internal[title^="file:"]'));
   if(linkedImage)link.classList.add("wiki-external-image-link");
   if(!linkedImage){
-   const icon=createAonUiIcon("external","wiki-external-link-icon");
+   const icon=documentView
+    ?createDocumentIcon("link","wiki-external-link-icon")
+    :createAonUiIcon("external","wiki-external-link-icon");
    icon.setAttribute("aria-label","외부 링크");
    icon.setAttribute("title","외부 사이트로 이동");
    link.prepend(icon);
@@ -1038,10 +1074,10 @@ function applyFinalWikiTypographyAndLinkColors(root){
   });
   root.dataset.aonFinalPresentation="applied";
 }
-function prepareServerRenderedMarkup(root,docTitle){
+function prepareServerRenderedMarkup(root,docTitle,documentView=false){
   root.classList.add("namumark-wasm-content");
   sanitizeNamuOutput(root,docTitle);
-  decorateExternalLinks(root);
+  decorateExternalLinks(root,documentView);
   const tableScrollSelector=".table_safe,.wiki-table-scroll,.wiki-table,.wiki-table-wrap";
   root.querySelectorAll("table").forEach(table=>{
     if(table.closest("td,th"))return;
@@ -1148,7 +1184,7 @@ function extractClientNamuCategoryNames(source) {
  return [...categories];
 }
 
-async function renderClientParsedDocument(clientRender, target, docTitle, categorySource = null) {
+async function renderClientParsedDocument(clientRender, target, docTitle, categorySource = null, documentView = false) {
  const renderer = await getAonNamuWasm();
  const records = Array.isArray(clientRender?.records) ? clientRender.records : [];
  const lookup = new Map();
@@ -1202,7 +1238,7 @@ async function renderClientParsedDocument(clientRender, target, docTitle, catego
  html=result?.html||"";
  appendSanitizedServerHtml(target,html);
  rewriteClientNamuImageUrls(target, clientRender?.imageMap);
- prepareServerRenderedMarkup(target,docTitle);
+ prepareServerRenderedMarkup(target,docTitle,documentView);
  // Rebuild the TOC only when the engine did not emit one and the source
  // explicitly asks for it.
  ensureClientDocumentToc(target, source);
@@ -2342,14 +2378,14 @@ async function loadPage(title,pushRoute=true,anchor=""){
    protectionNotice.hidden=false;protectionNotice.replaceChildren();
    const strong=document.createElement("strong");strong.textContent="이 문서는 관리자 편집 보호 상태입니다.";
    const detail=document.createElement("span");detail.textContent=" 일반 회원은 편집할 수 없으며 관리자만 편집할 수 있습니다.";
-   setAonIconLabel(strong,"shield-lock","이 문서는 관리자 편집 보호 상태입니다.");
+   setAonIconLabel(strong,"shield-lock","이 문서는 관리자 편집 보호 상태입니다.",true);
   protectionNotice.append(strong,detail);
   }else if(currentProtection.level==="registered"){
    protectionStatus.hidden=false;protectionStatus.textContent="회원 편집 보호";protectionStatus.title=currentProtection.reason||"로그인한 회원만 편집할 수 있습니다.";
    protectionNotice.hidden=false;protectionNotice.replaceChildren();
    const strong=document.createElement("strong");strong.textContent="이 문서는 회원 편집 보호 상태입니다.";
    const detail=document.createElement("span");detail.textContent=" 문서 편집은 로그인한 회원만 할 수 있습니다.";
-   setAonIconLabel(strong,"lock","이 문서는 회원 편집 보호 상태입니다.");
+   setAonIconLabel(strong,"lock","이 문서는 회원 편집 보호 상태입니다.",true);
   protectionNotice.append(strong,detail);
   }else{
    protectionStatus.hidden=true;protectionStatus.textContent="";protectionStatus.title="";
@@ -2374,11 +2410,11 @@ async function loadPage(title,pushRoute=true,anchor=""){
   const staging=document.createElement("article");
   let renderMetadata = data.metadata || { categories: [], backlinks: [] };
   if(data.clientRender){
-   renderMetadata = await renderClientParsedDocument(data.clientRender,staging,data.page.title||title,data.page.content||"");
+   renderMetadata = await renderClientParsedDocument(data.clientRender,staging,data.page.title||title,data.page.content||"",true);
   }else{
    appendSanitizedServerHtml(staging,data.html);
    rewriteClientNamuImageUrls(staging,data.imageMap);
-   prepareServerRenderedMarkup(staging,displayTitle);
+   prepareServerRenderedMarkup(staging,displayTitle,true);
    ensureClientDocumentToc(staging, data.page.content || "", true);
   }
   if(requestId!==pageNavigationSequence)return;
@@ -4518,7 +4554,7 @@ if(document.body.dataset.ssrPage==="true"){
    if(location.hash.startsWith("#/"))requestAnimationFrame(readRoute);
    else requestAnimationFrame(()=>loadPage(currentTitle,false,location.hash?location.hash.slice(1):""));
   }else{
-    prepareServerRenderedMarkup($("article"),currentTitle);
+    prepareServerRenderedMarkup($("article"),currentTitle,true);
     renderDocumentMetadata($("article"),initialSsrState?.metadata,currentTitle,initialSsrState?.content||"");
    activateAonWikiInteractions($("article")).catch(error => console.warn("초기 문서 상호작용 초기화 실패",error));
    if(location.hash.startsWith("#/"))requestAnimationFrame(readRoute);
