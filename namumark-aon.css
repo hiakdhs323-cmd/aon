@@ -302,10 +302,6 @@
 }
 
 .namumark-wasm-content .wiki-macro-toc details summary {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 320 512%27%3E%3Cpath fill=%27%23666%27 d=%27M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z%27/%3E%3C/svg%3E");
-  background-position: 100%;
-  background-repeat: no-repeat;
-  background-size: auto 14px;
   cursor: pointer;
   font-size: 1.25em;
   list-style: none;
@@ -327,7 +323,6 @@
 }
 
 .namumark-wasm-content .wiki-macro-toc details[open] summary {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 448 512%27%3E%3Cpath fill=%27%23666%27 d=%27M201.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L224 338.7 54.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z%27/%3E%3C/svg%3E");
   margin-bottom: 12px;
 }
 
@@ -613,19 +608,13 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
 }
 
 .namumark-wasm-content .wiki-image-info-btn:before {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23ec9f19%27 d=%27M235.4 172.2c0-11.4 9.3-19.9 20.5-19.9 11.4 0 20.7 8.5 20.7 19.9s-9.3 20-20.7 20c-11.2 0-20.5-8.6-20.5-20m1.4 35.7H275V352h-38.2z%27/%3E%3Cpath fill=%27%23ec9f19%27 d=%27M256 76c48.1 0 93.3 18.7 127.3 52.7S436 207.9 436 256s-18.7 93.3-52.7 127.3S304.1 436 256 436s-93.3-18.7-127.3-52.7S76 304.1 76 256s18.7-93.3 52.7-127.3S207.9 76 256 76m0-28C141.1 48 48 141.1 48 256s93.1 208 208 208 208-93.1 208-208S370.9 48 256 48%27/%3E%3C/svg%3E");
-  background-position: 50%;
-  background-repeat: no-repeat;
-  background-size: contain;
+  background-color: currentColor;
+  mask: var(--aon-icon-info) center / contain no-repeat;
   content: "";
   display: inline-block;
   height: 1em;
   vertical-align: text-bottom;
   width: 1em;
-}
-
-.namumark-wasm-content .wiki-image-info-btn:hover:before {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23ec9f19%27 d=%27M256 48C141.1 48 48 141.1 48 256s93.1 208 208 208 208-93.1 208-208S370.9 48 256 48m19 304h-38.2V207.9H275zm-19.1-159.8c-11.3 0-20.5-8.6-20.5-20s9.3-19.9 20.5-19.9c11.4 0 20.7 8.5 20.7 19.9s-9.3 20-20.7 20%27/%3E%3C/svg%3E");
 }
 
 .namumark-wasm-content .wiki-image-loading {
@@ -668,13 +657,9 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
 }
 
 .always-show-external-link-icon.namumark-wasm-content .wiki-link-external-image:before,
-.namumark-wasm-content .wiki-link-external:before {
-  background: green;
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23fff%27 d=%27M74.6 256c0-38.3 31.1-69.4 69.4-69.4h88V144h-88c-61.8 0-112 50.2-112 112s50.2 112 112 112h88v-42.6h-88c-38.3 0-69.4-31.1-69.4-69.4m85.4 22h192v-44H160zm208-134h-88v42.6h88c38.3 0 69.4 31.1 69.4 69.4s-31.1 69.4-69.4 69.4h-88V368h88c61.8 0 112-50.2 112-112s-50.2-112-112-112%27/%3E%3C/svg%3E");
-  background-position: 50%;
-  background-repeat: no-repeat;
-  background-size: 90%;
-  color: #fff;
+.namumark-wasm-content .wiki-link-external:not([data-aon-external-decorated]):before {
+  background-color: currentColor;
+  mask: var(--aon-icon-external-link) center / contain no-repeat;
   content: "";
   display: inline-block;
   height: 1em;
@@ -686,10 +671,8 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
 }
 
 .namumark-wasm-content .wiki-heading:before {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 512 512%27%3E%3Cpath fill=%27%23666%27 d=%27M256 294.1 383 167c9.4-9.4 24.6-9.4 33.9 0s9.3 24.6 0 34L273 345c-9.1 9.1-23.7 9.3-33.1.7L95 201.1c-4.7-4.7-7-10.9-7-17s2.3-12.3 7-17c9.4-9.4 24.6-9.4 33.9 0z%27/%3E%3C/svg%3E");
-  background-position: center 30%;
-  background-repeat: no-repeat;
-  background-size: .8em .8em;
+  background-color: currentColor;
+  mask: var(--aon-icon-chevron-down) center 30% / .8em .8em no-repeat;
   content: "";
   float: left;
   height: 1.8em;
@@ -708,9 +691,7 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
 }
 
 .namumark-wasm-content .wiki-heading.wiki-heading-folded:before {
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 320 512%27%3E%3Cpath fill=%27%23666%27 d=%27M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256 73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z%27/%3E%3C/svg%3E");
-  background-position: center 34%;
-  background-size: .625em .625em;
+  mask: var(--aon-icon-chevron-right) center 30% / .8em .8em no-repeat;
 }
 
 .namumark-wasm-content .wiki-fn-content {

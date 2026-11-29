@@ -190,11 +190,6 @@ body {
   height: 15px;
 }
 
-.top-nav-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
 .searchbar {
   display: flex;
   align-items: stretch;
@@ -1979,8 +1974,7 @@ a:hover {
   font-weight: 700;
 }
 
-.top-nav-icon,
-.top-nav-icon > .aon-ui-icon {
+.top-nav-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;

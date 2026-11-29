@@ -209,7 +209,7 @@ export default function EditorPage() {
                   <div className="editor-preview-page">
                     <div className="breadcrumbs editor-preview-breadcrumbs">
                       <span>AonWiki</span>
-                      <span>›</span>
+                      <span className="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span>
                       <span id="editor-preview-crumb"></span>
                     </div>
                     <section className="article editor-preview-document">
@@ -222,8 +222,8 @@ export default function EditorPage() {
                       <div className="article-tools">
                         <span className="current-tab">
                           <span
-                            className="article-tab-icon"
-                            data-entry-icon="document"
+                            className="aon-ui-icon article-tab-icon"
+                            data-aon-icon="file-text"
                             aria-hidden="true"
                           ></span>
                           <span>문서</span>
