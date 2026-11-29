@@ -1,4 +1,20 @@
 import hljs from "highlight.js";
+import {
+ BookOpen, Clock, FileText, Folder, Image as ImageIcon, LayoutGrid, PencilLine, Plus,
+ ScrollText, Search, Type, UserRound, X, createElement as createLucideIcon,
+} from "lucide";
+
+const exploreIcons = {
+ book:BookOpen, clock:Clock, close:X, file:FileText, folder:Folder, grid:LayoutGrid,
+ image:ImageIcon, pencil:PencilLine, plus:Plus, rules:ScrollText, search:Search, type:Type, user:UserRound,
+};
+function createExploreIcon(name){
+ return createLucideIcon(exploreIcons[name],{class:"explore-icon","aria-hidden":"true",focusable:"false"});
+}
+document.querySelectorAll("#home-view [data-explore-icon], #search-view [data-explore-icon]").forEach(slot=>{
+ slot.append(createExploreIcon(slot.dataset.exploreIcon));
+});
+
 window.hljs = hljs;
 // This bundle URL now invalidates the former preview-footnote-root-scope-v2 module cache key.
 
@@ -3787,6 +3803,12 @@ document.querySelectorAll("[data-markup]").forEach(button=>{
 });
 $("home").onclick=()=>showHome(true);
 $("home-login-action").onclick=()=>$("login").click();
+$("home-search-link").addEventListener("click",event=>{
+ if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();
+ loadSearchPage("", "all", true);
+ searchPageInput.focus();
+});
 $("home-create-action").onclick=()=>editPage("","");
 $("home-categories-action").onclick=()=>loadCategoryIndex(true);
 $("discussion-tab").onclick=()=>loadDiscussionList(true,currentTitle);
@@ -3830,7 +3852,7 @@ function makeSearchResultRow(page,query,kind){
  const row=document.createElement("article");row.className="search-result-row";
  const icon=document.createElement("span");icon.className="search-result-icon"+(kind==="category"?" is-category":"");
  icon.setAttribute("aria-hidden","true");
- icon.append(createAonUiIcon(kind==="category"?"folder":"file"));
+ icon.append(createExploreIcon(kind==="category"?"folder":"file"));
  const body=document.createElement("div");body.className="search-result-main";
  const link=document.createElement("a");link.className="search-result-title";link.href=routeFor(page.title);
  appendSearchHighlighted(link,page.title,query);
@@ -3871,7 +3893,7 @@ function makeSearchFileRow(file,query){
  const row=document.createElement("article");row.className="search-result-row search-file-row";
  const preview=document.createElement("span");preview.className="search-file-preview";
  preview.setAttribute("aria-hidden","true");
- preview.append(createAonUiIcon("file"));
+ preview.append(createExploreIcon(String(file.content_type||"").startsWith("image/")?"image":"file"));
  if(String(file.content_type||"").startsWith("image/")){
   const image=document.createElement("img");
   image.src=new URL("/media/"+encodeURIComponent(file.id),apiBase()).href;
@@ -3901,7 +3923,7 @@ function makeSearchFileRow(file,query){
 }
 function renderSearchState(host,title,description,action){
  const state=$("search-state-template").content.cloneNode(true);
- state.querySelector(".search-empty-icon").append(createAonUiIcon("search"));
+ state.querySelector(".search-empty-icon").append(createExploreIcon("search"));
  state.querySelector("h3").textContent=title;
  state.querySelector("p").textContent=description;
  if(action){
