@@ -147,7 +147,18 @@ function decorateExternalLinks(root){
    Boolean(link.querySelector('img,picture,figure,.wiki-image,.wiki-file-image,a.wiki-link-internal[title^="파일:"],a.wiki-link-internal[title^="file:"]'));
   if(linkedImage)link.classList.add("wiki-external-image-link");
   if(!linkedImage){
-   const icon=createAonUiIcon("external-link","wiki-external-link-icon");
+   const namespace="http://www.w3.org/2000/svg";
+   const icon=document.createElementNS(namespace,"svg");
+   icon.setAttribute("class","wiki-external-link-icon");
+   icon.setAttribute("viewBox","0 0 20 20");
+   icon.setAttribute("width","14");
+   icon.setAttribute("height","14");
+   icon.setAttribute("aria-hidden","true");
+   icon.setAttribute("focusable","false");
+   const chain=document.createElementNS(namespace,"path");
+   chain.setAttribute("fill","currentColor");
+   chain.setAttribute("d","M7.1 13.9 5.7 15.3a3.3 3.3 0 0 1-4.7-4.7l3.1-3.1a3.3 3.3 0 0 1 4.7 0l.4.4-1.4 1.4-.4-.4a1.3 1.3 0 0 0-1.9 0l-3.1 3.1a1.3 1.3 0 0 0 1.9 1.9l1.4-1.4 1.4 1.4Zm5.8-7.8 1.4-1.4a3.3 3.3 0 0 1 4.7 4.7l-3.1 3.1a3.3 3.3 0 0 1-4.7 0l-.4-.4 1.4-1.4.4.4a1.3 1.3 0 0 0 1.9 0l3.1-3.1a1.3 1.3 0 0 0-1.9-1.9l-1.4 1.4-1.4-1.4Zm-6.2 3h6.6v2H6.7v-2Z");
+   icon.append(chain);
    icon.setAttribute("title","외부 사이트로 이동");
    link.prepend(icon);
   }
