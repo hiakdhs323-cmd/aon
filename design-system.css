@@ -2851,15 +2851,64 @@ html[data-theme="dark"] .home-shortcut .home-shortcut-icon {
   cursor: wait;
 }
 
+/* Document reading keeps its original palette and dimensions. */
+.layout:has(> .main > .document-view:not([hidden])) {
+  --aon-content-width: 1440px;
+}
+
+.document-view {
+  --aon-radius-sm: 3px;
+  --aon-radius-md: 4px;
+  --aon-radius-lg: 5px;
+  --wiki-bg: #edf0f2;
+  --wiki-panel: #ffffff;
+  --wiki-panel-soft: #f5f7f8;
+  --wiki-text: #252d33;
+  --wiki-muted: #68757d;
+  --wiki-border: #d8dfe4;
+  --wiki-border-strong: #b9c5cd;
+  --wiki-link: #1b62a6;
+  --wiki-link-hover: #124777;
+  --wiki-body-link: #1b62a6;
+  --wiki-primary: #177f76;
+  --wiki-primary-dark: #11675f;
+  --wiki-danger: #bd3434;
+  --wiki-warning-bg: #fff8e8;
+  --wiki-warning-border: #e2cb83;
+  --aon-focus: #157f75;
+  --wiki-body-link-hover: #006d53;
+}
+
+html[data-theme="dark"] .document-view {
+  --wiki-bg: #191e22;
+  --wiki-panel: #22292e;
+  --wiki-panel-soft: #283138;
+  --wiki-text: #e8edf0;
+  --wiki-muted: #a3afb7;
+  --wiki-border: #3b474f;
+  --wiki-border-strong: #56646d;
+  --wiki-link: #93baf4;
+  --wiki-link-hover: #c0d6fa;
+  --wiki-body-link: #93baf4;
+  --wiki-primary: #287e75;
+  --wiki-primary-dark: #22665f;
+  --wiki-danger: #ff8585;
+  --wiki-warning-bg: #393323;
+  --wiki-warning-border: #786536;
+  --aon-focus: #83d3c9;
+  --wiki-body-link-hover: #75ddc9;
+}
+
+.document-view ::selection {
+  background: rgba(0, 181, 143, .24);
+}
+
 /* Documents: keep the prose dominant and the controls quiet. */
 .document-view {
   width: 100%;
   min-width: 0;
   max-width: none;
   padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .breadcrumbs {
@@ -2957,7 +3006,7 @@ html[data-theme="dark"] .home-shortcut .home-shortcut-icon {
 
 .article-tools .current-tab {
   border-bottom-color: var(--wiki-primary);
-  color: var(--wiki-link);
+  color: var(--wiki-text);
   font-weight: 750;
 }
 
@@ -3083,6 +3132,24 @@ html[data-theme="dark"] .home-shortcut .home-shortcut-icon {
   border-color: var(--wiki-border);
   color: var(--wiki-muted);
   font-size: 10px;
+}
+
+.document-view .article {
+  padding: 21px 23px 18px;
+  border-radius: 3px;
+}
+
+.document-view .article-titlebar h1 {
+  font-size: 24px;
+}
+
+.document-view .title-button,
+.document-view .article :is(.wiki-content, .namumark-wasm-content) pre {
+  border-radius: 2px;
+}
+
+.document-view .article :is(.wiki-content, .namumark-wasm-content) {
+  font-size: 14px;
 }
 
 /* Editor, discussion, special pages and dialogs use the same surfaces. */
@@ -3701,6 +3768,18 @@ button:disabled {
   .article .namumark-wasm-content {
     font-size: 14px;
     line-height: 1.78;
+  }
+
+  .document-view .article {
+    padding: 14px 11px;
+  }
+
+  .document-view .article-titlebar h1 {
+    font-size: 21px;
+  }
+
+  .document-view .article :is(.wiki-content, .namumark-wasm-content) {
+    font-size: 13px;
   }
 
   .article .wiki-content h2,
