@@ -1,4 +1,35 @@
 import { build } from "esbuild";
+import { readFile, writeFile } from "node:fs/promises";
+
+const lucide = new URL("../node_modules/lucide-static/", import.meta.url);
+const iconNames = [
+  "archive", "arrow-down-to-line", "arrow-up-to-line", "badge-check",
+  "book-open", "book-open-text", "case-sensitive", "chevron-down", "chevron-right",
+  "clipboard-list", "clock", "external-link", "file-badge", "file-code", "file-image",
+  "file-pen-line", "file-text", "folder", "history", "info", "layout-grid", "link-2",
+  "lock-keyhole", "messages-square", "pencil-line", "plus", "search", "settings",
+  "shield-check", "shield-lock", "shuffle", "trash-2", "upload", "user", "x",
+];
+
+const license = (await readFile(new URL("LICENSE", lucide), "utf8")).trim();
+const icons = await Promise.all(iconNames.map(async (name) => {
+  const svg = await readFile(new URL(`icons/${name}.svg`, lucide), "utf8");
+  const asset = svg.slice(svg.indexOf("<svg")).replace(/\s+/g, " ").replace(/>\s+</g, "><").trim();
+  return [name, `url("data:image/svg+xml,${encodeURIComponent(asset)}")`];
+}));
+
+await writeFile(
+  new URL("../icons.css", import.meta.url),
+  [
+    "/* Generated from Lucide by scripts/build-browser.mjs. */",
+    `/*!\n${license}\n*/`,
+    ":root {",
+    ...icons.map(([name, url]) => `  --aon-icon-${name}: ${url};`),
+    "}",
+    ...iconNames.map((name) => `[data-aon-icon="${name}"] { --aon-icon: var(--aon-icon-${name}); }`),
+    "",
+  ].join("\n"),
+);
 
 await build({
   entryPoints: ["app.js"],
