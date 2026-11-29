@@ -6,6 +6,7 @@ on:
     paths:
       - "app.js"
       - "app.bundle.js"
+      - "icons.css"
       - "index.html"
       - "style.css"
       - "design-system.css"

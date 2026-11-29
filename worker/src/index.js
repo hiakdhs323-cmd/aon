@@ -1302,7 +1302,7 @@ function rewriteFrontendAssets(html, frontendOrigin, localAssets = false) {
   const baseUrl = new URL(frontendOrigin.replace(/\/+$/, "") + "/");
   const basePath = baseUrl.pathname.endsWith("/") ? baseUrl.pathname : baseUrl.pathname + "/";
   const staticAssets = new Set([
-    "style.css", "app.bundle.js", "theme.js", "namumark-aon.css",
+    "style.css", "icons.css", "app.bundle.js", "theme.js", "namumark-aon.css",
     "namumark-interactions-aon.css", "aonwiki-mark.svg", "design-system.css"
   ]);
   return String(html).replace(/\b(href|src)\s*=\s*(["'])(.*?)\2/gi, (attribute, name, quote, rawUrl) => {
@@ -1323,6 +1323,7 @@ const CACHEABLE_STATIC_ASSETS = new Set([
   "app.js",
   "app.bundle.js",
   "style.css",
+  "icons.css",
   "design-system.css",
   "theme.js",
   "namumark-aon.css",
@@ -1869,7 +1870,7 @@ export default {
         const xml = await renderSitemapXml(request, env);
         return new Response(xml, { status: 200, headers: { ...getSecurityHeaders(), "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=300" } });
       }
-      const staticFiles = new Set(["style.css", "app.bundle.js", "theme.js", "namumark-aon.css", "namumark-interactions-aon.css", "editor-monaco/monaco.js", "editor-monaco/monaco.worker.js", "editor-monaco/monaco.css", "aonwiki-mark.svg", "favicon.png"]);
+      const staticFiles = new Set(["style.css", "icons.css", "app.bundle.js", "theme.js", "namumark-aon.css", "namumark-interactions-aon.css", "editor-monaco/monaco.js", "editor-monaco/monaco.worker.js", "editor-monaco/monaco.css", "aonwiki-mark.svg", "favicon.png"]);
       const assetPath = url.pathname.startsWith("/aon/") ? url.pathname.slice("/aon/".length) : url.pathname.slice(1);
       const assetName = staticFiles.has(assetPath) ? assetPath : "";
       if (request.method === "GET" && staticFiles.has(assetName)) {
