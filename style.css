@@ -3229,8 +3229,8 @@ html[data-theme="light"]{--wiki-body-link:#008b68;--wiki-body-link-hover:#006d53
  color:var(--wiki-body-link-hover);text-decoration:underline;text-underline-offset:2px
 }
 :is(#article.wiki-content,.editor-preview.wiki-content) .wiki-external-link-icon{
- display:inline-block;box-sizing:border-box;width:13px;height:13px;padding:2px;margin-right:3px;
- border:0;border-radius:2px;background:var(--wiki-body-link);color:var(--wiki-panel);vertical-align:-2px
+ display:inline-block;box-sizing:border-box;width:13px;height:13px;padding:2px;margin-left:3px;
+ border:0;border-radius:1px;background:#00a63c;color:#fff;stroke:#fff;vertical-align:-2px
 }
 .aon-ui-icon{display:inline-block;flex:0 0 16px;width:16px;height:16px;line-height:0;vertical-align:-3px}
 .aon-ui-icon::before{
@@ -4068,7 +4068,6 @@ html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-
 .wiki[data-wiki] .wiki-macro-toc details summary {   --aon-disclosure-icon: var(--aon-icon-chevron-right); }
 .wiki[data-wiki] .wiki-macro-toc details[open] summary {   --aon-disclosure-icon: var(--aon-icon-chevron-down); }
 .wiki[data-wiki] .wiki-image-info-btn:before {   background-color:currentColor; mask-image:var(--aon-icon-info); }
-.always-show-external-link-icon.wiki[data-wiki] .wiki-link-external-image:before, .wiki[data-wiki] .wiki-link-external:before {      background-color:currentColor; mask-image:var(--aon-icon-external-link); }
 .wiki[data-wiki] .wiki-heading:before {   background-color:currentColor; mask-image:var(--aon-icon-chevron-down); }
 .wiki[data-wiki] .wiki-heading.wiki-heading-folded:before {   mask-image:var(--aon-icon-chevron-right); }
 /* AonWiki compatibility bridge */
