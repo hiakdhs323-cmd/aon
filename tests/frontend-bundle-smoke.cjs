@@ -9,7 +9,7 @@ const ignored = fs.readFileSync(".assetsignore", "utf8");
 const bundle = fs.readFileSync("app.bundle.js", "utf8");
 const icons = fs.readFileSync("icons.css", "utf8");
 
-assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261129-lucide-icons-link-restore"><\/script>/);
+assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261130-footnote-tap"><\/script>/);
 assert.doesNotMatch(html, /highlight\.min\.js|highlightjs-line-numbers\.min\.js/);
 assert.doesNotMatch(html, /src="app\.js(?:\?|")/);
 assert.match(html, /href="icons\.css\?v=[^"]+"/);

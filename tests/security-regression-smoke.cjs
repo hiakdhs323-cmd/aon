@@ -74,5 +74,5 @@ assert.ok(app.includes('ADMIN_TOKEN_SETTING="aonwiki-admin-token"'),
   "the admin key must have separate browser storage from account sessions");
 assert.ok(!app.includes('sessionStorage.setItem(TOKEN_SETTING'),
   "the frontend must never store an account session credential in JavaScript storage");
-assert.ok(html.includes('app.bundle.js?v=20261129-lucide-icons'),
+assert.ok(html.includes('app.bundle.js?v=20261130-footnote-tap'),
   "the updated cookie-auth client must have a new cache key");
