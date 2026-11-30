@@ -24,8 +24,8 @@
 <link rel="stylesheet" href="style.css?v=20261129-lucide-icons-link-restore">
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261129-lucide-icons-link-restore">
-<link rel="stylesheet" href="namumark-interactions-aon.css?v=20261115-single-footnote-preview-v1">
-<link rel="stylesheet" href="design-system.css?v=20261129-lucide-icons">
+<link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
+<link rel="stylesheet" href="design-system.css?v=20261130-home-refresh">
 <style id="aonwiki-workspace-styles">
 /* Search and discussion share the same controls without styling article views. */
 .wiki-workspace {
@@ -684,31 +684,30 @@ html[data-theme="dark"] #search-view {
     <section id="home-view" class="home-view">
       <header class="home-hero">
         <div class="home-hero-copy">
-                    <h1 id="home-title">AonWiki</h1>
+          <h1 id="home-title">AonWiki</h1>
           <p id="home-tagline">함께 만드는 지식 백과사전</p>
-          <p class="home-hero-description">다양한 주제의 문서를 함께 정리하고, 누구나 지식을 기록하고 다듬을 수 있는 한국어 위키입니다.</p>
-          <div class="home-hero-actions">
-            <a href="#/w/AonWiki%3A%EB%AC%B8%EB%B2%95">문법 안내 보기</a>
-            <a href="#/w/AonWiki%3A%ED%8E%B8%EC%A7%91%EC%A7%80%EC%B9%A8">편집지침 읽기</a>
-          </div>
+          <a id="home-find-documents" class="home-find-documents" href="/Search">
+            <span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span>
+            문서 검색
+          </a>
+        </div>
+        <div class="home-hero-illustration" aria-hidden="true">
+          <span class="aon-ui-icon" data-aon-icon="book-open-text"></span>
         </div>
       </header>
 
       <nav class="home-quick-nav" aria-label="대문 바로가기">
         <button class="home-shortcut home-shortcut-account" id="home-login-action" type="button">
           <span class="home-shortcut-icon"><span class="aon-ui-icon" data-aon-icon="user" aria-hidden="true"></span></span>
-          <span class="home-shortcut-copy"><strong>로그인</strong><small>계정으로 AonWiki 이용하기</small></span>
-          <span class="aon-ui-icon home-shortcut-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
+          <span class="home-shortcut-copy"><strong>로그인</strong></span>
         </button>
         <button class="home-shortcut home-shortcut-create" id="home-create-action" type="button">
           <span class="home-shortcut-icon"><span class="aon-ui-icon" data-aon-icon="plus" aria-hidden="true"></span></span>
-          <span class="home-shortcut-copy"><strong>새 문서 추가</strong><small>새로운 지식 등록하기</small></span>
-          <span class="aon-ui-icon home-shortcut-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
+          <span class="home-shortcut-copy"><strong>새 문서</strong></span>
         </button>
         <button class="home-shortcut home-shortcut-categories" id="home-categories-action" type="button">
           <span class="home-shortcut-icon"><span class="aon-ui-icon" data-aon-icon="layout-grid" aria-hidden="true"></span></span>
-          <span class="home-shortcut-copy"><strong>분류 목록</strong><small>주제별 문서 둘러보기</small></span>
-          <span class="aon-ui-icon home-shortcut-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
+          <span class="home-shortcut-copy"><strong>분류 목록</strong></span>
         </button>
       </nav>
 
@@ -731,23 +730,16 @@ html[data-theme="dark"] #search-view {
 
       <div class="home-portal-grid">
         <div class="home-primary-column">
-          <section class="home-panel home-intro-panel">
+          <section id="home-intro-panel" class="home-panel home-intro-panel" hidden>
             <div class="home-panel-heading">
-              <div>
-                <span class="home-panel-eyebrow">위키 소개</span>
-                <h2>AonWiki에 오신 것을 환영합니다</h2>
-              </div>
-              <span class="home-panel-symbol"><span class="aon-ui-icon" data-aon-icon="book-open-text" aria-hidden="true"></span></span>
+              <h2>대문 안내</h2>
             </div>
             <article id="home-content" class="wiki-content home-content"></article>
           </section>
 
           <section class="home-panel home-list-panel">
             <div class="home-panel-heading">
-              <div>
-                <span class="home-panel-eyebrow">최근 활동</span>
-                <h2 id="home-list-title">최근 수정된 문서</h2>
-              </div>
+              <h2 id="home-list-title">최근 수정된 문서</h2>
               <span id="page-count" class="home-panel-count"></span>
             </div>
             <div id="page-list" class="page-list">
@@ -757,11 +749,8 @@ html[data-theme="dark"] #search-view {
 
           <section class="home-panel home-activity-panel">
             <div class="home-panel-heading">
-              <div>
-                <span class="home-panel-eyebrow">기록</span>
-                <h2>최근 변경</h2>
-              </div>
-              <a class="home-panel-more" href="#/recent">전체 기록 보기 <span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a>
+              <h2>최근 변경</h2>
+              <a class="home-panel-more" href="#/recent">전체 기록</a>
             </div>
             <div id="home-recent-changes" class="home-recent-changes">
               <p class="loading">최근 변경을 불러오는 중입니다…</p>
@@ -772,12 +761,8 @@ html[data-theme="dark"] #search-view {
         <aside class="home-sidebar">
           <section class="home-panel home-guide-panel">
             <div class="home-panel-heading">
-              <div>
-                <span class="home-panel-eyebrow">이용 안내</span>
-                <h2>처음 오셨나요?</h2>
-              </div>
+              <h2>이용 안내</h2>
             </div>
-            <p class="home-panel-description">AonWiki를 처음 이용한다면 아래 안내부터 확인해 보세요.</p>
             <a class="home-guide-link" href="#/w/AonWiki%3A%EB%AC%B8%EB%B2%95">
               <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="case-sensitive" aria-hidden="true"></span></span>
               <span><strong>AonWiki 문법</strong><small>문서 작성과 서식 사용법</small></span>
@@ -797,11 +782,8 @@ html[data-theme="dark"] #search-view {
 
           <section class="home-panel home-category-panel">
             <div class="home-panel-heading">
-              <div>
-                <span class="home-panel-eyebrow">주제 탐색</span>
-                <h2>주제별 분류</h2>
-              </div>
-              <a class="home-panel-more" href="#/categories">모두 보기 <span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a>
+              <h2>주제별 분류</h2>
+              <a class="home-panel-more" href="#/categories">모두 보기</a>
             </div>
             <div id="home-category-list" class="home-category-list">
               <p class="loading">분류를 불러오는 중입니다…</p>
@@ -809,7 +791,6 @@ html[data-theme="dark"] #search-view {
           </section>
 
           <section class="home-panel home-contribute-panel">
-            <span class="home-panel-eyebrow">참여하기</span>
             <h2 id="home-bottom-title">AonWiki에 함께 참여해 보세요</h2>
             <p id="home-bottom-text" class="home-help">새 문서를 만들거나 기존 문서를 보완해 지식을 함께 쌓을 수 있습니다.</p>
             <button id="home-new" class="button button-primary" type="button">새 문서 작성</button>
@@ -1194,5 +1175,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261129-lucide-icons-link-restore"></script>
+<script type="module" src="app.bundle.js?v=20261130-footnote-tap"></script>
 </body></html>
