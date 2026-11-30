@@ -385,6 +385,7 @@ async function loadHome(){
     }
 
     const content=settings.content||"";
+    $("home-intro-panel").hidden=!content.trim();
     if(content)await renderNamuMarkup(content,$("home-content"),"대문");
     else $("home-content").replaceChildren();
 
@@ -3689,6 +3690,12 @@ document.querySelectorAll("[data-markup]").forEach(button=>{
  button.addEventListener("click",()=>insertEditorMarkup(button.dataset.markup));
 });
 $("home").onclick=()=>showHome(true);
+$("home-find-documents").onclick=event=>{
+ if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();
+ loadSearchPage("","all",true);
+ $("search-page-query").focus();
+};
 $("home-login-action").onclick=()=>$("login").click();
 $("home-create-action").onclick=()=>editPage("","");
 $("home-categories-action").onclick=()=>loadCategoryIndex(true);

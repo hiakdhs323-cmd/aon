@@ -2,8 +2,7 @@ export function setupWikiInteractions(root) {
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const hoverPointer = matchMedia("(hover: hover) and (pointer: fine)");
   const foldings = new Map();
-  const boundHoverNotes = new WeakSet();
-  const footnoteSelector = 'a.wiki-fn-content, a[href^="#fn-"], a[href^="#fn_"]';
+  const footnoteSelector = 'a.wiki-fn-content, a[data-wiki-footnote-target], a[href^="#fn-"], a[href^="#fn_"]';
   const preview = document.createElement("div");
   preview.className = "nm-footnote-preview";
   preview.id = `${root.id || "wiki"}-footnote-preview`;
@@ -12,6 +11,7 @@ export function setupWikiInteractions(root) {
   preview.setAttribute("aria-label", "각주 내용");
   const supportsPopover = typeof preview.showPopover === "function";
   let activeNote = null;
+  let pinned = false;
   let showTimer, hideTimer, exitTimer, positionFrame, revealFrame;
 
   function previewIsOpen() {
@@ -68,11 +68,8 @@ export function setupWikiInteractions(root) {
   }
 
   function noteContent(note) {
-    const href = note.getAttribute("href") ||
-      (note.getAttribute("data-wiki-footnote-target") ? `#${note.getAttribute("data-wiki-footnote-target")}` : "");
-    if (!href.startsWith("#")) return null;
-    let id;
-    try { id = decodeURIComponent(href.slice(1)); } catch { return null; }
+    const id = note.dataset.wikiFootnoteTarget;
+    if (!id) return null;
     // Preview and the hidden document view coexist in the DOM. A document-wide
     // getElementById() can return the hidden page's duplicate fn-1 before the
     // current preview's target. Resolve the footnote strictly within this root.
@@ -120,29 +117,30 @@ export function setupWikiInteractions(root) {
     const finish = () => {
       if (supportsPopover && preview.matches(":popover-open")) preview.hidePopover();
       preview.removeAttribute("data-open");
-      activeNote?.removeAttribute("aria-details");
+      activeNote?.setAttribute("aria-expanded", "false");
       activeNote = null;
+      pinned = false;
     };
     if (immediate) finish();
     else exitTimer = setTimeout(finish, 125);
   }
 
-  function showPreview(note, keyboard = false) {
+  function showPreview(note, immediate = false) {
     const content = noteContent(note);
     if (!content) return;
     clearTimeout(showTimer);
     clearTimeout(hideTimer);
     clearTimeout(exitTimer);
     if (activeNote !== note) {
-      activeNote?.removeAttribute("aria-details");
+      activeNote?.setAttribute("aria-expanded", "false");
       const copy = content.cloneNode(true);
       copy.removeAttribute("id");
       copy.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
       preview.replaceChildren(copy);
       activeNote = note;
-      note.setAttribute("aria-details", preview.id);
+      note.setAttribute("aria-expanded", "true");
     }
-    preview.style.transition = keyboard ? "none" : "";
+    preview.style.transition = immediate ? "none" : "";
     if (!preview.isConnected) root.append(preview);
     if (supportsPopover) {
       if (!preview.matches(":popover-open")) preview.showPopover();
@@ -150,9 +148,10 @@ export function setupWikiInteractions(root) {
       preview.setAttribute("data-open", "");
     }
     positionPreview();
-    void preview.offsetHeight;
     cancelAnimationFrame(revealFrame);
-    revealFrame = requestAnimationFrame(() => preview.setAttribute("data-visible", ""));
+    if (!activeNote) return;
+    if (immediate) preview.setAttribute("data-visible", "");
+    else revealFrame = requestAnimationFrame(() => preview.setAttribute("data-visible", ""));
   }
 
   function keepPreview() {
@@ -162,6 +161,7 @@ export function setupWikiInteractions(root) {
   }
 
   function scheduleHide() {
+    if (pinned) return;
     clearTimeout(showTimer);
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
@@ -171,31 +171,21 @@ export function setupWikiInteractions(root) {
     }, 120);
   }
 
-  function bindHoverNote(note) {
-    if (boundHoverNotes.has(note)) return;
-    boundHoverNotes.add(note);
-    note.addEventListener("mouseenter", () => {
-      keepPreview();
-      clearTimeout(showTimer);
-      showTimer = setTimeout(() => showPreview(note), 0);
-    });
-    note.addEventListener("mouseleave", (event) => {
-      if (note.contains(event.relatedTarget) || preview.contains(event.relatedTarget)) return;
-      scheduleHide();
-    });
-  }
-
   root.addEventListener("click", (event) => {
     const clickedNote = event.target instanceof Element
       ? event.target.closest(footnoteSelector)
       : null;
-    if (clickedNote && root.contains(clickedNote) && !preview.contains(clickedNote)) {
-      // Footnote markers are previews, not page-navigation links. This is
-      // especially important on touch devices, where there is no hover.
+    if (clickedNote?.hasAttribute("aria-controls") && !preview.contains(clickedNote)) {
       event.preventDefault();
       event.stopPropagation();
-      if (activeNote === clickedNote && previewIsOpen()) hidePreview(true);
-      else showPreview(clickedNote);
+      // A tap can focus the marker before click. Only toggle a preview
+      // already opened by an explicit activation, never a focus preview.
+      if (activeNote === clickedNote && pinned) {
+        hidePreview(true);
+      } else {
+        pinned = true;
+        showPreview(clickedNote, true);
+      }
       return;
     }
     if (!(event.target instanceof Element) || event.target.closest("a, button, input, select, textarea")) return;
@@ -217,7 +207,7 @@ export function setupWikiInteractions(root) {
   }, true);
 
   root.addEventListener("pointerover", (event) => {
-    if (!hoverPointer.matches || event.pointerType === "touch" || !(event.target instanceof Element)) return;
+    if (pinned || !hoverPointer.matches || event.pointerType === "touch" || !(event.target instanceof Element)) return;
     const note = event.target.closest(footnoteSelector);
     if (!note || preview.contains(note) || note.contains(event.relatedTarget)) return;
     keepPreview();
@@ -227,7 +217,7 @@ export function setupWikiInteractions(root) {
   });
 
   root.addEventListener("pointerout", (event) => {
-    if (!(event.target instanceof Element)) return;
+    if (!hoverPointer.matches || event.pointerType === "touch" || !(event.target instanceof Element)) return;
     const note = event.target.closest(footnoteSelector);
     if (!note || note.contains(event.relatedTarget) || preview.contains(event.relatedTarget)) return;
     scheduleHide();
@@ -238,12 +228,24 @@ export function setupWikiInteractions(root) {
   root.addEventListener("focusin", (event) => {
     if (!(event.target instanceof Element) || preview.contains(event.target)) return;
     const note = event.target.closest(footnoteSelector);
-    if (note) showPreview(note, true);
+    if (note?.matches(":focus-visible") && (!pinned || activeNote !== note)) {
+      if (pinned) hidePreview(true);
+      showPreview(note, true);
+    }
   });
 
   root.addEventListener("focusout", (event) => {
     if (preview.contains(event.relatedTarget) || activeNote?.contains(event.relatedTarget)) return;
-    scheduleHide();
+    if (event.relatedTarget && pinned) hidePreview(true);
+    else scheduleHide();
+  });
+
+  root.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const note = event.target.closest?.(footnoteSelector);
+    if (!note?.hasAttribute("aria-controls") || preview.contains(note)) return;
+    event.preventDefault();
+    if (!event.repeat) note.click();
   });
 
   document.addEventListener("keydown", (event) => {
@@ -272,18 +274,17 @@ export function setupWikiInteractions(root) {
       root.querySelectorAll(footnoteSelector).forEach((note) => {
         const href = note.getAttribute("href") || "";
         if (!note.getAttribute("data-wiki-footnote-target") && href.startsWith("#")) {
-          try {
-            note.setAttribute("data-wiki-footnote-target", decodeURIComponent(href.slice(1)));
-          } catch {
-            note.setAttribute("data-wiki-footnote-target", href.slice(1));
-          }
+          let id = href.slice(1);
+          try { id = decodeURIComponent(id); } catch {}
+          note.dataset.wikiFootnoteTarget = id;
         }
         if (noteContent(note)) {
           note.removeAttribute("title");
           note.removeAttribute("href");
           note.setAttribute("role", "button");
           note.setAttribute("tabindex", "0");
-          bindHoverNote(note);
+          note.setAttribute("aria-controls", preview.id);
+          note.setAttribute("aria-expanded", "false");
         }
       });
     },
