@@ -26,6 +26,311 @@
 <link rel="stylesheet" href="namumark-aon.css?v=20261129-lucide-icons-link-restore">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
 <link rel="stylesheet" href="design-system.css?v=20261130-home-refresh">
+<style id="aonwiki-home-styles">
+/* Homepage cards and actions */
+#home-view {
+  --home-surface: light-dark(#fff, #20242b);
+  --home-fill: light-dark(#f2f4f6, #2b3039);
+  --home-border: light-dark(#e6e9ee, #333a46);
+  --home-text: light-dark(#191f28, #f2f4f6);
+  --home-muted: light-dark(#586474, #aeb8c6);
+  --home-blue: light-dark(#1b64da, #8bbaff);
+  --home-card-radius: 22px;
+  --home-card-padding: clamp(16px, 2.4vw, 24px);
+  padding: 0 0 28px;
+}
+
+#home-view .home-hero {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  gap: clamp(12px, 4vw, 48px);
+  margin: 0 0 16px;
+  padding: clamp(22px, 4.5vw, 48px);
+  border: 1px solid light-dark(#dce9ff, #31486b);
+  border-radius: var(--home-card-radius);
+  background: light-dark(#edf4ff, #202e44);
+  box-shadow: none;
+}
+
+#home-view .home-hero::after {
+  content: none;
+}
+
+#home-view .home-hero-copy {
+  flex: 1;
+}
+
+#home-view #home-title {
+  color: var(--home-text);
+  font-size: clamp(2rem, 4.4vw, 3.25rem);
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
+
+#home-view #home-tagline {
+  margin-top: 10px;
+  color: var(--home-muted);
+  font-size: clamp(1rem, 2vw, 1.1875rem);
+  font-weight: 550;
+}
+
+.home-hero-illustration {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: clamp(64px, 13vw, 148px);
+  aspect-ratio: 1;
+  margin-right: clamp(0px, 2vw, 22px);
+  border: 1px solid light-dark(#c7ddff, #47699a);
+  border-radius: 30%;
+  background: linear-gradient(145deg, light-dark(#fff, #3a557d), light-dark(#d3e5ff, #273e60));
+  color: var(--home-blue);
+  transform: rotate(-8deg);
+}
+
+.home-hero-illustration > .aon-ui-icon {
+  width: 52%;
+  height: 52%;
+}
+
+#home-view .home-find-documents,
+#home-view .home-contribute-panel .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 12px;
+  background: #1768dc;
+  color: #fff;
+  font-size: .9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+#home-view .home-find-documents {
+  margin-top: 22px;
+}
+
+#home-view .home-find-documents:hover,
+#home-view .home-contribute-panel .button:hover {
+  background: #1054bd;
+}
+
+#home-view :is(a, button):focus-visible {
+  outline: 2px solid var(--home-blue);
+  outline-offset: 2px;
+}
+
+#home-view .home-quick-nav {
+  /* The legacy stylesheet forces a different column count on mobile. */
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin: 0 0 16px !important;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#home-view .home-quick-nav .home-shortcut {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  min-height: 68px;
+  padding: 10px;
+  border: 1px solid var(--home-border) !important;
+  border-radius: 16px !important;
+  background: var(--home-surface) !important;
+  box-shadow: none;
+}
+
+#home-view .home-quick-nav .home-shortcut:hover {
+  background: var(--home-fill) !important;
+}
+
+#home-view :is(.home-shortcut-icon, .home-guide-icon) {
+  flex-basis: 36px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 11px;
+  background: light-dark(#e8f2ff, #283c59);
+  color: var(--home-blue);
+}
+
+#home-view .home-shortcut-create .home-shortcut-icon {
+  background: light-dark(#e4f7ee, #203d35);
+  color: light-dark(#087852, #73d9b2);
+}
+
+#home-view .home-shortcut-categories .home-shortcut-icon {
+  background: light-dark(#f0ebff, #392f53);
+  color: light-dark(#6443b5, #c2aaff);
+}
+
+#home-view .home-shortcut-copy {
+  flex: 0 1 auto;
+}
+
+#home-view .home-shortcut-copy strong {
+  color: var(--home-text);
+  font-size: .9375rem;
+  text-align: center;
+  white-space: normal;
+}
+
+#home-view .home-notice {
+  border-radius: 14px;
+  font-size: .9375rem;
+}
+
+#home-view .home-stats,
+#home-view .home-panel {
+  margin: 0 0 16px;
+  border: 1px solid var(--home-border);
+  border-radius: var(--home-card-radius);
+  background: var(--home-surface);
+  box-shadow: none;
+  color: var(--home-text);
+}
+
+#home-view .home-stat {
+  min-height: 76px;
+  padding: 12px var(--home-card-padding);
+  border-color: var(--home-border);
+}
+
+#home-view .home-stat strong {
+  color: var(--home-text);
+  font-size: 1.375rem;
+}
+
+#home-view .home-stat-wide strong {
+  font-size: .9375rem;
+}
+
+#home-view :is(.home-stat-label, .home-panel-count, .page-row time, .home-change-meta, .home-category-count) {
+  color: var(--home-muted);
+  font-size: .8125rem;
+}
+
+#home-view .home-portal-grid {
+  grid-template-columns: minmax(0, 1.55fr) minmax(220px, .85fr);
+  column-gap: 16px;
+}
+
+#home-view .home-panel-heading {
+  min-height: 0;
+  padding: var(--home-card-padding) var(--home-card-padding) 10px;
+  border: 0;
+  background: transparent;
+}
+
+#home-view :is(.home-panel-heading h2, .home-contribute-panel h2) {
+  margin: 0;
+  color: var(--home-text);
+  font-size: 1.125rem;
+  font-weight: 750;
+  letter-spacing: -.025em;
+}
+
+#home-view .home-panel-more {
+  color: var(--home-blue);
+  font-size: .875rem;
+  white-space: nowrap;
+}
+
+#home-view .home-content {
+  min-height: 0;
+  padding: 2px var(--home-card-padding) var(--home-card-padding);
+  font-size: 1rem;
+}
+
+#home-view :is(.page-list, .home-recent-changes, .home-category-list) {
+  padding: 0 var(--home-card-padding) 10px;
+}
+
+#home-view :is(.page-row, .home-change-row, .home-category-row) {
+  min-height: 51px;
+  padding: 10px 0;
+  border-color: var(--home-border);
+}
+
+#home-view :is(.page-row a, .home-change-main > a, .home-category-row a, .home-guide-link strong) {
+  color: var(--home-text);
+  font-size: .9375rem;
+  font-weight: 650;
+}
+
+#home-view :is(.page-row a:hover, .home-change-main > a:hover, .home-category-row a:hover) {
+  color: var(--home-blue);
+}
+
+#home-view :is(.home-change-summary, .home-guide-link small, .loading, .empty-list) {
+  color: var(--home-muted);
+  font-size: .875rem;
+}
+
+#home-view .home-guide-link {
+  min-height: 59px;
+  padding: 9px var(--home-card-padding);
+  border-color: var(--home-border);
+}
+
+#home-view .home-contribute-panel {
+  padding: var(--home-card-padding);
+}
+
+#home-view .home-help {
+  margin: 8px 0 16px;
+  color: var(--home-muted);
+  font-size: .9375rem;
+}
+
+@media (max-width: 760px) {
+  #home-view .home-portal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  #home-view .home-quick-nav .home-shortcut {
+    flex-direction: column;
+    gap: 6px;
+    min-height: 78px;
+  }
+
+  #home-view .home-hero-illustration {
+    margin-right: 0;
+  }
+
+  #home-view .home-stat-wide {
+    grid-column: 1 / -1;
+    min-height: 62px;
+    border-top: 1px solid var(--home-border);
+  }
+
+  #home-view .home-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #home-view .home-contribute-panel {
+    grid-column: auto;
+  }
+
+  #home-view .home-change-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 7px;
+  }
+}
+</style>
 <style id="aonwiki-workspace-styles">
 /* Search and discussion share the same controls without styling article views. */
 .wiki-workspace {
