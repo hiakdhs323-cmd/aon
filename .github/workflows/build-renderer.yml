@@ -2,7 +2,7 @@ name: Build AonWiki Namu_test-main renderer
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/aonwiki-design-v2-build-b9c4017]
     paths:
       - "Namu_test-main/**"
       - "editor/**"
@@ -70,6 +70,8 @@ jobs:
         run: node tests/sitemap-smoke.cjs
       - name: Verify browser source bundling
         run: node tests/frontend-bundle-smoke.cjs
+      - name: Verify wiki search ranking
+        run: node tests/wiki-search-smoke.cjs
       - name: Verify responsive design system
         run: node tests/design-system-smoke.cjs
       - name: Verify NamuMark editor syntax highlighting

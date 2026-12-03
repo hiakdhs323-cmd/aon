@@ -73,6 +73,7 @@ async function api(path,options={}){
    }
    return data;
   }catch(error){
+   if(options.signal?.aborted)throw error;
    lastError=error;
    if(canRetry&&attempt+1<3){
     await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));
@@ -208,6 +209,7 @@ async function refreshIdentity(){
   if(!loggedInName) loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
  }
  setAonIconLabel($("login"),"user",loggedInName?"로그아웃 · "+loggedInName:"로그인");
+ $("home-login-action").querySelector("strong").textContent=loggedInName?"로그아웃":"로그인";
   setAonIconLabel($("settings"),"settings","설정");
   setAonIconLabel($("labs"),"file-code","엔진 정보");
   setAonIconLabel($("change-password"),"lock-keyhole","비밀번호");
@@ -314,26 +316,59 @@ function renderBreadcrumbTrail(){
   host.append(label);
  });
 }
+const discussionRailPanel = $("rail-recent-discussions").closest(".rail-panel");
+const railScrollTools = document.querySelector(".global-rail .rail-scroll-tools");
+function setWorkspace(name, currentNav = null) {
+  for (const link of document.querySelectorAll(".top-nav-link")) {
+    if (link === currentNav) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  closeSpecialMenu();
+  const slot = $("home-discussions-slot");
+  if (name === "home") slot?.append(discussionRailPanel);
+  else if (slot && discussionRailPanel.parentElement === slot) railScrollTools.before(discussionRailPanel);
+  closePageSuggestions();
+  closeNavSuggestions();
+  if (name) document.body.dataset.workspace = name;
+  else delete document.body.dataset.workspace;
+  document.body.classList.toggle("editor-active", name === "editor");
+  updateMobileNavigation();
+}
 function showHome(push=true){
+ setWorkspace("home", $("home"));
+ const slot=$("home-search-slot");
+ if(slot){
+  slot.append(searchPageForm);
+  $("home-find-documents").hidden=true;
+ }
+ if ($("home-action-status")) $("home-action-status").hidden = true;
+ searchPageForm.reset();
+ $("search-clear").hidden=true;
  currentDiscussionView=false;
  document.title="AonWiki - 아온 위키";
  breadcrumbTrail=[];
  pageNavigationSequence++;
- if(push)history.pushState(null,"","/");
+ if(push){
+  history.pushState(null,"","/");
+  window.scrollTo({top:0,behavior:"instant"});
+ }
  currentTitle="";currentContent="";
  $("search-view").hidden=true;
  $("home-view").hidden=false;$("document-view").hidden=true;$("discussion-view").hidden=true;$("editor-view").hidden=true;
- document.body.classList.remove("editor-active");
  $("home").classList.add("active");$("edit").hidden=true;$("history").hidden=true;$("upload").hidden=false;$("delete-page").hidden=true;
  $("new").classList.remove("active");loadHome()
 }
+let homeLoadSequence = 0;
 async function loadHome(){
+  const requestId = ++homeLoadSequence;
   const list=$("page-list");
   const changesHost=$("home-recent-changes");
   const categoriesHost=$("home-category-list");
-  list.replaceChildren();
-  changesHost?.replaceChildren();
-  categoriesHost?.replaceChildren();
+  for (const [host, label] of [[list,"문서 목록"],[changesHost,"편집 기록"],[categoriesHost,"분류"]]) {
+    if (!host) continue;
+    host.replaceChildren();
+    addText(host, "p", label + " 불러오는 중…").className = "loading";
+  }
   $("page-count").textContent="";
 
   const formatHomeDate=value=>{
@@ -341,7 +376,7 @@ async function loadHome(){
     const date=new Date(value);
     if(Number.isNaN(date.getTime()))return "";
     return date.toLocaleString("ko-KR",{
-      month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"
+      month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
     });
   };
   const makeHomeLink=(title,label=title)=>{
@@ -349,6 +384,7 @@ async function loadHome(){
     link.href=routeFor(title);
     link.textContent=label;
     link.addEventListener("click",event=>{
+      if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
       openPage(title);
     });
@@ -368,6 +404,7 @@ async function loadHome(){
       api("/api/categories").catch(()=>({categories:[],total:0})),
       api("/api/page-index").catch(()=>({pages:[]}))
     ]);
+    if (requestId !== homeLoadSequence || $("home-view").hidden) return;
     const settings=homeData.settings||{};
     $("home-title").textContent=settings.title||"AonWiki";
     $("home-tagline").textContent=settings.tagline||"함께 만드는 지식 백과사전";
@@ -395,6 +432,10 @@ async function loadHome(){
     if(linkColorHelp)linkColorHelp.hidden=!isWikiAdmin;
     if(linkColorExample)linkColorExample.hidden=!isWikiAdmin;
 
+    if (requestId !== homeLoadSequence || $("home-view").hidden) return;
+    list.replaceChildren();
+    changesHost?.replaceChildren();
+    categoriesHost?.replaceChildren();
     const pages=(pageData.pages||[])
       .filter(page=>page.title!=="대문"&&!/^(?:분류|category):/i.test(page.title||""));
     const categories=categoryData.categories||[];
@@ -406,18 +447,25 @@ async function loadHome(){
       :pages.length;
     $("home-doc-count").textContent=documentCount.toLocaleString("ko-KR");
     $("home-category-count").textContent=Number(categoryData.total??categories.length).toLocaleString("ko-KR");
+    $("home-latest-updated").dateTime = pages[0]?.updated_at || "";
     $("home-latest-updated").textContent=pages.length&&pages[0].updated_at
       ?formatHomeDate(pages[0].updated_at)
       :"아직 기록이 없습니다";
 
-    $("page-count").textContent=pages.length.toLocaleString("ko-KR")+"개 문서";
+    const recentPages = pages.slice(0, 8);
+    $("page-count").textContent = recentPages.length.toLocaleString("ko-KR") + "개 문서 표시";
     if(!pages.length){
       makeHomeEmpty(list,"아직 등록된 문서가 없습니다. 로그인 후 첫 문서를 만들어 보세요.");
     }else{
-      pages.slice(0,8).forEach(page=>{
+      recentPages.forEach(page=>{
         const row=document.createElement("div");
         row.className="page-row";
         const main=makeHomeLink(page.title);
+        const symbol = document.createElement("span");
+        symbol.className = "home-row-icon";
+        symbol.append(createAonUiIcon("file-text"));
+        main.replaceChildren(symbol);
+        addText(main,"span",page.title).className = "home-row-title";
         const date=document.createElement("time");
         date.dateTime=page.updated_at||"";
         date.textContent=formatHomeDate(page.updated_at);
@@ -461,13 +509,9 @@ async function loadHome(){
         row.append(link,count);
         categoriesHost.append(row);
       });
-      if(categories.length>7){
-        const more=makeHomeLink("분류 목록","전체 분류 "+Number(categoryData.total||categories.length).toLocaleString("ko-KR")+"개 보기");
-        more.className="home-category-more";
-        categoriesHost.append(more);
-      }
     }
   }catch(error){
+    if (requestId !== homeLoadSequence || $("home-view").hidden) return;
     makeHomeEmpty(list,error.message||"문서 목록을 불러오지 못했습니다.");
     makeHomeEmpty(changesHost,"최근 변경 기록을 불러오지 못했습니다.");
     makeHomeEmpty(categoriesHost,"분류 목록을 불러오지 못했습니다.");
@@ -476,7 +520,7 @@ async function loadHome(){
 function openPage(title,anchor=""){title=String(title||"").trim();if(!title)return;if(title==="대문"){showHome(true);return}if(title===currentTitle&&!currentDiscussionView){if(anchor)scrollToAnchor(anchor);return}currentDiscussionView=false;loadPage(title,true,anchor)}
 function readRoute(){
  const hash=location.hash||"";
- if(location.pathname.toLowerCase()==="/search"){
+ if(location.pathname.toLowerCase()==="/search"&&!hash.startsWith("#/")){
   const params=new URLSearchParams(location.search);
   loadSearchPage(params.get("q")||"",params.get("scope")||"all",false);return;
  }
@@ -1455,8 +1499,9 @@ async function renderNamuMarkup(source, target, docTitle = currentTitle || "대�
   }
 }
 async function loadRecentChanges(pushRoute=true){
+ setWorkspace("directory", $("recent-changes"));
  const requestId=++pageNavigationSequence;
- if(pushRoute)history.pushState(null,"","#/recent");
+ if(pushRoute){history.pushState(null,"","#/recent");window.scrollTo({top:0,behavior:"instant"})}
  currentTitle="최근 변경";currentContent="";
  $("search-view").hidden=true; $("home-view").hidden=true; $("document-view").hidden=false; $("discussion-view").hidden=true;$("editor-view").hidden=true;
  $("home").classList.remove("active");$("new").classList.remove("active");
@@ -1473,6 +1518,7 @@ async function loadRecentChanges(pushRoute=true){
 async function loadBacklinks(title,pushRoute=true){
  const requestId=++pageNavigationSequence;
  title=String(title||"").trim();if(!title)return;
+ setWorkspace("directory");
  if(pushRoute)history.pushState(null,"","#/backlinks/"+encodeURIComponent(title));
  currentTitle=title;currentContent="";
  $("search-view").hidden=true; $("home-view").hidden=true; $("document-view").hidden=false; $("discussion-view").hidden=true;$("editor-view").hidden=true;
@@ -1520,6 +1566,8 @@ function discussionText(host,value,className="discussion-body",docTitle="토론"
  return box;
 }
 function prepareDiscussionView(route,pushRoute){
+ const currentNav = route.startsWith("#/special/") ? $("special-menu-toggle") : document.querySelector('.top-nav a[href="#/discussions"]');
+ setWorkspace("discussion", currentNav);
  currentDiscussionView=true;
  const requestId=++pageNavigationSequence;
  if(pushRoute)history.pushState(null,"",route);
@@ -1527,7 +1575,6 @@ function prepareDiscussionView(route,pushRoute){
  $("home-view").hidden=true; $("document-view").hidden=true; $("editor-view").hidden=true;
  $("search-view").hidden=true;
  $("discussion-view").hidden=false;
- document.body.classList.remove("editor-active");
  $("home").classList.remove("active");
  $("new").classList.remove("active");
  $("discussion-view").replaceChildren();
@@ -1639,7 +1686,7 @@ async function loadDiscussionList(pushRoute=true,pageTitle="",filters={}){
  const statusLabel=document.createElement("label");statusLabel.className="discussion-filter-label";
  const statusSelect=document.createElement("select");statusSelect.setAttribute("aria-label","토론 상태");
  [["all","전체 토론"],["open","진행 중"],["closed","종료"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;option.selected=status===value;statusSelect.append(option)});
- statusLabel.append(statusSelect);
+ statusLabel.append(statusSelect,createAonUiIcon("chevron-down"));
  const submit=document.createElement("button");submit.type="submit";submit.className="discussion-search-submit";submit.textContent="검색";
  toolbar.append(search,statusLabel,submit);
  toolbar.addEventListener("submit",event=>{event.preventDefault();loadDiscussionList(true,pageTitle,{q:search.value,status:statusSelect.value})});
@@ -1876,14 +1923,13 @@ function formatSpecialDate(value){
 }
 async function loadSpecialPage(type,pushRoute=true){
  const config=SPECIAL_PAGE_CONFIG[type];
- if(!config){loadHome(true);return}
- const requestId=prepareDiscussionView(config.title,"#/special/"+encodeURIComponent(type),pushRoute);
+ if(!config){showHome(pushRoute);return}
+ const requestId=prepareDiscussionView("#/special/"+encodeURIComponent(type),pushRoute);
  document.title=config.title+" - AonWiki";
- const article=$("article");
+ const article=$("discussion-view");
  const heading=document.createElement("div");heading.className="special-page-heading";
  const copy=document.createElement("div");
- addText(copy,"p","AONWIKI · SPECIAL PAGES").className="discussion-eyebrow";
- addText(copy,"h2",config.title);
+ addText(copy,"h1",config.title);
  addText(copy,"p",config.description).className="discussion-intro";
  heading.append(copy);article.append(heading);
  if(type==="license"){
@@ -1910,12 +1956,15 @@ async function loadSpecialPage(type,pushRoute=true){
   if(isWikiAdmin)article.append(toolbar);
   try{
    const data=await api("/api/page?title="+encodeURIComponent("라이선스"));
+   if(requestId!==pageNavigationSequence)return;
    if(data.page?.content){
     const contentHost=document.createElement("div");contentHost.className="wiki-content";
     await renderNamuMarkup(data.page.content,contentHost,"라이선스");
-    article.append(contentHost);return;
+    if(requestId===pageNavigationSequence)article.append(contentHost);
+    return;
    }
   }catch{}
+  if(requestId!==pageNavigationSequence)return;
   const panel=document.createElement("section");panel.className="special-info-panel";
   addText(panel,"h3","이용 전 확인 사항");
   addText(panel,"p","AonWiki의 공통 라이선스 정책은 현재 이 문서에서 별도로 지정되어 있지 않습니다. 개별 문서에 저작권·라이선스 표시가 있다면 해당 표시를 먼저 확인하세요.");
@@ -1981,6 +2030,32 @@ function initSpecialMenu(){
   event.stopPropagation();
   const open=menu.hidden;
   menu.hidden=!open;toggle.setAttribute("aria-expanded",String(open));
+  if (open && !event.detail && document.body.dataset.workspace) menu.querySelector('[role="menuitem"]')?.focus();
+ });
+ const menuItems = () => [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+ toggle.addEventListener("keydown", event => {
+  if (!document.body.dataset.workspace || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  event.preventDefault();
+  menu.hidden = false;
+  toggle.setAttribute("aria-expanded", "true");
+  const items = menuItems();
+  items[event.key === "ArrowUp" ? items.length - 1 : 0]?.focus();
+ });
+ menu.addEventListener("keydown", event => {
+  if (!document.body.dataset.workspace) return;
+  const items = menuItems();
+  const index = items.indexOf(document.activeElement);
+  let next;
+  if (event.key === "ArrowDown") next = (index + 1) % items.length;
+  else if (event.key === "ArrowUp") next = (index + items.length - 1) % items.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = items.length - 1;
+  else return;
+  event.preventDefault();
+  items[next]?.focus();
+ });
+ toggle.closest(".special-dropdown").addEventListener("focusout", event => {
+  if (document.body.dataset.workspace && !event.currentTarget.contains(event.relatedTarget)) closeSpecialMenu();
  });
  menu.addEventListener("click",event=>{
   const button=event.target.closest("[data-special-action],[data-special-type]");
@@ -2073,8 +2148,12 @@ function renderCategoryGroups(host, items, options = {}) {
   host.append(grid);
 }
 async function loadCategoryIndex(pushRoute = true) {
+  setWorkspace("directory");
   const requestId=++pageNavigationSequence;
-  if (pushRoute) history.pushState(null, "", "#/categories");
+  if (pushRoute) {
+    history.pushState(null, "", "#/categories");
+    window.scrollTo({top: 0, behavior: "instant"});
+  }
   currentTitle = "분류 목록";
   document.title = "분류 목록 - AonWiki";
   currentContent = "";
@@ -2083,7 +2162,6 @@ async function loadCategoryIndex(pushRoute = true) {
   $("document-view").hidden = false;
   $("discussion-view").hidden = true;
   $("editor-view").hidden = true;
-  document.body.classList.remove("editor-active");
   $("home").classList.remove("active");
   $("new").classList.remove("active");
   $("edit").hidden = true;
@@ -2101,30 +2179,60 @@ async function loadCategoryIndex(pushRoute = true) {
     const data = await api("/api/categories");
     if(requestId!==pageNavigationSequence)return;
     const categories = data.categories || [];
-    const intro = document.createElement("div");
-    intro.className = "category-index-heading";
-    addText(intro, "p", "분류 찾아보기").className = "category-eyebrow";
-    addText(intro, "p", "문서의 주제와 성격에 따라 분류를 모아 놓은 목록입니다.").className = "category-index-intro";
-    article.append(intro);
+    const field = document.createElement("label");
+    field.className = "category-filter";
+    field.append(createAonUiIcon("search"));
+    const input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = "분류 이름으로 찾기";
+    input.setAttribute("aria-label", "분류 이름으로 찾기");
+    input.setAttribute("aria-controls", "category-directory-list");
+    field.append(input);
     const summary = document.createElement("div");
     summary.className = "category-summary-line";
-    addText(summary, "strong", Number(data.total ?? categories.length).toLocaleString("ko-KR") + "개 분류");
-    addText(summary, "span", "이름의 첫 글자 순으로 정렬");
-    article.append(summary);
+    const count = addText(summary, "strong", "");
+    count.setAttribute("role", "status");
+    addText(summary, "span", "이름순");
     const list = document.createElement("div");
+    list.id = "category-directory-list";
     list.className = "category-index-list";
-    article.append(list);
-    renderCategoryGroups(list, categories, {
-      getName: category => category.name,
-      getTitle: category => "분류:" + category.name,
-      getCount: category => category.count,
-      emptyText: "아직 등록된 분류가 없습니다. 문서에 [[분류:분류명]]을 추가하면 여기에 나타납니다."
-    });
+    article.append(field, summary, list);
+
+    const fold = value => String(value || "").normalize("NFC").toLocaleLowerCase("ko-KR").replace(/\s+/g, "");
+    function filterCategories() {
+      const query = fold(input.value);
+      const matches = query ? categories.filter(category => fold(category.name).includes(query)) : categories;
+      const total = query ? matches.length : Number(data.total ?? categories.length);
+      count.textContent = total.toLocaleString("ko-KR") + "개 분류";
+      renderCategoryGroups(list, matches, {
+        getName: category => category.name,
+        getTitle: category => "분류:" + category.name,
+        getCount: category => category.count,
+        emptyText: query ? "일치하는 분류가 없습니다." : "아직 등록된 분류가 없습니다. 문서에 [[분류:분류명]]을 추가하면 여기에 나타납니다."
+      });
+    }
+    input.addEventListener("input", filterCategories);
+    filterCategories();
   } catch (error) {
     if(requestId===pageNavigationSequence)addText(article, "p", error.message).className = "empty-list";
   }
 }
-function openRandomPage(){const requestId=++pageNavigationSequence;api("/api/pages").then(data=>{if(requestId!==pageNavigationSequence)return;const pages=(data.pages||[]).filter(page=>page.title!=="대문"&&!/^(?:분류|category):/i.test(page.title));if(!pages.length)throw Error("이동할 문서가 없습니다.");openPage(pages[Math.floor(Math.random()*pages.length)].title)}).catch(error=>{if(requestId===pageNavigationSequence)$("message").textContent=error.message})}
+function openRandomPage() {
+  const requestId = ++pageNavigationSequence;
+  const homeStatus = document.body.dataset.workspace === "home" ? $("home-action-status") : null;
+  if (homeStatus) homeStatus.hidden = true;
+  api("/api/pages").then(data => {
+    if (requestId !== pageNavigationSequence) return;
+    const pages = (data.pages || []).filter(page => page.title !== "대문" && !/^(?:분류|category):/i.test(page.title));
+    if (!pages.length) throw Error("이동할 문서가 없습니다.");
+    openPage(pages[Math.floor(Math.random() * pages.length)].title);
+  }).catch(error => {
+    if (requestId !== pageNavigationSequence) return;
+    const status = homeStatus || $("message");
+    status.textContent = error.message;
+    if (homeStatus) homeStatus.hidden = false;
+  });
+}
 
 async function renderCategoryPage(name, offset = 0, articleHost = $("article"), requestId = pageNavigationSequence) {
   const pageSize = 100;
@@ -2270,6 +2378,7 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
 async function loadPage(title,pushRoute=true,anchor=""){
  currentDiscussionView=false;
  title=String(title||"").trim();if(!title||title==="대문"){showHome(pushRoute);return}
+ setWorkspace("");
  const requestId=++pageNavigationSequence;
  if(pushRoute){
   const existing=breadcrumbTrail.lastIndexOf(title);
@@ -2662,7 +2771,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("document-view").hidden = true;
   $("discussion-view").hidden = true;
   $("editor-view").hidden = false;
-  document.body.classList.add("editor-active");
+  setWorkspace("editor");
   $("home").classList.remove("active");
   $("new").classList.add("active");
   $("editor-heading").textContent = editorIsNew ? "새 문서 (작성)" : editorOriginalTitle + (editorRequestMode ? " (편집 요청)" : " (편집)");
@@ -3696,6 +3805,30 @@ $("home-find-documents").onclick=event=>{
  loadSearchPage("","all",true);
  $("search-page-query").focus();
 };
+const homeActivityTabs = [...document.querySelectorAll(".home-feed-tabs [role=tab]")];
+function selectHomeActivityTab(selected) {
+  for (const tab of homeActivityTabs) {
+    const active = tab === selected;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute("aria-controls")).hidden = !active;
+  }
+}
+homeActivityTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectHomeActivityTab(tab));
+  tab.addEventListener("keydown", event => {
+    let next;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = homeActivityTabs.length - 1;
+    else if (event.key === "ArrowRight") next = (index + 1) % homeActivityTabs.length;
+    else if (event.key === "ArrowLeft") next = (index + homeActivityTabs.length - 1) % homeActivityTabs.length;
+    else return;
+    event.preventDefault();
+    selectHomeActivityTab(homeActivityTabs[next]);
+    homeActivityTabs[next].focus();
+  });
+});
+$("home-random-action")?.addEventListener("click", openRandomPage);
 $("home-login-action").onclick=()=>$("login").click();
 $("home-create-action").onclick=()=>editPage("","");
 $("home-categories-action").onclick=()=>loadCategoryIndex(true);
@@ -3714,27 +3847,40 @@ function searchPageUrl(query,scope="all"){
  return "/Search?"+params.toString();
 }
 function showSearchView(){
+ setWorkspace("search");
+ if(searchPageForm.parentElement!==searchHeading)searchHeading.append(searchPageForm);
  document.title="검색 - AonWiki";
  breadcrumbTrail=[];pageNavigationSequence++;
  currentTitle="";currentContent="";currentDiscussionView=false;
  $("home-view").hidden=true;$("document-view").hidden=true;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("search-view").hidden=false;
- document.body.classList.remove("editor-active");
  $("home").classList.remove("active");$("new").classList.remove("active");
  $("edit").hidden=true;$("heading-edit").hidden=true;$("history").hidden=true;$("history-tab").hidden=true;
  $("upload").hidden=true;$("file-manager").hidden=true;$("delete-page").hidden=true;
  $("page-protection").hidden=true;$("official-document").hidden=true;$("protection-status").hidden=true;
 }
-function appendSearchHighlighted(target,text,query){
- const value=String(text||""),needle=String(query||"").trim();
- if(!needle){target.textContent=value;return}
- const lower=value.toLocaleLowerCase("ko-KR"),find=needle.toLocaleLowerCase("ko-KR");
- let cursor=0,match=lower.indexOf(find);
- while(match>=0){
-  if(match>cursor)target.append(document.createTextNode(value.slice(cursor,match)));
-  const mark=document.createElement("mark");mark.className="search-match";mark.textContent=value.slice(match,match+needle.length);target.append(mark);
-  cursor=match+needle.length;match=lower.indexOf(find,cursor);
- }
- if(cursor<value.length)target.append(document.createTextNode(value.slice(cursor)));
+function appendSearchHighlighted(target, text, query) {
+  const value = String(text || "").normalize("NFC");
+  const words = String(query || "").normalize("NFC").trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (!words.length) { target.textContent = value; return; }
+  const terms = [...new Set([words.join(""), ...words])].sort((a, b) => b.length - a.length);
+  const patterns = terms.map(term => Array.from(term, char => char.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&")).join(" *"));
+  const matches = value.matchAll(new RegExp(patterns.join("|"), "giu"));
+  let offset = 0;
+  for (const match of matches) {
+    target.append(value.slice(offset, match.index));
+    addText(target, "mark", match[0]).className = "search-match";
+    offset = match.index + match[0].length;
+  }
+  target.append(value.slice(offset));
+}
+const searchDateFormat = new Intl.DateTimeFormat("ko-KR", {year: "numeric", month: "short", day: "numeric"});
+function appendSearchDate(meta, value) {
+  if (!value) return;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return;
+  const time = addText(meta, "time", searchDateFormat.format(date));
+  time.dateTime = date.toISOString();
+  time.title = date.toLocaleString("ko-KR");
 }
 function makeSearchResultRow(page,query,kind){
  const row=document.createElement("article");row.className="search-result-row";
@@ -3754,12 +3900,11 @@ function makeSearchResultRow(page,query,kind){
   appendSearchHighlighted(snippet,page.snippet,query);body.append(snippet);
  }
  const meta=document.createElement("div");meta.className="search-result-meta";
- const updated=page.updated_at?new Date(page.updated_at):null;
- const dateText=updated&&!Number.isNaN(updated.getTime())
-  ?updated.toLocaleString("ko-KR",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})
-  :"";
- const reason=page.match_type==="title"?"제목 일치":page.match_type==="content"?"본문 일치":kind==="category"?"분류":"문서";
- meta.textContent=dateText?reason+" · "+dateText:reason;
+ const exact = Boolean(query) && page.title.normalize("NFC").toLocaleLowerCase("ko-KR") === query.toLocaleLowerCase("ko-KR");
+ row.classList.toggle("search-exact", exact);
+ const reason = exact ? "정확히 일치" : page.match_type === "title" ? "제목 일치" : page.match_type === "content" ? "본문 일치" : "";
+ if (reason) addText(meta, "span", reason).className = "search-reason";
+ appendSearchDate(meta, page.updated_at);
  body.append(meta);row.append(icon,body);return row;
 }
 function renderSearchGroup(host,title,items,kind,makeRow){
@@ -3796,22 +3941,20 @@ function makeSearchFileRow(file,query){
  appendSearchHighlighted(link,file.filename,query);
  body.append(link);
  const meta=document.createElement("div");meta.className="search-result-meta";
- const created=file.created_at?new Date(file.created_at):null;
- const dateText=created&&!Number.isNaN(created.getTime())
-  ?created.toLocaleString("ko-KR",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})
-  :"";
  const type=String(file.content_type||"application/octet-stream").replace(/^image\//,"").toUpperCase();
- meta.textContent=dateText?type+" 파일 · "+dateText:type+" 파일";
+ addText(meta, "span", type + " 파일");
+ appendSearchDate(meta, file.created_at);
  body.append(meta);
  if(file.aliases){
-  const alias=addText(body,"span","이전 이름: "+file.aliases);
+  const alias=addText(body,"span","이전 이름: ");
   alias.className="search-result-meta search-file-aliases";
+  appendSearchHighlighted(alias,file.aliases,query);
  }
  row.append(preview,body);return row;
 }
 function renderSearchState(host,title,description,action){
  const state=$("search-state-template").content.cloneNode(true);
- state.querySelector(".search-empty-icon").append(createAonUiIcon("search"));
+ state.querySelector(".search-empty-icon").append(createAonUiIcon(action ? "circle-alert" : "search-x"));
  state.querySelector("h3").textContent=title;
  state.querySelector("p").textContent=description;
  if(action){
@@ -3823,6 +3966,7 @@ function renderSearchState(host,title,description,action){
 let activeSearchState={query:"",scope:"all",pageOffset:0,fileOffset:0,hasMore:false,loading:false};
 const searchPageForm=$("search-page-form");
 const searchPageInput=$("search-page-query");
+const searchHeading=searchPageForm.parentElement;
 const searchMoreButton=$("search-more-results");
 function updateSearchMoreButton(){
  searchMoreButton.hidden=!activeSearchState.hasMore;
@@ -3848,7 +3992,8 @@ function requestSearchResults(state){
  return api("/api/pages?"+params);
 }
 async function loadSearchPage(query,scope="all",push=false){
- const q=String(query||"").trim().slice(0,100),selectedScope=scope==="title"?"title":scope==="files"?"files":"all";
+ const q=String(query||"").normalize("NFC").trim().slice(0,100),selectedScope=scope==="title"?"title":scope==="files"?"files":"all";
+ const entering=$("search-view").hidden;
  const url=searchPageUrl(q,selectedScope);
  if(push&&location.pathname+location.search!==url)history.pushState(null,"",url);
  const state={query:q,scope:selectedScope,pageOffset:0,fileOffset:0,hasMore:false,loading:Boolean(q)};
@@ -3858,13 +4003,27 @@ async function loadSearchPage(query,scope="all",push=false){
  $("search-clear").hidden=!q;
  const results=$("search-results"),host=$("search-result-groups"),count=$("search-result-count"),createButton=$("search-create-page");
  results.hidden=!q;
+ if(entering&&push)window.scrollTo({top:0,behavior:"instant"});
  host.replaceChildren();
  host.setAttribute("aria-busy",String(Boolean(q)));
  count.textContent=q?"검색 중…":"";
  createButton.hidden=true;
  $("search-more-status").hidden=true;
  updateSearchMoreButton();
- if(!q)return;
+ const start=$("search-start");
+ if(start)start.hidden=true;
+ if(!q){
+  if(!start)return;
+  try{
+   const data=await api("/api/pages");
+   if(state!==activeSearchState||$("search-view").hidden)return;
+   const recent=(data.pages||[]).filter(page=>page.title&&page.title!=="대문").slice(0,5);
+   start.replaceChildren();
+   renderSearchGroup(start,"최근 수정된 문서",recent,"recent",page=>makeSearchResultRow(page,"","document"));
+   start.hidden=!recent.length;
+  }catch{ /* Searching by query is still available. */ }
+  return;
+ }
  try{
   const data=await requestSearchResults(state);
   if(state!==activeSearchState)return;
@@ -3915,119 +4074,180 @@ async function loadMoreSearchResults(){
   }
  }
 }
-async function searchFor(query,scope="all"){
- const q=String(query||"").trim();if(!q){$("query").focus();return}
- await loadSearchPage(q,scope,true);
-}
-const headerSearchForm=$("search");
-const headerSearchInput=$("query");
-let headerSuggestionTimer=0,headerSuggestionSequence=0;
-let headerSuggestionHost=null,activeHeaderSuggestionIndex=-1;
-function closeHeaderSuggestions(){
- if(!headerSuggestionHost)return;
- headerSuggestionHost.hidden=true;
- headerSearchInput.setAttribute("aria-expanded","false");
- headerSearchInput.removeAttribute("aria-activedescendant");
- activeHeaderSuggestionIndex=-1;
- headerSuggestionHost.querySelectorAll('[role="option"]').forEach(option=>{
-  option.setAttribute("aria-selected","false");
-  option.classList.remove("is-active");
- });
-}
-function setActiveHeaderSuggestion(index){
- if(!headerSuggestionHost)return;
- const options=Array.from(headerSuggestionHost.querySelectorAll('[role="option"]'));
- if(!options.length){activeHeaderSuggestionIndex=-1;headerSearchInput.removeAttribute("aria-activedescendant");return}
- activeHeaderSuggestionIndex=(index+options.length)%options.length;
- options.forEach((option,optionIndex)=>{
-  const active=optionIndex===activeHeaderSuggestionIndex;
-  option.setAttribute("aria-selected",String(active));
-  option.classList.toggle("is-active",active);
- });
- headerSearchInput.setAttribute("aria-activedescendant",options[activeHeaderSuggestionIndex].id);
-}
-if(headerSearchForm&&headerSearchInput){
- headerSearchForm.classList.add("has-search-suggestions");
- headerSuggestionHost=document.createElement("div");
- headerSuggestionHost.className="search-suggestions";
- headerSuggestionHost.id="search-suggestions";
- headerSuggestionHost.setAttribute("role","listbox");
- headerSuggestionHost.hidden=true;
- headerSearchForm.append(headerSuggestionHost);
- headerSearchInput.setAttribute("role","combobox");
- headerSearchInput.setAttribute("aria-autocomplete","list");
- headerSearchInput.setAttribute("aria-haspopup","listbox");
- headerSearchInput.setAttribute("aria-expanded","false");
- headerSearchInput.setAttribute("aria-controls","search-suggestions");
- headerSearchInput.addEventListener("input",()=>{
-  const query=headerSearchInput.value.trim();
-  const sequence=++headerSuggestionSequence;
-  window.clearTimeout(headerSuggestionTimer);
-  closeHeaderSuggestions();
-  headerSuggestionHost.replaceChildren();
-  if(query.length<2)return
-  headerSuggestionTimer=window.setTimeout(async()=>{
-   try{
-    const data=await api("/api/pages?q="+encodeURIComponent(query)+"&scope=title&limit=8&page_offset=0");
-    if(sequence!==headerSuggestionSequence||headerSearchInput.value.trim()!==query)return;
-    headerSuggestionHost.replaceChildren();
-    const pages=(data.pages||[]).slice(0,8);
-    pages.forEach((page,index)=>{
-     const item=document.createElement("button");
-     item.type="button";item.id="aon-search-suggestion-"+index;
-     item.className="search-suggestion-item";item.setAttribute("role","option");
-     item.setAttribute("aria-selected","false");
-     const title=document.createElement("span");title.className="search-suggestion-title";appendSearchHighlighted(title,page.title,query);
-     const meta=document.createElement("small");meta.textContent="문서";
-     item.append(title,meta);
-     item.addEventListener("click",()=>{closeHeaderSuggestions();openPage(page.title)});
-     headerSuggestionHost.append(item);
-    });
-    const more=document.createElement("button");
-    more.type="button";more.id="aon-search-suggestion-all";
-    more.className="search-suggestion-more";more.setAttribute("role","option");
-    more.setAttribute("aria-selected","false");
-    more.textContent=pages.length?"전체 검색 결과 보기":"‘"+query+"’ 검색 결과 보기";
-    more.addEventListener("click",()=>{closeHeaderSuggestions();searchFor(query)});
-    headerSuggestionHost.append(more);
-    activeHeaderSuggestionIndex=-1;
-    headerSearchInput.removeAttribute("aria-activedescendant");
-    headerSearchInput.setAttribute("aria-expanded","true");
-    headerSuggestionHost.hidden=false;
-   }catch(error){closeHeaderSuggestions()}
-  },180);
- });
- headerSearchInput.addEventListener("keydown",event=>{
-  if(headerSuggestionHost.hidden)return;
-  const options=headerSuggestionHost.querySelectorAll('[role="option"]');
-  if(event.key==="ArrowDown"){
-   event.preventDefault();setActiveHeaderSuggestion(activeHeaderSuggestionIndex+1);
-  }else if(event.key==="ArrowUp"){
-   event.preventDefault();setActiveHeaderSuggestion(activeHeaderSuggestionIndex<0?options.length-1:activeHeaderSuggestionIndex-1);
-  }else if(event.key==="Enter"&&activeHeaderSuggestionIndex>=0){
-   event.preventDefault();options[activeHeaderSuggestionIndex].click();
-  }else if(event.key==="Escape"){
-   closeHeaderSuggestions();event.stopPropagation();
-  }
- });
- document.addEventListener("pointerdown",event=>{
-  if(!headerSearchForm.contains(event.target))closeHeaderSuggestions();
- });
-}
+function attachSearchSuggestions(form, input, host, getScope) {
+  const list = document.createElement("div");
+  list.id = form.id === "search" ? "search-suggestions" : input.id + "-suggestions";
+  list.className = "search-suggestions";
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "검색어 추천");
+  list.hidden = true;
+  host.append(list);
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
 
-$("search").onsubmit=e=>{e.preventDefault();searchFor($("query").value)};
-function submitSearchPage(){
- if(!searchPageInput.value.trim())return searchPageInput.focus();
- loadSearchPage(searchPageInput.value,searchPageForm.elements.scope.value,true);
+  let timer = 0;
+  let pending = null;
+  let selected = -1;
+  let composing = false;
+
+  function close() {
+    clearTimeout(timer);
+    timer = 0;
+    pending?.abort();
+    pending = null;
+    selected = -1;
+    list.hidden = true;
+    list.replaceChildren();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  function addOption(query, label, icon, href, action, more = false) {
+    const reader = !document.body.dataset.workspace;
+    const item = document.createElement(href && !reader ? "a" : "button");
+    if (item.tagName === "A") item.href = href;
+    else item.type = "button";
+    item.className = more ? "search-suggestion-more" : "search-suggestion-item";
+    item.id = list.id + "-" + list.childElementCount;
+    item.tabIndex = -1;
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", "false");
+    if (!reader) item.append(createAonUiIcon(icon));
+    const title = addText(item, "span", "");
+    title.className = "search-suggestion-title";
+    appendSearchHighlighted(title, label, query);
+    if (reader && !more) addText(item, "small", "문서");
+    if (!action && href) { item.target = "_blank"; item.rel = "noopener noreferrer"; }
+    item.addEventListener("click", event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (action) { event.preventDefault(); close(); action(); }
+      else setTimeout(close, 0);
+    });
+    list.append(item);
+  }
+  function schedule() {
+    close();
+    const query = input.value.normalize("NFC").trim().slice(0, 100);
+    const reader = !document.body.dataset.workspace;
+    if (!query || composing || (reader && query.length < 2)) return;
+    const scope = getScope();
+    timer = setTimeout(async () => {
+      timer = 0;
+      const request = new AbortController();
+      pending = request;
+      const params = new URLSearchParams({q: query, scope: scope === "files" ? "files" : "title", limit: reader ? "8" : "6"});
+      try {
+        const data = await api("/api/pages?" + params, {signal: request.signal});
+        if (request.signal.aborted || document.activeElement !== input) return;
+        if (scope === "files") {
+          for (const file of data.files || []) {
+            addOption(query, file.filename, "file-image", aonWikiMediaUrl(file.id));
+          }
+        } else {
+          for (const page of data.pages || []) {
+            addOption(query, page.title, "file-text", routeFor(page.title), () => openPage(page.title));
+          }
+        }
+        const label = reader && data.pages?.length ? "전체 검색 결과 보기" : "‘" + query + "’ 검색 결과 보기";
+        addOption(query, label, "search", searchPageUrl(query, scope), () => submitQuery(query, scope), true);
+        list.hidden = false;
+        input.setAttribute("aria-expanded","true");
+      } catch {
+        if (!request.signal.aborted) close();
+      } finally {
+        if (pending === request) pending = null;
+      }
+    }, 160);
+  }
+  input.addEventListener("compositionstart", () => { composing = true; close(); });
+  input.addEventListener("compositionend", () => { composing = false; schedule(); });
+  input.addEventListener("input", schedule);
+  input.addEventListener("keydown", event => {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (event.key==="Escape") {
+      if (!list.hidden || pending || timer) { event.preventDefault(); close(); }
+      return;
+    }
+    if (list.hidden) return;
+    const options = list.children;
+    if (event.key==="Enter" && selected >= 0) {
+      event.preventDefault();
+      options[selected].click();
+      return;
+    }
+    if (event.key==="ArrowDown" || event.key==="ArrowUp") {
+      event.preventDefault();
+      if (selected >= 0) options[selected].setAttribute("aria-selected", "false");
+      const delta = event.key==="ArrowDown" ? 1 : -1;
+      selected = selected < 0 && delta < 0 ? options.length - 1 : (selected + delta + options.length) % options.length;
+      const option = options[selected];
+      option.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({block: "nearest"});
+    }
+  });
+  // Keep input focus through a mouse click. Touch scrolling uses the native list.
+  list.addEventListener("mousedown", event => event.preventDefault());
+  form.addEventListener("focusout", event => {
+    if (!form.contains(event.relatedTarget)) close();
+  });
+  document.addEventListener("pointerdown", event => { if (!form.contains(event.target)) close(); });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (composing) return;
+    const query = input.value.trim();
+    if (query) submitQuery(query, getScope());
+    else input.focus();
+  });
+  return close;
 }
-searchPageForm.onsubmit=event=>{event.preventDefault();submitSearchPage()};
-searchPageForm.addEventListener("change",event=>{
- if(event.target.name==="scope"&&searchPageInput.value.trim())submitSearchPage();
+function submitQuery(query, scope) {
+  loadSearchPage(query, scope, true);
+  $("results-heading")?.focus({preventScroll: true});
+}
+const headerSearchForm = $("search");
+headerSearchForm.classList.add("has-search-suggestions");
+const closeNavSuggestions = attachSearchSuggestions(headerSearchForm, $("query"), headerSearchForm, () => "all");
+const closePageSuggestions = attachSearchSuggestions(searchPageForm, searchPageInput, searchPageForm.querySelector(".search-input-row"), () => searchPageForm.elements.scope.value);
+const compactSearchLink = document.querySelector(".workspace-search-link");
+compactSearchLink?.addEventListener("click", event => {
+  if (event.button || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  loadSearchPage("", "all", true);
+  searchPageInput.focus();
 });
-searchPageInput.addEventListener("input",()=>{$("search-clear").hidden=!searchPageInput.value});
-$("search-clear").onclick=()=>{
- loadSearchPage("",searchPageForm.elements.scope.value,true);
- searchPageInput.focus();
+document.addEventListener("keydown", event => {
+  if (event.key !== "/" || event.defaultPrevented || event.isComposing || event.repeat ||
+      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (!["home", "search"].includes(document.body.dataset.workspace) || document.querySelector("dialog[open]")) return;
+  const target = event.target;
+  if (target.isContentEditable || target.closest?.("input,textarea,select,[role=textbox]")) return;
+  event.preventDefault();
+  closeSpecialMenu();
+  searchPageInput.focus();
+});
+function updateMobileNavigation() {
+  const viewport = window.visualViewport;
+  const field = document.activeElement;
+  const editing = field?.matches("input:not([type=button],[type=checkbox],[type=radio]),textarea") || field?.isContentEditable;
+  const keyboardOpen = viewport && viewport.scale === 1 && window.innerHeight - viewport.height > 120;
+  document.body.classList.toggle("workspace-typing", Boolean(document.body.dataset.workspace && editing && keyboardOpen));
+}
+window.visualViewport?.addEventListener("resize", updateMobileNavigation);
+document.addEventListener("focusin", updateMobileNavigation);
+document.addEventListener("focusout", () => requestAnimationFrame(updateMobileNavigation));
+searchPageForm.addEventListener("change", event => {
+  if (event.target.name !== "scope") return;
+  closePageSuggestions();
+  loadSearchPage(searchPageInput.value, searchPageForm.elements.scope.value, true);
+});
+searchPageInput.addEventListener("input", () => { $("search-clear").hidden = !searchPageInput.value; });
+$("search-clear").onclick = () => {
+  closePageSuggestions();
+  if ($("home-view").hidden) loadSearchPage("", searchPageForm.elements.scope.value, true);
+  else { searchPageInput.value = ""; $("search-clear").hidden = true; }
+  searchPageInput.focus();
 };
 searchMoreButton.onclick=loadMoreSearchResults;
 function diffRevisionLines(beforeText, afterText) {
