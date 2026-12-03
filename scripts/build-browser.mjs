@@ -4,11 +4,11 @@ import { readFile, writeFile } from "node:fs/promises";
 const lucide = new URL("../node_modules/lucide-static/", import.meta.url);
 const iconNames = [
   "archive", "arrow-down-to-line", "arrow-up-to-line", "badge-check",
-  "book-open", "book-open-text", "case-sensitive", "chevron-down", "chevron-right",
-  "clipboard-list", "clock", "file-badge", "file-code", "file-image",
-  "file-pen-line", "file-text", "folder", "history", "info", "layout-grid", "link-2",
-  "lock-keyhole", "messages-square", "pencil-line", "plus", "search", "settings",
-  "shield-check", "shield-lock", "shuffle", "trash-2", "upload", "user", "x",
+  "bold", "book-open", "book-open-text", "braces", "case-sensitive", "chevron-down", "chevron-right",
+  "circle-alert", "clipboard-list", "clock", "file-badge", "file-code", "file-image",
+  "file-pen-line", "file-text", "folder", "history", "house", "info", "italic", "layout-grid", "link-2",
+  "lock-keyhole", "messages-square", "pencil-line", "plus", "search", "search-x", "settings",
+  "shield-check", "shield-lock", "shuffle", "spell-check", "strikethrough", "superscript", "trash-2", "upload", "user", "x",
 ];
 
 const license = (await readFile(new URL("LICENSE", lucide), "utf8")).trim();

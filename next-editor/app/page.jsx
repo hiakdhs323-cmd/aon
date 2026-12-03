@@ -118,24 +118,31 @@ export default function EditorPage() {
                   aria-label="나무마크 빠른 삽입"
                 >
                   <button type="button" data-markup="bold" title="굵게">
-                    <strong>굵게</strong>
+                    <span className="aon-ui-icon" data-aon-icon="bold" aria-hidden="true" />
+                    굵게
                   </button>
                   <button type="button" data-markup="italic" title="기울임">
-                    <em>기울임</em>
+                    <span className="aon-ui-icon" data-aon-icon="italic" aria-hidden="true" />
+                    기울임
                   </button>
                   <button type="button" data-markup="strike" title="취소선">
-                    <s>취소선</s>
+                    <span className="aon-ui-icon" data-aon-icon="strikethrough" aria-hidden="true" />
+                    취소선
                   </button>
                   <button type="button" data-markup="link" title="문서 링크">
+                    <span className="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true" />
                     링크
                   </button>
                   <button id="editor-image" type="button" title="파일 업로드">
+                    <span className="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true" />
                     파일
                   </button>
                   <button type="button" data-markup="footnote" title="각주">
+                    <span className="aon-ui-icon" data-aon-icon="superscript" aria-hidden="true" />
                     각주
                   </button>
                   <button type="button" data-markup="template" title="틀 삽입">
+                    <span className="aon-ui-icon" data-aon-icon="braces" aria-hidden="true" />
                     틀
                   </button>
                   <button
@@ -144,6 +151,7 @@ export default function EditorPage() {
                     className="editor-autocorrect"
                     title="오타 수정 BOT"
                   >
+                    <span className="aon-ui-icon" data-aon-icon="spell-check" aria-hidden="true" />
                     오타
                   </button>
                 </div>
