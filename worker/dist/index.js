@@ -2761,21 +2761,24 @@ var index_default = {
           const terms = [...new Set(q.split(/\s+/).map((value) => value.trim()).filter(Boolean))].slice(0, 6);
           const escapeLike = (value) => String(value).replace(/[!%_]/g, (character) => "!" + character);
           const patterns = terms.map((term) => "%" + escapeLike(term) + "%");
-          const phrasePattern = "%" + escapeLike(q) + "%";
-          const prefixPattern = escapeLike(terms[0] || q) + "%";
+          const compact = q.replace(/\s+/g, "");
+          const compactPattern = "%" + escapeLike(compact) + "%";
+          const compactPrefix = escapeLike(compact) + "%";
           const shouldSearchPages = scope !== "files";
           const shouldSearchFiles = scope !== "title";
-          const pageCondition = terms.map(
-            () => scope === "title" ? "title LIKE ? ESCAPE '!'" : "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
+          const titleWords = terms.map(() => "title LIKE ? ESCAPE '!'").join(" AND ");
+          const pageWords = scope === "title" ? titleWords : terms.map(
+            () => "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
           ).join(" AND ");
-          const pageParameters = terms.flatMap((term, index) => {
-            const pattern = patterns[index];
-            return scope === "title" ? [pattern] : [pattern, pattern];
-          });
-          const fileCondition = terms.map(
+          const pageCondition = "(" + pageWords + ") OR replace(title, ' ', '') LIKE ? ESCAPE '!'";
+          const pageParameters = [...patterns.flatMap((pattern) => scope === "title" ? [pattern] : [pattern, pattern]), compactPattern];
+          const fileWords = terms.map(
             () => "(filename LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND image_aliases.alias LIKE ? ESCAPE '!'))"
           ).join(" AND ");
-          const fileParameters = terms.flatMap((term, index) => [patterns[index], patterns[index]]);
+          const fileCondition = "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
+          const fileParameters = [...patterns.flatMap((pattern) => [pattern, pattern]), compactPattern, compactPattern];
+          const rankName = (column) => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
+          const rankParameters = [q, compact, compactPrefix, compactPattern];
           const makeSnippet = (source) => {
             let plain = String(source || "").replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1").replace(/<[^>]*>/g, " ").replace(/'{2,5}/g, "").replace(/^\s*=+.*?=+\s*$/gm, " ").replace(/[|{}\[\]#]/g, " ").replace(/\s+/g, " ").trim();
             if (!plain) return "";
@@ -2789,17 +2792,18 @@ var index_default = {
           let pageTotal = 0;
           let pages = [];
           if (shouldSearchPages) {
+            const columns = scope === "title" ? "title, created_at, updated_at" : "title, content, created_at, updated_at";
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE " + pageCondition).bind(...pageParameters).first(),
               env.DB.prepare(
-                "SELECT title, content, created_at, updated_at FROM pages WHERE " + pageCondition + " ORDER BY CASE WHEN lower(title) = lower(?) THEN 0 WHEN lower(title) LIKE lower(?) ESCAPE '!' THEN 1 WHEN lower(title) LIKE lower(?) ESCAPE '!' THEN 2 ELSE 3 END, updated_at DESC, title COLLATE NOCASE ASC LIMIT ? OFFSET ?"
-              ).bind(...pageParameters, q, prefixPattern, phrasePattern, limit, pageOffset).all()
+                "SELECT " + columns + " FROM pages WHERE " + pageCondition + " ORDER BY " + rankName("title") + "WHEN " + titleWords + " THEN 4 ELSE 5 END, updated_at DESC, title COLLATE NOCASE, title LIMIT ? OFFSET ?"
+              ).bind(...pageParameters, ...rankParameters, ...patterns, limit, pageOffset).all()
             ]);
             pageTotal = Number(count?.total || 0);
             pages = (rows.results || []).map((page) => {
               const title = String(page.title || "");
               const titleLower = title.toLocaleLowerCase("ko-KR");
-              const titleMatch = terms.every((term) => titleLower.includes(term.toLocaleLowerCase("ko-KR")));
+              const titleMatch = titleLower.replace(/ /g, "").includes(compact.toLocaleLowerCase("ko-KR")) || terms.every((term) => titleLower.includes(term.toLocaleLowerCase("ko-KR")));
               return {
                 title,
                 created_at: page.created_at,
@@ -2816,8 +2820,8 @@ var index_default = {
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM images WHERE " + fileCondition).bind(...fileParameters).first(),
               env.DB.prepare(
-                "SELECT id, filename, content_type, created_at, (SELECT GROUP_CONCAT(alias, ' \xB7 ') FROM image_aliases WHERE image_aliases.image_id = images.id) AS aliases FROM images WHERE " + fileCondition + " ORDER BY CASE WHEN lower(filename) = lower(?) THEN 0 WHEN lower(filename) LIKE lower(?) ESCAPE '!' THEN 1 WHEN lower(filename) LIKE lower(?) ESCAPE '!' THEN 2 ELSE 3 END, created_at DESC, filename COLLATE NOCASE ASC LIMIT ? OFFSET ?"
-              ).bind(...fileParameters, q, prefixPattern, phrasePattern, limit, fileOffset).all()
+                "SELECT id, filename, content_type, created_at, (SELECT GROUP_CONCAT(alias, ' \xB7 ') FROM image_aliases WHERE image_aliases.image_id = images.id) AS aliases FROM images WHERE " + fileCondition + " ORDER BY " + rankName("filename") + "ELSE 4 END, created_at DESC, filename COLLATE NOCASE, id LIMIT ? OFFSET ?"
+              ).bind(...fileParameters, ...rankParameters, limit, fileOffset).all()
             ]);
             fileTotal = Number(count?.total || 0);
             files = rows.results || [];

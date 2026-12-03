@@ -70,6 +70,8 @@ jobs:
         run: node tests/sitemap-smoke.cjs
       - name: Verify browser source bundling
         run: node tests/frontend-bundle-smoke.cjs
+      - name: Verify wiki search ranking
+        run: node tests/wiki-search-smoke.cjs
       - name: Verify responsive design system
         run: node tests/design-system-smoke.cjs
       - name: Verify NamuMark editor syntax highlighting
