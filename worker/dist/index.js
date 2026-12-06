@@ -1613,7 +1613,7 @@ async function buildAonClientRenderPayload(env, title, source, linkColors = {}) 
     linkColors: linkColors || {}
   };
 }
-async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}) {
+async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cacheOnly = false) {
   const sourceText = String(source || "");
   const colors = {};
   for (const key of ADMIN_LINK_COLOR_KEYS) {
@@ -1643,6 +1643,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}) {
     } catch (error) {
       console.warn("AonWiki persistent render cache read failed:", error);
     }
+    if (cacheOnly) return null;
     const renderSource = title === "\uC544\uC628" ? await expandAonIncludes(env, sourceText) : sourceText;
     const extracted = extractAdminLinkColors(renderSource);
     const renderText = extracted.content;
@@ -1705,8 +1706,10 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}) {
       }
     }
     return value;
-  })().finally(() => namuRenderPending.delete(cacheKey));
-  namuRenderPending.set(cacheKey, pending);
+  })().finally(() => {
+    if (!cacheOnly) namuRenderPending.delete(cacheKey);
+  });
+  if (!cacheOnly) namuRenderPending.set(cacheKey, pending);
   return pending;
 }
 async function sha256(value) {
@@ -1979,14 +1982,22 @@ function decodePreviewEntities(value) {
 function renderedHtmlToPreviewText(markup) {
   return decodePreviewEntities(String(markup || "").replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|noscript|svg|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ").replace(/<img\b[^>]*\balt=(["'])(.*?)\1[^>]*>/gi, " $2 ").replace(/<br\b[^>]*>|<\/(?:p|div|li|h[1-6]|tr|td|th|section|article|blockquote|pre|ul|ol|table|figure|figcaption)\s*>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/[\u00a0\s]+/g, " ").trim();
 }
-function namuSourceToPreviewText(source) {
+function namuSourceToPreviewText(source, preserveParagraphs = false) {
   let value = String(source || "").replace(/<!--[\s\S]*?-->/g, " ").replace(/\[include\([\s\S]*?\)\]/gi, " ").replace(/^\s*\[\[(?:분류|category):[^\]]+\]\]\s*$/gim, " ").replace(/\[\[(?:분류|category):[^\]]+\]\]/gi, " ").replace(/\[\[(?:파일|file):([^\]|]+)(?:\|([^\]]*))?\]\]/gi, (_match, _filename, caption) => caption ? " " + caption + " " : " ").replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/^\s*={1,6}\s*(.*?)\s*={1,6}\s*$/gm, "$1").replace(/^\s*\[\s*(?:목차|clearfix|tableofcontents)\s*\]\s*$/gim, " ").replace(/\[\*([^\]]*)\]/g, "$1").replace(/\{\{\{#!(?:wiki|folding|fold|if|linkcolor)\b[^\r\n]*(?:\r?\n)?/gi, " ").replace(/\{\{\{(?:#[\w-]+|\+\d+|-\d+)?\s*/g, " ").replace(/\}\}\}/g, " ").replace(/'''|''|~~|\^\^|,,/g, " ").replace(/<[^>]*>/g, " ").replace(/\|\|/g, " ").replace(/^\s*\|[-:| ]+\|\s*$/gm, " ");
-  return decodePreviewEntities(value).replace(/[\u00a0\s]+/g, " ").trim();
+  const decoded = decodePreviewEntities(value);
+  if (preserveParagraphs) {
+    return decoded.split(/\r?\n[ \t]*\r?\n/).map(
+      (paragraph) => paragraph.replace(/[\u00a0\s]+/g, " ").trim()
+    ).filter(Boolean).join("\n\n");
+  }
+  return decoded.replace(/[\u00a0\s]+/g, " ").trim();
 }
 function buildWikiTextFallbackHtml(sourcePreviewText) {
   const text = String(sourcePreviewText || "").trim();
   if (!text) return "";
-  return '<p class="namumark-ssr-text-fallback">' + escapeHtml(text) + "</p>";
+  return text.split("\n\n").map(
+    (paragraph) => '<p class="namumark-ssr-text-fallback">' + escapeHtml(paragraph) + "</p>"
+  ).join("");
 }
 function buildWikiPageStructuredData({ title, description, url, siteUrl, createdAt, updatedAt }) {
   const data = {
@@ -2015,22 +2026,28 @@ function buildWikiPageStructuredData({ title, description, url, siteUrl, created
   if (updatedAt) data.dateModified = String(updatedAt);
   return data;
 }
-function shouldDeferHeavyWikiSSR(title, source) {
+function shouldDeferHeavyWikiSSR(title, source, configuredLimit) {
   const sourceText = String(source || "");
-  return title === "\uC544\uC628" || sourceText.length > 6e3;
+  const limit = Number(configuredLimit);
+  const extendedBudget = Number.isInteger(limit) && limit > 6e3 && limit <= 2e5;
+  return !extendedBudget && title === "\uC544\uC628" || sourceText.length > (extendedBudget ? limit : 6e3);
 }
 async function renderFullWikiDocument(request, env, title) {
-  const { shell, origin } = await loadFrontendShell(env);
-  const page = await findWikiPage(env, title);
+  const [{ shell }, page] = await Promise.all([loadFrontendShell(env), findWikiPage(env, title)]);
+  const articleSlot = '<article id="article" class="namumark-content-host"></article>';
+  if (!shell.includes(articleSlot)) throw new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC \uBB38\uC11C \uBCF8\uBB38 \uC2AC\uB86F\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   const found = Boolean(page);
   const actualTitle = found ? page.title : title;
   const linkColors = found ? await getPageLinkColors(env, actualTitle) : {};
   const sourceText = found ? String(page.content || "") : "";
-  let clientRenderPending = found && shouldDeferHeavyWikiSSR(actualTitle, sourceText);
   let rendered = { html: "", metadata: {} };
-  if (found && !clientRenderPending) {
+  let clientRenderPending = false;
+  if (found) {
+    const cacheOnly = shouldDeferHeavyWikiSSR(actualTitle, sourceText, env.SSR_MAX_SOURCE_LENGTH);
     try {
-      rendered = await renderNamuMarkupOnWorker(env, actualTitle, sourceText, linkColors);
+      const result = await renderNamuMarkupOnWorker(env, actualTitle, sourceText, linkColors, cacheOnly);
+      if (result) rendered = result;
+      else clientRenderPending = true;
     } catch (error) {
       console.warn("AonWiki full-document SSR switched to browser WASM:", actualTitle, error?.message || error);
       clientRenderPending = true;
@@ -2045,9 +2062,9 @@ async function renderFullWikiDocument(request, env, title) {
   const official = found ? await env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(actualTitle).first() : null;
   const titleText = found ? actualTitle : actualTitle + " (\uBB38\uC11C \uC5C6\uC74C)";
   const renderedPreviewText = found && rendered.html ? renderedHtmlToPreviewText(rendered.html) : "";
-  const sourcePreviewText = found ? namuSourceToPreviewText(sourceText) : "";
+  const sourcePreviewText = found && (!renderedPreviewText || clientRenderPending) ? namuSourceToPreviewText(sourceText, clientRenderPending) : "";
   const textFallbackHtml = found && clientRenderPending ? buildWikiTextFallbackHtml(sourcePreviewText) : "";
-  const description = found ? (renderedPreviewText || sourcePreviewText || actualTitle + " \uBB38\uC11C").slice(0, 240) : "\uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
+  const description = found ? (renderedPreviewText || sourcePreviewText || actualTitle + " \uBB38\uC11C").replace(/\s+/g, " ").slice(0, 240) : "\uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
   const siteUrl = new URL(request.url).origin + "/";
   const canonicalUrl = new URL(request.url).origin + "/w/" + encodeURIComponent(actualTitle);
   const pageStructuredData = buildWikiPageStructuredData({
@@ -2088,24 +2105,26 @@ async function renderFullWikiDocument(request, env, title) {
     '<link rel="canonical" href="' + escapeHtml(canonicalUrl) + '">',
     '<script type="application/ld+json" id="aonwiki-page-jsonld">' + safeJsonForHtml(pageStructuredData) + "<\/script>"
   ].join("\n");
-  let html = shell.replace(/<title>[\s\S]*?<\/title>/i, "<title>" + escapeHtml(titleText) + " - AonWiki</title>").replace(/<meta name="description"[^>]*>\s*/gi, "").replace(/<meta name="robots"[^>]*>\s*/gi, "").replace(/<meta property="og:[^"]+"[^>]*>\s*/gi, "").replace(/<meta name="twitter:[^"]+"[^>]*>\s*/gi, "").replace(/<link rel="canonical"[^>]*>\s*/gi, "").replace(/<script[^>]*id="aonwiki-(?:website|page)-jsonld"[^>]*>[\s\S]*?<\/script>\s*/gi, "");
+  let html = shell.replace(/<title>[\s\S]*?<\/title>/i, () => "<title>" + escapeHtml(titleText) + " - AonWiki</title>").replace(/<meta name="description"[^>]*>\s*/gi, "").replace(/<meta name="robots"[^>]*>\s*/gi, "").replace(/<meta property="og:[^"]+"[^>]*>\s*/gi, "").replace(/<meta name="twitter:[^"]+"[^>]*>\s*/gi, "").replace(/<link rel="canonical"[^>]*>\s*/gi, "").replace(/<script[^>]*id="aonwiki-(?:website|page)-jsonld"[^>]*>[\s\S]*?<\/script>\s*/gi, "");
   const themeColorPattern = /<meta name="theme-color"[^>]*>/i;
   if (themeColorPattern.test(html)) {
     html = html.replace(themeColorPattern, (match) => match + "\n" + pageSeoTags);
   } else {
-    html = html.replace(/<\/head>/i, pageSeoTags + "\n</head>");
+    html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
-  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="home-view" class="home-view">', '<section id="home-view" class="home-view" hidden>').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "\uC774 \uBB38\uC11C\uB294 \uC544\uC9C1 \uC874\uC7AC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uC0C8 \uBB38\uC11C\uB97C \uC791\uC131\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.") + "</div>").replace('<article id="article" class="namumark-content-host"></article>', '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="nav-item" type="button" hidden', protection?.level === "admin" ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"').replace('id="history" class="nav-item" type="button" hidden', 'id="history" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="upload" class="nav-item" type="button" hidden', 'id="upload" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
-  if (!found) {
+  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="home-view" class="home-view">', '<section id="home-view" class="home-view" hidden>').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "\uC774 \uBB38\uC11C\uB294 \uC544\uC9C1 \uC874\uC7AC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uC0C8 \uBB38\uC11C\uB97C \uC791\uC131\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.") + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="nav-item" type="button" hidden', found && !state.canEdit ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"').replace('id="history" class="nav-item" type="button" hidden', 'id="history" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="upload" class="nav-item" type="button" hidden', 'id="upload" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
+  if (!state.canEdit) {
     html = html.replace('id="heading-edit" class="title-button" type="button"', 'id="heading-edit" class="title-button" type="button" hidden');
+  }
+  if (!found) {
     html = html.replace('<button id="edit" class="nav-item" type="button">\uBB38\uC11C \uD3B8\uC9D1</button>', '<button id="edit" class="nav-item" type="button">\uBB38\uC11C \uB9CC\uB4E4\uAE30</button>');
   }
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
   const appScriptMatch = html.match(appScriptPattern);
   if (!appScriptMatch) throw new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC app.bundle.js/app.js \uC2A4\uD06C\uB9BD\uD2B8 \uC704\uCE58\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   const ssrStateScript = '<script id="aonwiki-ssr-state" type="application/json">' + safeJsonForHtml(state) + "<\/script>";
-  html = html.replace(appScriptPattern, ssrStateScript + "\n" + appScriptMatch[0]);
-  return new Response(html, {
+  html = html.replace(appScriptPattern, () => ssrStateScript + "\n" + appScriptMatch[0]);
+  return new Response(request.method === "HEAD" ? null : html, {
     status: found ? 200 : 404,
     headers: { ...getSecurityHeaders(), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-AonWiki-Render": clientRenderPending ? "text-fallback" : "full-document" }
   });
@@ -2243,7 +2262,7 @@ var index_default = {
           return new Response("\uC815\uC801 \uB9AC\uC18C\uC2A4 \uC11C\uBC84\uC5D0 \uC77C\uC2DC\uC801\uC73C\uB85C \uC5F0\uACB0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.", { status: 503, headers });
         }
       }
-      if (request.method === "GET" && url.pathname.startsWith("/w/")) {
+      if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/w/")) {
         let title = "";
         try {
           title = decodeURIComponent(url.pathname.slice(3));
@@ -2272,7 +2291,8 @@ var index_default = {
             headers.set("Cache-Control", "no-store");
             headers.set("X-AonWiki-Render", "client-fallback");
             headers.set("X-AonWiki-SSR-Fallback", "1");
-            return new Response(shell, { status: 200, headers });
+            headers.set("Retry-After", "2");
+            return new Response(request.method === "HEAD" ? null : shell, { status: 503, headers });
           } catch (fallbackError) {
             console.error("AonWiki client-side document fallback failed", {
               title,
