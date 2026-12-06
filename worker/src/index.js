@@ -1163,7 +1163,7 @@ async function buildAonClientRenderPayload(env, title, source, linkColors = {}) 
   };
 }
 
-async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}) {
+async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cacheOnly = false) {
   // Build the cache key from the unexpanded page source. This lets warm cache
   // hits return before any transclusion D1 reads or parser preparation.
   const sourceText = String(source || "");
@@ -1195,6 +1195,8 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}) {
     } catch (error) {
       console.warn("AonWiki persistent render cache read failed:", error);
     }
+
+    if (cacheOnly) return null;
 
     // Only resolve includes after both memory and persistent cache misses.
     // The old order re-read Aon's two templates even when rendered HTML was
@@ -1280,9 +1282,9 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}) {
       } catch {}
     }
     return value;
-  })().finally(() => namuRenderPending.delete(cacheKey));
+  })().finally(() => { if (!cacheOnly) namuRenderPending.delete(cacheKey); });
 
-  namuRenderPending.set(cacheKey, pending);
+  if (!cacheOnly) namuRenderPending.set(cacheKey, pending);
   return pending;
 }
 async function sha256(value) {
@@ -1599,7 +1601,7 @@ function renderedHtmlToPreviewText(markup) {
     .trim();
 }
 
-function namuSourceToPreviewText(source) {
+function namuSourceToPreviewText(source, preserveParagraphs = false) {
   let value = String(source || "")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/\[include\([\s\S]*?\)\]/gi, " ")
@@ -1618,13 +1620,21 @@ function namuSourceToPreviewText(source) {
     .replace(/<[^>]*>/g, " ")
     .replace(/\|\|/g, " ")
     .replace(/^\s*\|[-:| ]+\|\s*$/gm, " ");
-  return decodePreviewEntities(value).replace(/[\u00a0\s]+/g, " ").trim();
+  const decoded = decodePreviewEntities(value);
+  if (preserveParagraphs) {
+    return decoded.split(/\r?\n[ \t]*\r?\n/).map(paragraph =>
+      paragraph.replace(/[\u00a0\s]+/g, " ").trim()
+    ).filter(Boolean).join("\n\n");
+  }
+  return decoded.replace(/[\u00a0\s]+/g, " ").trim();
 }
 
 function buildWikiTextFallbackHtml(sourcePreviewText) {
   const text = String(sourcePreviewText || "").trim();
   if (!text) return "";
-  return '<p class="namumark-ssr-text-fallback">' + escapeHtml(text) + '</p>';
+  return text.split("\n\n").map(paragraph =>
+    '<p class="namumark-ssr-text-fallback">' + escapeHtml(paragraph) + '</p>'
+  ).join("");
 }
 
 function buildWikiPageStructuredData({ title, description, url, siteUrl, createdAt, updatedAt }) {
@@ -1655,25 +1665,31 @@ function buildWikiPageStructuredData({ title, description, url, siteUrl, created
   return data;
 }
 
-function shouldDeferHeavyWikiSSR(title, source) {
+function shouldDeferHeavyWikiSSR(title, source, configuredLimit) {
   const sourceText = String(source || "");
   // Preserve the Worker's CPU budget on include-heavy and long documents.
   // All request types receive the same searchable HTML fallback and browser upgrade.
-  return title === "아온" || sourceText.length > 6000;
+  const limit = Number(configuredLimit);
+  const extendedBudget = Number.isInteger(limit) && limit > 6000 && limit <= 200000;
+  return (!extendedBudget && title === "아온") || sourceText.length > (extendedBudget ? limit : 6000);
 }
 
 async function renderFullWikiDocument(request, env, title) {
-  const { shell, origin } = await loadFrontendShell(env);
-  const page = await findWikiPage(env, title);
+  const [{ shell }, page] = await Promise.all([loadFrontendShell(env), findWikiPage(env, title)]);
+  const articleSlot = '<article id="article" class="namumark-content-host"></article>';
+  if (!shell.includes(articleSlot)) throw new Error("프런트엔드 문서 본문 슬롯을 찾을 수 없습니다.");
   const found = Boolean(page);
   const actualTitle = found ? page.title : title;
   const linkColors = found ? await getPageLinkColors(env, actualTitle) : {};
   const sourceText = found ? String(page.content || "") : "";
-  let clientRenderPending = found && shouldDeferHeavyWikiSSR(actualTitle, sourceText);
   let rendered = { html: "", metadata: {} };
-  if (found && !clientRenderPending) {
+  let clientRenderPending = false;
+  if (found) {
+    const cacheOnly = shouldDeferHeavyWikiSSR(actualTitle, sourceText, env.SSR_MAX_SOURCE_LENGTH);
     try {
-      rendered = await renderNamuMarkupOnWorker(env, actualTitle, sourceText, linkColors);
+      const result = await renderNamuMarkupOnWorker(env, actualTitle, sourceText, linkColors, cacheOnly);
+      if (result) rendered = result;
+      else clientRenderPending = true;
     } catch (error) {
       console.warn("AonWiki full-document SSR switched to browser WASM:", actualTitle, error?.message || error);
       clientRenderPending = true;
@@ -1691,12 +1707,14 @@ async function renderFullWikiDocument(request, env, title) {
   const titleText = found ? actualTitle : actualTitle + " (문서 없음)";
   // Social previews and search snippets must use visible rendered text, never raw NamuMark source.
   const renderedPreviewText = found && rendered.html ? renderedHtmlToPreviewText(rendered.html) : "";
-  const sourcePreviewText = found ? namuSourceToPreviewText(sourceText) : "";
+  const sourcePreviewText = found && (!renderedPreviewText || clientRenderPending)
+    ? namuSourceToPreviewText(sourceText, clientRenderPending)
+    : "";
   const textFallbackHtml = found && clientRenderPending
     ? buildWikiTextFallbackHtml(sourcePreviewText)
     : "";
   const description = found
-    ? (renderedPreviewText || sourcePreviewText || actualTitle + " 문서").slice(0, 240)
+    ? (renderedPreviewText || sourcePreviewText || actualTitle + " 문서").replace(/\s+/g, " ").slice(0, 240)
     : "아직 작성되지 않은 문서입니다.";
   const siteUrl = new URL(request.url).origin + "/";
   const canonicalUrl = new URL(request.url).origin + "/w/" + encodeURIComponent(actualTitle);
@@ -1741,7 +1759,7 @@ async function renderFullWikiDocument(request, env, title) {
     '<script type="application/ld+json" id="aonwiki-page-jsonld">' + safeJsonForHtml(pageStructuredData) + '</script>'
   ].join("\n");
   let html = shell
-    .replace(/<title>[\s\S]*?<\/title>/i, "<title>" + escapeHtml(titleText) + " - AonWiki</title>")
+    .replace(/<title>[\s\S]*?<\/title>/i, () => "<title>" + escapeHtml(titleText) + " - AonWiki</title>")
     .replace(/<meta name="description"[^>]*>\s*/gi, "")
     .replace(/<meta name="robots"[^>]*>\s*/gi, "")
     .replace(/<meta property="og:[^"]+"[^>]*>\s*/gi, "")
@@ -1752,34 +1770,36 @@ async function renderFullWikiDocument(request, env, title) {
   if (themeColorPattern.test(html)) {
     html = html.replace(themeColorPattern, match => match + "\n" + pageSeoTags);
   } else {
-    html = html.replace(/<\/head>/i, pageSeoTags + "\n</head>");
+    html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
   html = html
     .replace("<body>", '<body data-ssr-page="true">')
     .replace('<section id="home-view" class="home-view">', '<section id="home-view" class="home-view" hidden>')
     .replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">')
-    .replace('<h1 id="title"></h1>', '<h1 id="title">' + escapeHtml(titleText) + '</h1>')
-    .replace('<span id="crumb"></span>', '<span id="crumb">' + escapeHtml(actualTitle) + '</span>')
+    .replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + '</h1>')
+    .replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + '</span>')
     .replace('<span id="template-status" class="template-status" hidden>공식 틀 문서</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">공식 틀 문서</span>' : '<span id="template-status" class="template-status" hidden>공식 틀 문서</span>')
     .replace('<span id="official-status" class="official-status" hidden>공식 문서</span>', state.official ? '<span id="official-status" class="official-status">공식 문서</span>' : '<span id="official-status" class="official-status" hidden>공식 문서</span>')
-    .replace('<span id="protection-status" class="protection-status" hidden></span>', protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + '</span>' : '<span id="protection-status" class="protection-status" hidden></span>')
-    .replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + '</div>' : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>')
+    .replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + '</span>' : '<span id="protection-status" class="protection-status" hidden></span>')
+    .replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + '</div>' : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>')
     .replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "이 문서는 아직 존재하지 않습니다. 로그인 후 새 문서를 작성할 수 있습니다.") + '</div>')
-    .replace('<article id="article" class="namumark-content-host"></article>', '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + (rendered.html || textFallbackHtml) + '</article>')
-    .replace('id="edit" class="nav-item" type="button" hidden', protection?.level === "admin" ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"')
+    .replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + (rendered.html || textFallbackHtml) + '</article>')
+    .replace('id="edit" class="nav-item" type="button" hidden', found && !state.canEdit ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"')
     .replace('id="history" class="nav-item" type="button" hidden', 'id="history" class="nav-item" type="button"' + (found ? "" : ' hidden'))
     .replace('id="upload" class="nav-item" type="button" hidden', 'id="upload" class="nav-item" type="button"' + (found ? "" : ' hidden'))
     .replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : ' hidden'));
-  if (!found) {
+  if (!state.canEdit) {
     html = html.replace('id="heading-edit" class="title-button" type="button"', 'id="heading-edit" class="title-button" type="button" hidden');
+  }
+  if (!found) {
     html = html.replace('<button id="edit" class="nav-item" type="button">문서 편집</button>', '<button id="edit" class="nav-item" type="button">문서 만들기</button>');
   }
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
   const appScriptMatch = html.match(appScriptPattern);
   if (!appScriptMatch) throw new Error("프런트엔드 app.bundle.js/app.js 스크립트 위치를 찾을 수 없습니다.");
   const ssrStateScript = '<script id="aonwiki-ssr-state" type="application/json">' + safeJsonForHtml(state) + '</script>';
-  html = html.replace(appScriptPattern, ssrStateScript + "\n" + appScriptMatch[0]);
-  return new Response(html, {
+  html = html.replace(appScriptPattern, () => ssrStateScript + "\n" + appScriptMatch[0]);
+  return new Response(request.method === "HEAD" ? null : html, {
     status: found ? 200 : 404,
     headers: { ...getSecurityHeaders(), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-AonWiki-Render": clientRenderPending ? "text-fallback" : "full-document" }
   });
@@ -1918,7 +1938,7 @@ export default {
           return new Response("정적 리소스 서버에 일시적으로 연결할 수 없습니다.", { status: 503, headers });
         }
       }
-      if (request.method === "GET" && url.pathname.startsWith("/w/")) {
+      if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/w/")) {
         let title = "";
         try { title = decodeURIComponent(url.pathname.slice(3)); }
         catch { return new Response("잘못된 문서 주소입니다.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
@@ -1947,7 +1967,8 @@ export default {
             headers.set("Cache-Control", "no-store");
             headers.set("X-AonWiki-Render", "client-fallback");
             headers.set("X-AonWiki-SSR-Fallback", "1");
-            return new Response(shell, { status: 200, headers });
+            headers.set("Retry-After", "2");
+            return new Response(request.method === "HEAD" ? null : shell, { status: 503, headers });
           } catch (fallbackError) {
             console.error("AonWiki client-side document fallback failed", {
               title,
