@@ -1964,11 +1964,30 @@ async function renderSitemapXml(request, env) {
   const urls = [`<url><loc>${escapeXml(origin + "/")}</loc></url>`];
   for (const page of result.results || []) {
     const title = String(page.title || "").trim();
-    if (!title || title === "\uB300\uBB38") continue;
+    if (!title || title === "\uB300\uBB38" || title === "." || title === "..") continue;
     const lastmod = sitemapLastmod(page.updated_at);
     urls.push("<url><loc>" + escapeXml(origin + "/w/" + encodeURIComponent(title)) + "</loc>" + (lastmod ? "<lastmod>" + escapeXml(lastmod) + "</lastmod>" : "") + "</url>");
   }
   return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join("") + "</urlset>";
+}
+async function renderWikiHome(shell, env) {
+  const home = shell.replace(/(<a\b[^>]*\bclass="brand"[^>]*\bhref=")#\/"/, '$1/"').replace(/(<a\b[^>]*\bclass="home-guide-link"[^>]*\bhref=")#\/w\//g, "$1/w/");
+  try {
+    const { results } = await env.DB.prepare(
+      "SELECT title FROM pages WHERE title NOT IN ('\uB300\uBB38', '.', '..') ORDER BY updated_at DESC, title ASC LIMIT 12"
+    ).all();
+    if (!results?.length) return home;
+    const links = results.map(
+      ({ title }) => '<li><a href="/w/' + escapeHtml(encodeURIComponent(title)) + '">' + escapeHtml(title) + "</a></li>"
+    ).join("");
+    return home.replace(
+      /(<div id="page-list" class="page-list">)<p class="loading">[^<]*<\/p>/,
+      (_, opening) => opening + "<ul>" + links + "</ul>"
+    );
+  } catch (error) {
+    console.warn("AonWiki home document list unavailable:", error?.message || error);
+    return home;
+  }
 }
 function decodePreviewEntities(value) {
   return String(value || "").replace(/&#x([0-9a-f]{1,8});?/gi, (_match, hex) => {
@@ -2319,9 +2338,9 @@ var index_default = {
           }
         });
       }
-      if (request.method === "GET" && url.pathname === "/") {
+      if (["GET", "HEAD"].includes(request.method) && url.pathname === "/") {
         const { shell } = await loadFrontendShell(env);
-        return new Response(shell, {
+        return new Response(request.method === "HEAD" ? null : await renderWikiHome(shell, env), {
           status: 200,
           headers: {
             "Content-Type": "text/html; charset=utf-8",
