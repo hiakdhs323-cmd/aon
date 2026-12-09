@@ -2,7 +2,7 @@ name: Build AonWiki Namu_test-main renderer
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/aon-home-dec09]
     paths:
       - "Namu_test-main/**"
       - "editor/**"
