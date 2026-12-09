@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="google-site-verification" content="XC70o4SpEu-g6fbl-xXCa1grgyoh2YvWFT2ekmdw0lU">
 <meta name="theme-color" content="#111315">
-<meta name="description" content="AonWiki(아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
+<meta name="description" content="아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
 <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AonWiki">
 <meta property="og:locale" content="ko_KR">
-<meta property="og:title" content="AonWiki - 아온 위키">
-<meta property="og:description" content="AonWiki(아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
+<meta property="og:title" content="아온위키 (AonWiki) | 함께 만드는 지식 백과사전">
+<meta property="og:description" content="아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
 <meta property="og:url" content="https://aon.hiakdhs323.workers.dev/">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="AonWiki - 아온 위키">
-<meta name="twitter:description" content="AonWiki(아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
+<meta name="twitter:title" content="아온위키 (AonWiki) | 함께 만드는 지식 백과사전">
+<meta name="twitter:description" content="아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
 <link rel="canonical" href="https://aon.hiakdhs323.workers.dev/">
-<title>AonWiki - 아온 위키</title>
+<title>아온위키 (AonWiki) | 함께 만드는 지식 백과사전</title>
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
 <link rel="mask-icon" href="aonwiki-mark.svg?v=20261115-private-assets-v1" color="#00a69c">
 <link rel="stylesheet" href="icons.css?v=20261203-wiki-polish-v2">
@@ -414,6 +414,32 @@ html[data-theme] body[data-workspace] .site-header .special-menu-toggle[aria-exp
   #home-view .page-row a { gap: 8px; }
   #home-view .home-change-meta { max-width: 6.25rem; }
 }
+#home-view .home-hero {
+  padding:20px 22px 10px; border-radius:22px; gap:14px;
+  background:linear-gradient(115deg,light-dark(#e0efff,#203550),light-dark(#e3f7f2,#173935)) !important;
+}
+#home-view #home-title { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; font-size:1.6rem; }
+#home-view .home-korean-name { font-size:1.04rem; font-weight:600; color:var(--ui-muted); }
+#home-view #home-tagline { line-height:1.6; word-break:keep-all; }
+#home-view .home-actions { justify-content:space-around; gap:0; }
+#home-view .home-actions button { padding-inline:4px; }
+#home-view .home-panel, #home-view #home-discussions-slot .rail-panel {
+  border:0; border-radius:20px; box-shadow:0 3px 16px rgb(33 52 76 / 4%);
+}
+#home-view .home-intro-panel summary { display:flex; align-items:center; justify-content:space-between; min-height:50px; padding:0 var(--home-pad); cursor:pointer; font-weight:650; }
+#home-view .home-intro-panel summary::-webkit-details-marker { display:none; }
+#home-view .home-intro-panel[open] summary .aon-ui-icon { transform:rotate(180deg); }
+#home-view .page-row { min-height:54px; border:0; }
+#home-view .page-row .home-row-icon { background:var(--ui-soft-blue); color:var(--ui-blue); border-radius:11px; }
+#home-view .home-guide-link { border:0; padding-block:9px; }
+#home-view .home-numbers > div:first-child { background:var(--ui-soft-blue); }
+#home-view .home-numbers > div:last-child { background:var(--home-mint-fill); }
+@media(max-width:560px) {
+  #home-view .home-hero { padding:16px 12px 6px; gap:10px; border-radius:18px; }
+  #home-view #home-tagline { font-size:.875rem; }
+  #home-view .home-actions button { font-size:.8125rem; gap:4px; }
+  #home-view .page-row { min-height:50px; }
+}
 </style>
 <style id="aonwiki-workspace-styles">
 /* Search and discussion share the same controls without styling article views. */
@@ -708,8 +734,8 @@ html[data-theme="dark"] .wiki-workspace {
   "@context": "https://schema.org",
   "@type": "WebSite",
   "name": "AonWiki",
-  "alternateName": ["아온 위키", "Aon Wiki"],
-  "description": "AonWiki(아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.",
+  "alternateName": ["아온위키", "아온 위키", "Aon Wiki"],
+  "description": "아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.",
   "inLanguage": "ko-KR",
   "url": "https://aon.hiakdhs323.workers.dev/"
 }
@@ -938,8 +964,8 @@ body[data-workspace] #search .search-suggestions {
         <div class="home-primary-column">
           <header class="home-hero">
             <div class="home-hero-copy">
-              <h1 id="home-title">AonWiki</h1>
-              <p id="home-tagline">함께 만드는 지식 백과사전</p>
+              <h1 id="home-title"><span id="home-display-name">AonWiki</span> <span class="home-korean-name">아온위키</span></h1>
+              <p id="home-tagline">누구나 문서를 읽고 편집하며 지식을 나누는 한국어 위키입니다.</p>
             </div>
             <div id="home-search-slot">
               <a id="home-find-documents" class="home-find-documents" href="/Search">
@@ -955,12 +981,6 @@ body[data-workspace] #search .search-suggestions {
             <p id="home-action-status" role="status" hidden></p>
           </header>
           <div id="home-notice" class="home-notice" hidden></div>
-          <section id="home-intro-panel" class="home-panel home-intro-panel" hidden>
-            <div class="home-panel-heading">
-              <h2>대문 안내</h2>
-            </div>
-            <article id="home-content" class="wiki-content home-content"></article>
-          </section>
           <section class="home-panel home-list-panel" aria-label="최근 활동">
             <div class="home-feed-heading">
               <div class="home-feed-tabs" role="tablist" aria-label="최근 활동">
@@ -977,6 +997,10 @@ body[data-workspace] #search .search-suggestions {
               <div id="home-recent-changes" class="home-recent-changes"><p class="loading">최근 변경을 불러오는 중입니다…</p></div>
             </div>
           </section>
+          <details id="home-intro-panel" class="home-panel home-intro-panel" hidden>
+            <summary>대문 안내<span class="aon-ui-icon" data-aon-icon="chevron-down" aria-hidden="true"></span></summary>
+            <article id="home-content" class="wiki-content home-content"></article>
+          </details>
           <section class="home-panel home-category-panel">
             <div class="home-panel-heading">
               <h2>주제별 분류</h2>
@@ -1000,17 +1024,17 @@ body[data-workspace] #search .search-suggestions {
             <div class="home-panel-heading">
               <h2>이용 안내</h2>
             </div>
-            <a class="home-guide-link" href="#/w/AonWiki%3A%EB%AC%B8%EB%B2%95">
+            <a class="home-guide-link" href="/w/AonWiki%3A%EB%AC%B8%EB%B2%95">
               <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="case-sensitive" aria-hidden="true"></span></span>
               <span><strong>AonWiki 문법</strong><small>문서 작성과 서식 사용법</small></span>
               <span class="aon-ui-icon home-link-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
             </a>
-            <a class="home-guide-link" href="#/w/AonWiki%3A%ED%8E%B8%EC%A7%91%EC%A7%80%EC%B9%A8">
+            <a class="home-guide-link" href="/w/AonWiki%3A%ED%8E%B8%EC%A7%91%EC%A7%80%EC%B9%A8">
               <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="clipboard-list" aria-hidden="true"></span></span>
               <span><strong>편집지침</strong><small>문서 작성의 기본 원칙</small></span>
               <span class="aon-ui-icon home-link-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
             </a>
-            <a class="home-guide-link" href="#/w/AonWiki">
+            <a class="home-guide-link" href="/w/AonWiki">
               <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span></span>
               <span><strong>AonWiki 소개</strong><small>위키의 목적과 안내</small></span>
               <span class="aon-ui-icon home-link-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
@@ -1412,5 +1436,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261203-wiki-polish-v2"></script>
+<script type="module" src="app.bundle.js?v=20261209-home"></script>
 </body></html>
