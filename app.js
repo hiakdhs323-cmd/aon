@@ -345,7 +345,7 @@ function showHome(push=true){
  searchPageForm.reset();
  $("search-clear").hidden=true;
  currentDiscussionView=false;
- document.title="AonWiki - 아온 위키";
+ document.title="아온위키 (AonWiki) | 함께 만드는 지식 백과사전";
  breadcrumbTrail=[];
  pageNavigationSequence++;
  if(push){
@@ -406,7 +406,9 @@ async function loadHome(){
     ]);
     if (requestId !== homeLoadSequence || $("home-view").hidden) return;
     const settings=homeData.settings||{};
-    $("home-title").textContent=settings.title||"AonWiki";
+    const displayName = settings.title || "AonWiki";
+    $("home-display-name").textContent = displayName;
+    document.querySelector(".home-korean-name").textContent = displayName.replace(/\s/g, "").includes("아온위키") ? "AonWiki" : "아온위키";
     $("home-tagline").textContent=settings.tagline||"함께 만드는 지식 백과사전";
 
     $("home-list-title").textContent=settings.listTitle||"최근 수정된 문서";
