@@ -439,84 +439,27 @@ function __wbg_finalize_init(instance, module) {
   wasm.__wbindgen_start();
   return wasm;
 }
-async function __wbg_load(module, imports) {
-  if (typeof Response === "function" && module instanceof Response) {
-    if (!module.ok) {
-      throw new Error(`failed to fetch Wasm: ${module.status} ${module.statusText} fetching '${module.url}'`);
-    }
-    if (typeof WebAssembly.instantiateStreaming === "function") {
-      try {
-        return await WebAssembly.instantiateStreaming(module, imports);
-      } catch (e) {
-        const validResponse = expectedResponseType(module.type);
-        if (validResponse && module.headers.get("Content-Type") !== "application/wasm") {
-          console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
-        } else {
-          throw e;
-        }
-      }
-    }
-    const bytes = await module.arrayBuffer();
-    return await WebAssembly.instantiate(bytes, imports);
-  } else {
-    const instance = await WebAssembly.instantiate(module, imports);
-    if (instance instanceof WebAssembly.Instance) {
-      return { instance, module };
-    } else {
-      return instance;
-    }
-  }
-  function expectedResponseType(type) {
-    switch (type) {
-      case "basic":
-      case "cors":
-      case "default":
-        return true;
-    }
-    return false;
-  }
-}
-var __wbg_init_promise;
-async function __wbg_init(module_or_path) {
+function initSync(module) {
   if (wasm !== void 0) return wasm;
-  if (__wbg_init_promise === void 0) {
-    __wbg_init_promise = __wbg_init_once(module_or_path);
-    __wbg_init_promise.catch(() => {
-      __wbg_init_promise = void 0;
-    });
-  }
-  return __wbg_init_promise;
-}
-async function __wbg_init_once(module_or_path) {
-  if (module_or_path !== void 0) {
-    if (Object.getPrototypeOf(module_or_path) === Object.prototype) {
-      ({ module_or_path } = module_or_path);
+  if (module !== void 0) {
+    if (Object.getPrototypeOf(module) === Object.prototype) {
+      ({ module } = module);
     } else {
-      console.warn("using deprecated parameters for the initialization function; pass a single object instead");
+      console.warn("using deprecated parameters for `initSync()`; pass a single object instead");
     }
-  }
-  if (module_or_path === void 0) {
-    module_or_path = new URL("namumark_bg.wasm", import.meta.url);
   }
   const imports = __wbg_get_imports();
-  if (typeof module_or_path === "string" || typeof Request === "function" && module_or_path instanceof Request || typeof URL === "function" && module_or_path instanceof URL) {
-    module_or_path = fetch(module_or_path);
+  if (!(module instanceof WebAssembly.Module)) {
+    module = new WebAssembly.Module(module);
   }
-  const { instance, module } = await __wbg_load(await module_or_path, imports);
+  const instance = new WebAssembly.Instance(module, imports);
   return __wbg_finalize_init(instance, module);
 }
 
 // worker/src/index.js
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
-var aonNamuWasmPromise = null;
-async function ensureAonNamuWasm() {
-  if (!aonNamuWasmPromise) {
-    aonNamuWasmPromise = __wbg_init({ module_or_path: AON_NAMU_WASM_MODULE }).catch((error) => {
-      aonNamuWasmPromise = null;
-      throw error;
-    });
-  }
-  return aonNamuWasmPromise;
+function ensureAonNamuWasm() {
+  return initSync({ module: AON_NAMU_WASM_MODULE });
 }
 function response(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -615,17 +558,14 @@ function namuFileHash(data) {
   }
   return parts.join("").slice(0, 56);
 }
-var authRateLimitSchemaPromise = null;
-var adminTokenSchemaPromise = null;
-var wikiAdminSchemaPromise = null;
+var authRateLimitSchemaReady = false;
+var adminTokenSchemaReady = false;
+var wikiAdminSchemaReady = false;
 async function ensureAuthRateLimitSchema(env) {
-  if (!authRateLimitSchemaPromise) {
-    authRateLimitSchemaPromise = env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_rate_limits (ip TEXT NOT NULL, action TEXT NOT NULL, attempts INTEGER NOT NULL, window_started_at TEXT NOT NULL, PRIMARY KEY(ip, action))").run().catch((error) => {
-      authRateLimitSchemaPromise = null;
-      throw error;
-    });
+  if (!authRateLimitSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_rate_limits (ip TEXT NOT NULL, action TEXT NOT NULL, attempts INTEGER NOT NULL, window_started_at TEXT NOT NULL, PRIMARY KEY(ip, action))").run();
+    authRateLimitSchemaReady = true;
   }
-  await authRateLimitSchemaPromise;
 }
 async function authRateLimited(request, env, action, limit, windowMs) {
   await ensureAuthRateLimitSchema(env);
@@ -642,25 +582,17 @@ async function authRateLimited(request, env, action, limit, windowMs) {
   return false;
 }
 async function ensureAdminTokenTable(env) {
-  if (!adminTokenSchemaPromise) {
-    adminTokenSchemaPromise = (async () => {
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_tokens (id TEXT PRIMARY KEY NOT NULL, token_hash TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_auth_attempts (ip TEXT PRIMARY KEY NOT NULL, attempts INTEGER NOT NULL, window_started_at TEXT NOT NULL)").run();
-    })().catch((error) => {
-      adminTokenSchemaPromise = null;
-      throw error;
-    });
+  if (!adminTokenSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_tokens (id TEXT PRIMARY KEY NOT NULL, token_hash TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_auth_attempts (ip TEXT PRIMARY KEY NOT NULL, attempts INTEGER NOT NULL, window_started_at TEXT NOT NULL)").run();
+    adminTokenSchemaReady = true;
   }
-  await adminTokenSchemaPromise;
 }
 async function ensureWikiAdminSchema(env) {
-  if (!wikiAdminSchemaPromise) {
-    wikiAdminSchemaPromise = env.DB.prepare("CREATE TABLE IF NOT EXISTS wiki_admins (user_id TEXT PRIMARY KEY NOT NULL, granted_at TEXT NOT NULL, granted_by TEXT NOT NULL)").run().catch((error) => {
-      wikiAdminSchemaPromise = null;
-      throw error;
-    });
+  if (!wikiAdminSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS wiki_admins (user_id TEXT PRIMARY KEY NOT NULL, granted_at TEXT NOT NULL, granted_by TEXT NOT NULL)").run();
+    wikiAdminSchemaReady = true;
   }
-  await wikiAdminSchemaPromise;
 }
 function constantTimeEqual(left, right) {
   const a = String(left || ""), b = String(right || "");
@@ -793,28 +725,22 @@ function anonymousEditorIdentity(request) {
     isAnonymous: true
   };
 }
-var pageProtectionSchemaPromise = null;
-var officialDocumentSchemaPromise = null;
-var pageAliasSchemaPromise = null;
-var pageLinkColorsSchemaPromise = null;
-var imageSchemaPromise = null;
+var pageProtectionSchemaReady = false;
+var officialDocumentSchemaReady = false;
+var pageAliasSchemaReady = false;
+var pageLinkColorsSchemaReady = false;
+var imageSchemaReady = false;
 async function ensurePageProtectionSchema(env) {
-  if (!pageProtectionSchemaPromise) {
-    pageProtectionSchemaPromise = env.DB.prepare("CREATE TABLE IF NOT EXISTS page_protections (title TEXT PRIMARY KEY NOT NULL, level TEXT NOT NULL CHECK(level IN ('registered','admin')), reason TEXT NOT NULL DEFAULT '', protected_by TEXT NOT NULL, updated_at TEXT NOT NULL)").run().catch((error) => {
-      pageProtectionSchemaPromise = null;
-      throw error;
-    });
+  if (!pageProtectionSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS page_protections (title TEXT PRIMARY KEY NOT NULL, level TEXT NOT NULL CHECK(level IN ('registered','admin')), reason TEXT NOT NULL DEFAULT '', protected_by TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+    pageProtectionSchemaReady = true;
   }
-  await pageProtectionSchemaPromise;
 }
 async function ensureOfficialDocumentSchema(env) {
-  if (!officialDocumentSchemaPromise) {
-    officialDocumentSchemaPromise = env.DB.prepare("CREATE TABLE IF NOT EXISTS official_documents (title TEXT PRIMARY KEY NOT NULL, marked_by TEXT NOT NULL, updated_at TEXT NOT NULL)").run().catch((error) => {
-      officialDocumentSchemaPromise = null;
-      throw error;
-    });
+  if (!officialDocumentSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS official_documents (title TEXT PRIMARY KEY NOT NULL, marked_by TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+    officialDocumentSchemaReady = true;
   }
-  await officialDocumentSchemaPromise;
 }
 async function checkPageEditPermission(env, user, title, protectionTitle = title) {
   if (!user) return { status: 401, error: "\uBB38\uC11C\uB97C \uD3B8\uC9D1\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." };
@@ -830,69 +756,48 @@ async function checkPageEditPermission(env, user, title, protectionTitle = title
   return null;
 }
 async function ensurePageAliasSchema(env) {
-  if (!pageAliasSchemaPromise) {
-    pageAliasSchemaPromise = (async () => {
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS page_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, title TEXT NOT NULL, created_at TEXT NOT NULL)").run();
-      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_page_aliases_title ON page_aliases(title)").run();
-    })().catch((error) => {
-      pageAliasSchemaPromise = null;
-      throw error;
-    });
+  if (!pageAliasSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS page_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, title TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_page_aliases_title ON page_aliases(title)").run();
+    pageAliasSchemaReady = true;
   }
-  await pageAliasSchemaPromise;
 }
 async function ensurePageLinkColorsSchema(env) {
-  if (!pageLinkColorsSchemaPromise) {
-    pageLinkColorsSchemaPromise = env.DB.prepare("CREATE TABLE IF NOT EXISTS page_link_colors (title TEXT PRIMARY KEY NOT NULL, config_json TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT '')").run().catch((error) => {
-      pageLinkColorsSchemaPromise = null;
-      throw error;
-    });
+  if (!pageLinkColorsSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS page_link_colors (title TEXT PRIMARY KEY NOT NULL, config_json TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT '')").run();
+    pageLinkColorsSchemaReady = true;
   }
-  await pageLinkColorsSchemaPromise;
 }
 async function ensureImageSchema(env) {
-  if (!imageSchemaPromise) {
-    imageSchemaPromise = (async () => {
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY NOT NULL, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, filename TEXT NOT NULL, created_at TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '')").run();
-      const columns = await env.DB.prepare("PRAGMA table_info(images)").all();
-      if (!(columns.results || []).some((column) => column.name === "owner")) {
-        await env.DB.prepare("ALTER TABLE images ADD COLUMN owner TEXT NOT NULL DEFAULT ''").run();
-      }
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS image_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, image_id TEXT NOT NULL, created_at TEXT NOT NULL)").run();
-    })().catch((error) => {
-      imageSchemaPromise = null;
-      throw error;
-    });
+  if (!imageSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY NOT NULL, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, filename TEXT NOT NULL, created_at TEXT NOT NULL, owner TEXT NOT NULL DEFAULT '')").run();
+    const columns = await env.DB.prepare("PRAGMA table_info(images)").all();
+    if (!(columns.results || []).some((column) => column.name === "owner")) {
+      await env.DB.prepare("ALTER TABLE images ADD COLUMN owner TEXT NOT NULL DEFAULT ''").run();
+    }
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS image_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, image_id TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+    imageSchemaReady = true;
   }
-  await imageSchemaPromise;
 }
-var discussionSchemaPromise = null;
+var discussionSchemaReady = false;
 async function ensureDiscussionSchema(env) {
-  if (!discussionSchemaPromise) {
-    discussionSchemaPromise = (async () => {
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussions (id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_post_at TEXT NOT NULL, reply_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')), deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT '')").run();
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussion_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, discussion_id INTEGER NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, edited_at TEXT NOT NULL DEFAULT '', is_deleted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(discussion_id) REFERENCES discussions(id))").run();
-      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_last_post ON discussions(deleted_at, last_post_at DESC)").run();
-      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_page_title ON discussions(page_title, deleted_at, last_post_at DESC)").run();
-      await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussion_posts_topic ON discussion_posts(discussion_id, id)").run();
-    })().catch((error) => {
-      discussionSchemaPromise = null;
-      throw error;
-    });
+  if (!discussionSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussions (id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_post_at TEXT NOT NULL, reply_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')), deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT '')").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussion_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, discussion_id INTEGER NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, edited_at TEXT NOT NULL DEFAULT '', is_deleted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(discussion_id) REFERENCES discussions(id))").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_last_post ON discussions(deleted_at, last_post_at DESC)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_page_title ON discussions(page_title, deleted_at, last_post_at DESC)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussion_posts_topic ON discussion_posts(discussion_id, id)").run();
+    discussionSchemaReady = true;
   }
-  await discussionSchemaPromise;
 }
-var editRequestSchemaPromise = null;
+var editRequestSchemaReady = false;
 async function ensureEditRequestSchema(env) {
-  if (!editRequestSchemaPromise) {
-    editRequestSchemaPromise = env.DB.prepare(
+  if (!editRequestSchemaReady) {
+    await env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS edit_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL, requester TEXT NOT NULL, proposed_content TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', base_updated_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')), created_at TEXT NOT NULL, reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at TEXT NOT NULL DEFAULT '')"
-    ).run().catch((error) => {
-      editRequestSchemaPromise = null;
-      throw error;
-    });
+    ).run();
+    editRequestSchemaReady = true;
   }
-  await editRequestSchemaPromise;
 }
 function cleanImageName(value, contentType) {
   const extension = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" }[contentType] || "img";
@@ -1246,20 +1151,15 @@ async function buildNamuServerDatabase(env, title, content) {
   };
 }
 var namuPageCountCache = { value: null, expiresAt: 0 };
-var namuPageCountPending = null;
 async function getCachedNamuPageCount(env) {
   if (namuPageCountCache.value && namuPageCountCache.expiresAt > Date.now()) {
     return namuPageCountCache.value;
   }
-  if (namuPageCountPending) return namuPageCountPending;
-  namuPageCountPending = env.DB.prepare("SELECT COUNT(*) AS total FROM pages").first().then((row) => {
+  return env.DB.prepare("SELECT COUNT(*) AS total FROM pages").first().then((row) => {
     const value = { total: Number(row?.total) || 0 };
     namuPageCountCache = { value, expiresAt: Date.now() + 60 * 1e3 };
     return value;
-  }).finally(() => {
-    namuPageCountPending = null;
   });
-  return namuPageCountPending;
 }
 function rewriteNamuImageUrls(markup, imageMap) {
   let source = String(markup || "");
@@ -1415,18 +1315,14 @@ async function sanitizeServerWikiHtml(markup) {
   return await rewritten.text();
 }
 var namuRenderCache = /* @__PURE__ */ new Map();
-var namuRenderPending = /* @__PURE__ */ new Map();
-var namuRenderCacheSchemaPromise = null;
+var namuRenderCacheSchemaReady = false;
 async function ensureNamuRenderCacheSchema(env) {
-  if (!namuRenderCacheSchemaPromise) {
-    namuRenderCacheSchemaPromise = env.DB.prepare(
+  if (!namuRenderCacheSchemaReady) {
+    await env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS namu_render_cache (title TEXT PRIMARY KEY NOT NULL, source_hash TEXT NOT NULL, html TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)"
-    ).run().catch((error) => {
-      namuRenderCacheSchemaPromise = null;
-      throw error;
-    });
+    ).run();
+    namuRenderCacheSchemaReady = true;
   }
-  await namuRenderCacheSchemaPromise;
 }
 async function clearPersistentNamuRenderCache(env, title = "") {
   try {
@@ -1442,14 +1338,11 @@ async function clearPersistentNamuRenderCache(env, title = "") {
   }
 }
 var namuPageResponseCache = /* @__PURE__ */ new Map();
-var namuPageResponsePending = /* @__PURE__ */ new Map();
 function clearNamuPageResponseCache() {
   namuPageResponseCache.clear();
-  namuPageResponsePending.clear();
 }
 function invalidateNamuServerIndexes() {
   namuRenderCache.clear();
-  namuRenderPending.clear();
   clearNamuPageResponseCache();
 }
 function extractNamuCategoryNames(source) {
@@ -1624,7 +1517,6 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
   const cacheKey = "namutest-main-v7-include-category-isolation:" + String(title) + ":" + sourceDigest;
   const cached = namuRenderCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
-  if (namuRenderPending.has(cacheKey)) return namuRenderPending.get(cacheKey);
   const pending = (async () => {
     try {
       await ensureNamuRenderCacheSchema(env);
@@ -1648,7 +1540,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
     const extracted = extractAdminLinkColors(renderSource);
     const renderText = extracted.content;
     const database = await buildNamuServerDatabase(env, title, sourceText);
-    await ensureAonNamuWasm();
+    ensureAonNamuWasm();
     const options = new RendererOptions();
     options.document_url_prefix = "/w/";
     options.document_query_prefix = "/w/";
@@ -1706,10 +1598,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
       }
     }
     return value;
-  })().finally(() => {
-    if (!cacheOnly) namuRenderPending.delete(cacheKey);
-  });
-  if (!cacheOnly) namuRenderPending.set(cacheKey, pending);
+  })();
   return pending;
 }
 async function sha256(value) {
@@ -1798,9 +1687,7 @@ async function fetchFrontendWithRetry(url, init = {}, attempts = 3) {
   throw lastError || new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC \uC11C\uBC84\uC5D0 \uC5F0\uACB0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
 }
 var frontendShellCache = { value: null, expiresAt: 0, staleUntil: 0 };
-var frontendShellPending = null;
 var frontendAssetCache = /* @__PURE__ */ new Map();
-var frontendAssetPending = /* @__PURE__ */ new Map();
 function makeFrontendAssetResponse(entry, cacheState) {
   const headers = new Headers(getSecurityHeaders());
   headers.set("Content-Type", entry.contentType || "application/octet-stream");
@@ -1813,7 +1700,6 @@ async function loadFrontendAsset(assetUrl, acceptHeader) {
   const now = Date.now();
   const cached = frontendAssetCache.get(assetUrl);
   if (cached && cached.expiresAt > now) return { entry: cached, cacheState: "HIT" };
-  if (frontendAssetPending.has(assetUrl)) return frontendAssetPending.get(assetUrl);
   const pending = (async () => {
     let upstream;
     try {
@@ -1851,15 +1737,13 @@ async function loadFrontendAsset(assetUrl, acceptHeader) {
       }
     }
     return { entry, cacheState: "MISS" };
-  })().finally(() => frontendAssetPending.delete(assetUrl));
-  frontendAssetPending.set(assetUrl, pending);
+  })();
   return pending;
 }
 async function loadFrontendShell(env) {
   if (frontendShellCache.value && frontendShellCache.expiresAt > Date.now()) return frontendShellCache.value;
-  if (frontendShellPending) return frontendShellPending;
   const staleShell = frontendShellCache.value && frontendShellCache.staleUntil > Date.now() ? frontendShellCache.value : null;
-  frontendShellPending = (async () => {
+  return (async () => {
     const frontendOrigin = String(env.FRONTEND_ORIGIN || "https://hiakdhs323-cmd.github.io/aon").replace(/\/$/, "");
     const hasLocalAssets = Boolean(env.ASSETS && typeof env.ASSETS.fetch === "function");
     let localAssetError = null;
@@ -1932,10 +1816,7 @@ async function loadFrontendShell(env) {
       if (localAssetError && !Number(error?.status)) error.status = 503;
       throw error;
     }
-  })().finally(() => {
-    frontendShellPending = null;
-  });
-  return frontendShellPending;
+  })();
 }
 async function findWikiPage(env, title) {
   let page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
@@ -2149,27 +2030,22 @@ async function renderFullWikiDocument(request, env, title) {
   });
 }
 var PASSWORD_HASH_ITERATIONS = 6e5;
-var userSchemaPromise = null;
+var userSchemaReady = false;
 async function ensureUserSchema(env) {
-  if (!userSchemaPromise) {
-    userSchemaPromise = (async () => {
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, password_iterations INTEGER NOT NULL DEFAULT 100000)").run();
-      const columns = await env.DB.prepare("PRAGMA table_info(users)").all();
-      if (!(columns.results || []).some((column) => column.name === "password_iterations")) {
-        await env.DB.prepare("ALTER TABLE users ADD COLUMN password_iterations INTEGER NOT NULL DEFAULT 100000").run();
-      }
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL, absolute_expires_at TEXT NOT NULL DEFAULT '')").run();
-      const sessionColumns = await env.DB.prepare("PRAGMA table_info(sessions)").all();
-      if (!(sessionColumns.results || []).some((column) => column.name === "absolute_expires_at")) {
-        await env.DB.prepare("ALTER TABLE sessions ADD COLUMN absolute_expires_at TEXT NOT NULL DEFAULT ''").run();
-      }
-      await env.DB.prepare("UPDATE sessions SET absolute_expires_at = expires_at WHERE absolute_expires_at IS NULL OR absolute_expires_at = ''").run();
-    })().catch((error) => {
-      userSchemaPromise = null;
-      throw error;
-    });
+  if (!userSchemaReady) {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, password_iterations INTEGER NOT NULL DEFAULT 100000)").run();
+    const columns = await env.DB.prepare("PRAGMA table_info(users)").all();
+    if (!(columns.results || []).some((column) => column.name === "password_iterations")) {
+      await env.DB.prepare("ALTER TABLE users ADD COLUMN password_iterations INTEGER NOT NULL DEFAULT 100000").run();
+    }
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL, absolute_expires_at TEXT NOT NULL DEFAULT '')").run();
+    const sessionColumns = await env.DB.prepare("PRAGMA table_info(sessions)").all();
+    if (!(sessionColumns.results || []).some((column) => column.name === "absolute_expires_at")) {
+      await env.DB.prepare("ALTER TABLE sessions ADD COLUMN absolute_expires_at TEXT NOT NULL DEFAULT ''").run();
+    }
+    await env.DB.prepare("UPDATE sessions SET absolute_expires_at = expires_at WHERE absolute_expires_at IS NULL OR absolute_expires_at = ''").run();
+    userSchemaReady = true;
   }
-  await userSchemaPromise;
 }
 var MAX_PBKDF2_ITERATIONS_PER_CALL = 1e5;
 async function passwordHash(password, salt, iterations = PASSWORD_HASH_ITERATIONS) {
@@ -2997,10 +2873,6 @@ var index_default = {
         if (cached && cached.expiresAt > Date.now()) {
           return response(cached.value, 200, { ...cors, "X-AonWiki-Render": "namumark-worker", "X-AonWiki-Cache": "HIT" });
         }
-        if (namuPageResponsePending.has(title)) {
-          const value2 = await namuPageResponsePending.get(title);
-          return response(value2, 200, { ...cors, "X-AonWiki-Render": "namumark-worker", "X-AonWiki-Cache": "COALESCED" });
-        }
         if (await authRateLimited(request, env, "document-render", 180, 60 * 1e3)) {
           return response({ error: "\uBB38\uC11C \uB80C\uB354\uB9C1 \uC694\uCCAD\uC774 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
         }
@@ -3070,8 +2942,7 @@ var index_default = {
           namuPageResponseCache.set(title, { value: value2, expiresAt: Date.now() + 60 * 1e3 });
           if (namuPageResponseCache.size > 200) namuPageResponseCache.delete(namuPageResponseCache.keys().next().value);
           return value2;
-        }).finally(() => namuPageResponsePending.delete(title));
-        namuPageResponsePending.set(title, pending);
+        });
         const value = await pending;
         return response(value, 200, { ...cors, "X-AonWiki-Render": "namumark-worker", "X-AonWiki-Cache": "MISS" });
       }
