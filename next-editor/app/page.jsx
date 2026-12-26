@@ -1,66 +1,125 @@
 import EditorHelp from "./editor-help";
 
+const tools = [
+  ["bold", "bold", "굵게", "B"],
+  ["italic", "italic", "기울임", "I"],
+  ["strike", "strikethrough", "취소선"],
+  ["link", "link-2", "문서 링크", "K"],
+  ["image", "file-image", "파일 올리기"],
+  ["footnote", "superscript", "각주"],
+  ["template", "braces", "틀 삽입"],
+  ["autocorrect", "spell-check", "오타 수정"],
+];
+
+function Icon({ name }) {
+  return <span className="aon-ui-icon" data-aon-icon={name} aria-hidden="true" />;
+}
+
+function EditorHeading() {
+  return (
+    <header className="editor-page-heading">
+      <div className="editor-title-line">
+        <span className="writing-symbol" aria-hidden="true"><Icon name="file-pen-line" /></span>
+        <div>
+          <span id="editor-breadcrumb" className="editor-breadcrumb-state">문서 편집</span>
+          <h1 id="editor-heading" className="editor-mode-label">새 문서 작성</h1>
+        </div>
+      </div>
+      <div className="editor-heading-actions">
+        <button id="editor-help-toggle" className="button" type="button"
+          aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false">
+          <Icon name="book-open" />문법 도움말
+        </button>
+        <details className="editor-context-actions">
+          <summary aria-label="문서 작업" title="문서 작업"><span aria-hidden="true" /></summary>
+          <div>
+            <button id="editor-backlinks-action" type="button"><Icon name="link-2" />역링크</button>
+            <button id="editor-move-action" type="button"><Icon name="file-pen-line" />문서 이동</button>
+            <button id="editor-delete-action" type="button"><Icon name="trash-2" />문서 삭제</button>
+          </div>
+        </details>
+        <button id="editor-cancel" className="button" type="button">취소</button>
+        <button id="editor-jump" type="button" aria-controls="editor-publish">저장으로 이동</button>
+      </div>
+    </header>
+  );
+}
+
+function Toolbar() {
+  return (
+    <div className="editor-toolbar-line">
+      <div className="editor-tabs" role="tablist" aria-label="편집 화면">
+        {["write", "raw", "preview"].map((mode, index) => (
+          <button
+            key={mode} type="button" role="tab"
+            id={`editor-tab-${mode}`}
+            className={index === 0 ? "active" : undefined}
+            aria-selected={index === 0}
+            tabIndex={index === 0 ? 0 : -1}
+            aria-controls={mode === "preview" ? "editor-preview-pane" : "editor-code-pane"}
+          >
+            {["편집", "RAW", "미리보기"][index]}
+          </button>
+        ))}
+      </div>
+      <div className="editor-markup-toolbar" role="group" aria-label="나무마크 빠른 삽입">
+        {tools.map(([kind, icon, label, shortcut]) => {
+          const action = kind === "image" || kind === "autocorrect";
+          return (
+            <button key={kind} type="button"
+              id={action ? `editor-${kind}` : undefined}
+              data-markup={action ? undefined : kind}
+              aria-label={label}
+              aria-keyshortcuts={shortcut ? `Control+${shortcut} Meta+${shortcut}` : undefined}
+              title={shortcut ? `${label} (Ctrl+${shortcut})` : label}>
+              <Icon name={icon} />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function PublishPanel() {
+  return (
+    <section id="editor-publish" aria-labelledby="editor-publish-title">
+      <h2 id="editor-publish-title">저장하기</h2>
+      <div className="editor-field editor-summary-field">
+        <label htmlFor="editor-summary">편집 요약 <span>선택</span></label>
+        <input id="editor-summary" maxLength={200} placeholder="어떤 내용을 바꿨나요?" />
+      </div>
+      <div className="editor-terms-block">
+        <label className="editor-public-ack">
+          <input id="editor-public-ack" type="checkbox" required aria-describedby="editor-terms" />
+          <strong>CC0 기여 조건에 동의해요</strong>
+        </label>
+        <p id="editor-terms">
+          문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한
+          하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는 데 동의하는 것입니다.
+          이 동의는 철회할 수 없습니다.
+        </p>
+        <p id="editor-ip-warning" className="editor-ip-warning" hidden></p>
+        <p id="editor-login-note" className="editor-login-note" hidden></p>
+      </div>
+      <p id="editor-status" className="editor-status" role="status"></p>
+      <div className="editor-actions">
+        <button id="editor-save" className="button button-primary" type="submit"
+          disabled aria-describedby="editor-save-note">
+          저장
+        </button>
+        <p id="editor-save-note">기여 조건에 동의하면 저장할 수 있어요.</p>
+      </div>
+    </section>
+  );
+}
+
 export default function EditorPage() {
   return (
     <section id="editor-view" className="editor-view" hidden>
       <section className="editor-card">
         <form id="editor-form" noValidate>
-          <div className="editor-page-heading">
-            <div className="editor-title-line">
-              <h1 id="editor-heading" className="editor-mode-label">
-                문서 편집
-              </h1>
-              <span
-                id="editor-breadcrumb"
-                className="editor-breadcrumb-state"
-                aria-hidden="true"
-              ></span>
-            </div>
-            <div className="editor-heading-actions">
-              <div className="editor-context-actions" aria-label="문서 작업">
-                <button
-                  id="editor-backlinks-action"
-                  className="button"
-                  type="button"
-                >
-                  역링크
-                </button>
-                <button
-                  id="editor-move-action"
-                  className="button"
-                  type="button"
-                >
-                  이동
-                </button>
-                <button
-                  id="editor-delete-action"
-                  className="button editor-delete-action"
-                  type="button"
-                >
-                  삭제
-                </button>
-              </div>
-              <button
-                id="editor-help-toggle"
-                className="button"
-                type="button"
-                aria-expanded="false"
-              >
-                문법 도움말
-              </button>
-              <a
-                className="button editor-guide-link"
-                href="#/w/AonWiki%3A%EB%AC%B8%EB%B2%95"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                문법
-              </a>
-              <button id="editor-cancel" className="button" type="button">
-                취소
-              </button>
-            </div>
-          </div>
+          <EditorHeading />
           <fieldset id="editor-fields" className="editor-fields">
             <div className="editor-field editor-title-field" hidden>
               <div id="editor-title-wrap" className="editor-title-inline">
@@ -68,7 +127,7 @@ export default function EditorPage() {
                 <input
                   id="editor-title"
                   maxLength={120}
-                  placeholder="문서 제목을 입력하세요."
+                  placeholder="제목을 입력해 주세요"
                   autoComplete="off"
                 />
               </div>
@@ -77,85 +136,7 @@ export default function EditorPage() {
               </p>
             </div>
             <div className="editor-field editor-main-field">
-              <div className="editor-toolbar-line">
-                <div
-                  className="editor-tabs"
-                  role="tablist"
-                  aria-label="편집 화면"
-                >
-                  <button
-                    id="editor-tab-write"
-                    className="active"
-                    type="button"
-                    role="tab"
-                    aria-selected="true"
-                    aria-controls="editor-code-pane"
-                  >
-                    편집기
-                  </button>
-                  <button
-                    id="editor-tab-raw"
-                    type="button"
-                    role="tab"
-                    aria-selected="false"
-                    aria-controls="editor-code-pane"
-                  >
-                    RAW 편집
-                  </button>
-                  <button
-                    id="editor-tab-preview"
-                    type="button"
-                    role="tab"
-                    aria-selected="false"
-                    aria-controls="editor-preview-pane"
-                  >
-                    미리보기
-                  </button>
-                </div>
-                <div
-                  className="editor-markup-toolbar"
-                  role="toolbar"
-                  aria-label="나무마크 빠른 삽입"
-                >
-                  <button type="button" data-markup="bold" title="굵게">
-                    <span className="aon-ui-icon" data-aon-icon="bold" aria-hidden="true" />
-                    굵게
-                  </button>
-                  <button type="button" data-markup="italic" title="기울임">
-                    <span className="aon-ui-icon" data-aon-icon="italic" aria-hidden="true" />
-                    기울임
-                  </button>
-                  <button type="button" data-markup="strike" title="취소선">
-                    <span className="aon-ui-icon" data-aon-icon="strikethrough" aria-hidden="true" />
-                    취소선
-                  </button>
-                  <button type="button" data-markup="link" title="문서 링크">
-                    <span className="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true" />
-                    링크
-                  </button>
-                  <button id="editor-image" type="button" title="파일 업로드">
-                    <span className="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true" />
-                    파일
-                  </button>
-                  <button type="button" data-markup="footnote" title="각주">
-                    <span className="aon-ui-icon" data-aon-icon="superscript" aria-hidden="true" />
-                    각주
-                  </button>
-                  <button type="button" data-markup="template" title="틀 삽입">
-                    <span className="aon-ui-icon" data-aon-icon="braces" aria-hidden="true" />
-                    틀
-                  </button>
-                  <button
-                    id="editor-autocorrect"
-                    type="button"
-                    className="editor-autocorrect"
-                    title="오타 수정 BOT"
-                  >
-                    <span className="aon-ui-icon" data-aon-icon="spell-check" aria-hidden="true" />
-                    오타
-                  </button>
-                </div>
-              </div>
+              <Toolbar />
               <div
                 id="editor-workspace"
                 className="editor-workspace"
@@ -164,6 +145,7 @@ export default function EditorPage() {
                 <section
                   id="editor-code-pane"
                   className="editor-code-pane"
+                  role="tabpanel"
                   aria-label="나무마크 편집"
                 >
                   <div id="editor-code-wrap" className="editor-code-wrap">
@@ -171,9 +153,7 @@ export default function EditorPage() {
                       id="editor-line-numbers"
                       className="editor-line-numbers"
                       aria-hidden="true"
-                    >
-                      1
-                    </pre>
+                    />
                     <pre
                       id="editor-highlight"
                       className="editor-highlight"
@@ -184,14 +164,17 @@ export default function EditorPage() {
                     <textarea
                       id="editor-content"
                       spellCheck={false}
-                      placeholder="문서 내용을 나무마크 문법으로 입력하세요."
+                      placeholder="나무마크로 내용을 작성해 주세요."
                       aria-label="문서 원문"
+                      aria-keyshortcuts="Escape Control+S Meta+S"
+                      aria-describedby="editor-keyboard-help"
                     />
                   </div>
                 </section>
                 <section
                   id="editor-preview-pane"
                   className="editor-preview-pane"
+                  role="tabpanel"
                   aria-label="문서 미리보기"
                   hidden
                 >
@@ -203,7 +186,7 @@ export default function EditorPage() {
                         role="status"
                         aria-live="polite"
                       >
-                        미리보기를 열면 서버에서 렌더링합니다.
+                        미리보기를 준비하고 있어요.
                       </span>
                       <button
                         id="editor-preview-refresh"
@@ -258,51 +241,16 @@ export default function EditorPage() {
                   className="editor-draft-indicator"
                   aria-live="polite"
                 >
-                  브라우저 초안 자동 저장
+                  초안 자동 저장
                 </span>
                 <span id="editor-counter" className="editor-counter">
                   0 / 200,000자
                 </span>
               </div>
             </div>
-            <div className="editor-field editor-summary-field">
-              <label htmlFor="editor-summary">편집 요약</label>
-              <input
-                id="editor-summary"
-                maxLength={200}
-                placeholder="어떤 내용을 수정했나요? (선택)"
-              />
-            </div>
           </fieldset>
-          <div className="editor-terms-block">
-            <label className="editor-public-ack">
-              <input id="editor-public-ack" type="checkbox" required />
-              <span>
-                <strong>CC0 기여 조건에 동의해요</strong>
-                문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한
-                문서에 대한 하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는
-                데 동의하는 것입니다. 이 동의는 철회할 수 없습니다.
-              </span>
-            </label>
-            <p id="editor-ip-warning" className="editor-ip-warning" hidden></p>
-            <p id="editor-login-note" className="editor-login-note" hidden></p>
-          </div>
+          <PublishPanel />
           <EditorHelp />
-          <p id="editor-status" className="editor-status" role="status"></p>
-          <div className="editor-actions">
-            <p id="editor-save-note">
-              CC0 기여 조건에 동의하면 저장할 수 있어요.
-            </p>
-            <button
-              id="editor-save"
-              className="button button-primary"
-              type="submit"
-              disabled
-              aria-describedby="editor-save-note"
-            >
-              저장
-            </button>
-          </div>
         </form>
       </section>
     </section>

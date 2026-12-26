@@ -92,13 +92,15 @@ assert.match(css, /body\.editor-active #editor-highlight code,\s*body\.editor-ac
 assert.ok(css.includes("height:auto;\n  min-height:1.6em;") && css.includes("#editor-highlight code .mk-heading-line::before"), "heading separators must not add height to the source line");
 assert.match(css, /#editor-highlight code \.mk-heading-line::before[\s\S]*?position:absolute;[\s\S]*?border-top:1px solid/s, "the heading separator must be painted without affecting text layout");
 
+const lines = value => [...h.renderEditorHighlightLines(value).matchAll(/<span class="editor-source-line" data-line="(\d+)">/g)].map(m => Number(m[1]));
 const headingRendered = h.renderEditorHighlightLines("위 문장\n== 이름 ==\n아래 문장");
-assert.ok(headingRendered.includes("위 문장\n<span class=\"mk-heading-line\">"), "a heading must keep the source line break before it");
-assert.ok(headingRendered.includes("</span>아래 문장"), "a block heading must not receive a second newline after its block boundary");
-assert.doesNotMatch(headingRendered, /<\/span>\n아래 문장/, "a heading must not create a phantom blank line");
-assert.equal((headingRendered.match(/mk-heading-line/g) || []).length, 1, "one heading source line must create exactly one heading block");
-assert.equal(h.renderEditorHighlightLines("첫 줄\n둘째 줄"), "첫 줄\n둘째 줄", "ordinary source lines must keep their original line breaks");
-assert.ok(h.renderEditorHighlightLines("== 이름 ==\n").endsWith("</span>\n"), "a trailing newline after a heading must preserve the final editable line");
+assert.equal((headingRendered.match(/mk-heading-line/g) || []).length, 1, "each heading must create one heading block");
+assert.ok(headingRendered.includes('data-line="2"><span class="mk-heading-line">'), "numbers must belong to the same block as their source");
+assert.deepEqual(lines("위 문장\n== 이름 ==\n아래 문장"), [1, 2, 3], "a block heading must not add an extra line");
+assert.deepEqual(lines("첫 줄\n둘째 줄"), [1, 2]);
+assert.deepEqual(lines("== 이름 ==\n\n"), [1, 2, 3], "keep trailing empty lines");
+assert.deepEqual(lines(""), [1], "an empty document starts on line one");
+assert.deepEqual(lines("한글".repeat(250) + "\n다음 줄"), [1, 2], "wrapped text must retain its source line number");
 
 assert.match(css, /html:has\(body\.editor-active\)\{[^}]*overflow-y:visible!important/s, "the viewport must own vertical scrolling while the editor is active");
 assert.match(css, /body\.editor-active \.editor-card\{[^}]*overflow:visible!important/s, "the editor card must not clip the form bottom");

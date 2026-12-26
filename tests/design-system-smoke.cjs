@@ -94,4 +94,37 @@ assert.ok(app.includes('counts.push("문서 "+pageTotal.toLocaleString("ko-KR")+
           app.includes('counts.push("파일 "+fileTotal.toLocaleString("ko-KR")+"개")'),
   "search summary must show document and file counts relevant to the selected scope");
 
+// The Worker substitutes these exact slots before it serves a reader page.
+const readerSlots = [
+  '<body>',
+  '<section id="home-view" class="home-view">',
+  '<section id="document-view" class="document-view" hidden>',
+  '<article id="article" class="namumark-content-host"></article>',
+  '<h1 id="title"></h1>',
+  '<span id="crumb"></span>'
+];
+for (const slot of readerSlots) {
+  assert.equal(html.split(slot).length, 2, "exactly one Worker slot is required: " + slot);
+  assert.ok(worker.includes(slot), "keep the template and Worker in sync: " + slot);
+}
+const loadPageSource = app.slice(app.indexOf("async function loadPage("));
+assert.ok(loadPageSource.includes('setWorkspace("");'),
+  "regular documents must clear the workspace theme");
+assert.match(app, /else delete document\.body\.dataset\.workspace;/,
+  "an empty workspace attribute would still match the workspace styles");
+const editorCss = fs.readFileSync("next-editor/editor.css", "utf8").replace(/\r\n/g, "\n").trim();
+const embeddedCss = html.match(/<style id="aonwiki-editor-styles">([\s\S]*?)<\/style>/);
+assert.equal(embeddedCss?.[1].replace(/\r\n/g, "\n").trim(), editorCss,
+  "run the editor build after changing next-editor/editor.css");
+for (const mode of ["write", "raw", "preview"]) {
+  const tab = html.match(new RegExp('<button [^>]*id="editor-tab-' + mode + '"[^>]*>'))?.[0];
+  const panel = tab?.match(/aria-controls="([^"]+)"/)?.[1];
+  assert.ok(tab?.includes('role="tab"') && panel && html.includes('id="' + panel + '"'),
+    "each editor mode needs an accessible tab and a matching panel: " + mode);
+}
+assert.ok(html.includes('<dialog id="editor-help"') && html.includes('aria-controls="editor-help"'),
+  "editor help must be connected to its trigger");
+assert.ok(html.includes('id="editor-public-ack"') && html.includes('id="editor-ip-warning"'),
+  "both contribution consent and the anonymous editing notice must remain available");
+
 console.log("AonWiki design system smoke test passed.");

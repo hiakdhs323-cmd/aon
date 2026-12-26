@@ -54,7 +54,7 @@ const reference = [
       ["[[파일:이름.png|align=right]]", "이미지 오른쪽 정렬"],
       ["[목차]", "문서 목차 표시"],
       ["[목차(hide)]", "접힌 목차 표시"],
-      ["[date]</code> · <code>[datetime]", "날짜 또는 날짜와 시간"],
+      ["[date] · [datetime]", "날짜 또는 날짜와 시간"],
       ["[ruby(漢字,ruby=かんじ)]", "루비 문자 표시"],
     ],
   },
@@ -73,49 +73,62 @@ const reference = [
 
 export default function EditorHelp() {
   return (
-    <div id="editor-help" className="editor-help" hidden>
-      <h2>나무마크 문법 도움말</h2>
-      <p className="syntax-intro">
-        자주 사용하는 문법을 종류별로 정리했습니다. 입력 예시를 그대로 복사해
-        사용할 수 있으며, 저장 전에 미리보기로 결과를 확인하세요.
-      </p>
-      {reference.map(({ title, codeHeading = "입력", examples }) => (
-        <section key={title}>
-          <h3>{title}</h3>
-          <table className="syntax-reference">
-            <thead>
-              <tr>
-                <th>{codeHeading}</th>
-                <th>설명</th>
-              </tr>
-            </thead>
-            <tbody>
-              {examples.map(([source, description]) => (
-                <tr key={source}>
-                  <td>
-                    <code>{source}</code>
-                  </td>
-                  <td>{description}</td>
+    <dialog id="editor-help" className="editor-help" aria-labelledby="syntax-title">
+      <div className="dialog-head">
+        <h2 id="syntax-title">나무마크 문법 도움말</h2>
+        <button type="button" id="editor-help-close" aria-label="도움말 닫기">
+          <span className="aon-ui-icon" data-aon-icon="x" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="syntax-body">
+        <p className="syntax-intro">
+          자주 사용하는 문법을 종류별로 정리했습니다. 입력 예시를 그대로 복사해
+          사용할 수 있으며, 저장 전에 미리보기로 결과를 확인하세요.
+        </p>
+        <p id="editor-keyboard-help">
+          원문에서 Tab을 누르면 들여쓰고, Esc를 누르면 편집 요약으로 이동해요.
+          저장 단축키는 Ctrl+S이며 Mac에서는 ⌘+S예요.
+        </p>
+        {reference.map(({ title, codeHeading = "입력", examples }) => (
+          <section key={title}>
+            <h3>{title}</h3>
+            <table className="syntax-reference">
+              <thead>
+                <tr>
+                  <th>{codeHeading}</th>
+                  <th>설명</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
-      <p id="editor-linkcolor-help" hidden>
-        관리자 전용 문서별 링크 색상 설정입니다.
-      </p>
-      <pre id="editor-linkcolor-example" hidden>
-        <code>
-          {
-            "{{{#!linkcolor\nlight: #0969da\ndark: #79c0ff\nvisited-light: #8250df\nvisited-dark: #c297ff\nhover-light: #0550ae\nhover-dark: #a5d6ff\n}}}"
-          }
-        </code>
-      </pre>
-      <p className="syntax-note">
-        문법은 문서 편집기에서 미리보기로 확인할 수 있습니다. 일부 고급 문법은
-        위키 엔진의 지원 범위에 따라 동작이 달라질 수 있습니다.
-      </p>
-    </div>
+              </thead>
+              <tbody>
+                {examples.map(([source, description]) => (
+                  <tr key={source}>
+                    <td>
+                      <code>{source}</code>
+                    </td>
+                    <td>{description}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ))}
+        <p id="editor-linkcolor-help" hidden>
+          관리자 전용 문서별 링크 색상 설정입니다.
+        </p>
+        <pre id="editor-linkcolor-example" hidden>
+          <code>
+            {
+              "{{{#!linkcolor\nlight: #0969da\ndark: #79c0ff\nvisited-light: #8250df\nvisited-dark: #c297ff\nhover-light: #0550ae\nhover-dark: #a5d6ff\n}}}"
+            }
+          </code>
+        </pre>
+        <p className="syntax-note">
+          문법은 문서 편집기에서 미리보기로 확인할 수 있습니다. 일부 고급 문법은
+          위키 엔진의 지원 범위에 따라 동작이 달라질 수 있습니다.
+        </p>
+        <a className="editor-guide-link" href="/w/AonWiki%3A%EB%AC%B8%EB%B2%95"
+          target="_blank" rel="noopener noreferrer">문법 전체 보기 (새 창)</a>
+      </div>
+    </dialog>
   );
 }
