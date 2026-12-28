@@ -20,6 +20,17 @@ assert.ok(!html.includes('class="home-hero-mark"') && !html.includes('home-hero-
 assert.ok(html.includes('<form id="search" class="searchbar" role="search">') &&
           html.includes('id="query"') && html.includes('id="search-page-form"'),
   "the existing header search and dedicated search-page form must remain available");
+const siteHeader = html.match(/<header id="wiki-header"[^>]*>([\s\S]*?)<\/header>/)?.[1] || "";
+for (const id of ["home", "recent-changes", "search", "query", "random-page", "search-submit", "search-go", "login", "settings", "labs", "change-password"]) {
+  assert.ok(siteHeader.includes('id="' + id + '"'), "missing header control " + id);
+  assert.equal(html.split('id="' + id + '"').length, 2, "header actions must not be duplicated: " + id);
+}
+for (const [button, menu] of [["account-toggle", "account-menu"], ["special-menu-toggle", "special-menu"]]) {
+  const trigger = siteHeader.match(new RegExp('<button [^>]*id="' + button + '"[^>]*>'))?.[0];
+  assert.ok(trigger?.includes('aria-controls="' + menu + '"') && trigger.includes('aria-expanded="false"'));
+  assert.match(siteHeader, new RegExp('<div id="' + menu + '"[^>]* hidden>'));
+}
+assert.match(siteHeader, /id="random-page"[^>]*type="button"[\s\S]*id="query"[\s\S]*id="search-submit"[^>]*type="submit"[\s\S]*id="search-go"[^>]*type="button"/);
 assert.ok((html.match(/enterkeyhint="search"/g) || []).length === 2,
   "header and dedicated search fields must request the mobile search keyboard");
 assert.ok(html.includes('id="search-page-query"') && html.includes('id="search-page-scope"') &&

@@ -218,7 +218,7 @@ async function refreshIdentity(){
  syncAccountButton();
   setAonIconLabel($("settings"),"settings","설정");
   setAonIconLabel($("labs"),"file-code","엔진 정보");
-  setAonIconLabel($("change-password"),"lock-keyhole","비밀번호");
+  setAonIconLabel($("change-password"),"lock-keyhole","비밀번호 변경");
  const roleLabel=$("role-label");
  roleLabel.hidden=!loggedInName;
  roleLabel.textContent=isWikiAdmin?"위키 관리자":"회원";
@@ -325,33 +325,23 @@ function renderBreadcrumbTrail(){
  });
 }
 function syncAccountButton() {
-  const button = $("login");
-  setAonIconLabel(button, "user", loggedInName ? "로그아웃 · " + loggedInName : "로그인");
-  if (loggedInName && document.body.dataset.workspace) {
-    const label = button.querySelector(".aon-icon-label");
-    label.textContent = "로그아웃";
-    const name = document.createElement("span");
-    name.className = "account-name";
-    name.textContent = " · " + loggedInName;
-    label.append(name);
-    button.title = loggedInName;
-  } else {
-    button.removeAttribute("title");
-  }
+  const toggle = $("account-toggle");
+  const label = loggedInName ? loggedInName + " 계정 및 설정" : "계정 및 설정";
+  toggle.title = label;
+  toggle.setAttribute("aria-label", label);
+  $("account-name").textContent = loggedInName || "비로그인";
+  setAonIconLabel($("login"), loggedInName ? "log-out" : "log-in", loggedInName ? "로그아웃" : "로그인");
 }
 function setWorkspace(name, currentNav = null) {
   for (const link of document.querySelectorAll(".top-nav-link")) {
     if (link === currentNav) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  closeSpecialMenu();
+  closeHeaderMenu();
   closePageSuggestions();
   closeNavSuggestions();
   if (name) document.body.dataset.workspace = name;
   else delete document.body.dataset.workspace;
-  syncAccountButton();
-  const randomLabel = document.querySelector('[data-special-action="random"] span:last-child');
-  if (randomLabel) randomLabel.textContent = name ? "임의 문서" : "Random Page";
   document.body.classList.toggle("editor-active", name === "editor");
   if (name === "directory") {
     // The directory reuses the article slot. Drop the previous page's markup skin.
@@ -1919,72 +1909,83 @@ async function loadSpecialPage(type,pushRoute=true){
   status.textContent=error.message;status.className="discussion-empty";
  }
 }
-function closeSpecialMenu(){
- const menu=$("special-menu"),toggle=$("special-menu-toggle");
- if(!menu||!toggle)return;
- menu.hidden=true;toggle.setAttribute("aria-expanded","false");
+let activeHeaderMenu = null;
+function closeHeaderMenu() {
+  if (!activeHeaderMenu) return;
+  const {menu, toggle} = activeHeaderMenu;
+  menu.hidden = true;
+  toggle.setAttribute("aria-expanded", "false");
+  activeHeaderMenu = null;
 }
-function initSpecialMenu(){
- const toggle=$("special-menu-toggle"),menu=$("special-menu");
- if(!toggle||!menu)return;
- const showMenu = () => {
-  for (const action of ["settings","labs"]) {
-   menu.querySelector('[data-special-action="' + action + '"]').hidden = $(action).getClientRects().length > 0;
-  }
-  menu.hidden = false;
-  toggle.setAttribute("aria-expanded", "true");
- };
- toggle.addEventListener("click",event=>{
-  event.stopPropagation();
-  if (!menu.hidden) return closeSpecialMenu();
-  showMenu();
-  if (!event.detail) menuItems()[0]?.focus();
- });
- const menuItems = () => [...menu.querySelectorAll('[role="menuitem"]:not(:disabled,[hidden])')];
- toggle.addEventListener("keydown", event => {
-  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
-  event.preventDefault();
-  showMenu();
-  const items = menuItems();
-  items[event.key === "ArrowUp" ? items.length - 1 : 0]?.focus();
- });
- menu.addEventListener("keydown", event => {
-  const items = menuItems();
-  const index = items.indexOf(document.activeElement);
-  let next;
-  if (event.key === "ArrowDown") next = (index + 1) % items.length;
-  else if (event.key === "ArrowUp") next = (index + items.length - 1) % items.length;
-  else if (event.key === "Home") next = 0;
-  else if (event.key === "End") next = items.length - 1;
-  else return;
-  event.preventDefault();
-  items[next]?.focus();
- });
- toggle.closest(".special-dropdown").addEventListener("focusout", event => {
-  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) closeSpecialMenu();
- });
- menu.addEventListener("click",event=>{
-  const button=event.target.closest("[data-special-action],[data-special-type]");
-  if(!button)return;
-  closeSpecialMenu();
-  const type=button.dataset.specialType,action=button.dataset.specialAction;
-  if(type){loadSpecialPage(type,true);return}
-  if(action==="settings" || action==="labs"){$(action).click();return}
-  if(action==="board"){loadDiscussionList(true);return}
-  if(action==="upload"){
-   $("file").click();return;
-  }
-  if(action==="random"){openRandomPage();return}
-  if(action==="license"){loadSpecialPage("license",true);return}
- });
- document.addEventListener("click",event=>{
-  if(!event.target.closest(".special-dropdown"))closeSpecialMenu();
- });
- document.addEventListener("keydown",event=>{
-  if(event.key==="Escape"&&!menu.hidden){closeSpecialMenu();toggle.focus()}
- });
+
+function initHeaderMenu(toggle, menu) {
+  const wrapper = toggle.parentElement;
+  const items = () => [...menu.querySelectorAll('[role="menuitem"]:not(:disabled,[hidden])')];
+  const show = () => {
+    closeHeaderMenu();
+    closeNavSuggestions();
+    closePageSuggestions();
+    activeHeaderMenu = {menu, toggle};
+    menu.hidden = false;
+    menu.scrollTop = 0;
+    toggle.setAttribute("aria-expanded", "true");
+  };
+  toggle.addEventListener("click", event => {
+    if (!menu.hidden) return closeHeaderMenu();
+    show();
+    if (!event.detail) items()[0]?.focus();
+  });
+  toggle.addEventListener("keydown", event => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    show();
+    const buttons = items();
+    buttons[event.key === "ArrowUp" ? buttons.length - 1 : 0]?.focus();
+  });
+  menu.addEventListener("keydown", event => {
+    const buttons = items();
+    const index = buttons.indexOf(document.activeElement);
+    let next;
+    if (event.key === "ArrowDown") next = (index + 1) % buttons.length;
+    else if (event.key === "ArrowUp") next = (index + buttons.length - 1) % buttons.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = buttons.length - 1;
+    else return;
+    event.preventDefault();
+    buttons[next]?.focus();
+  });
+  wrapper.addEventListener("focusout", event => {
+    if (!menu.hidden && event.relatedTarget && !wrapper.contains(event.relatedTarget)) closeHeaderMenu();
+  });
+  // Give dialogs a visible return target before their individual handlers run.
+  menu.addEventListener("click", event => {
+    if (!event.target.closest('[role="menuitem"]')) return;
+    closeHeaderMenu();
+    toggle.focus({preventScroll: true});
+  }, true);
 }
-initSpecialMenu();
+
+initHeaderMenu($("special-menu-toggle"), $("special-menu"));
+initHeaderMenu($("account-toggle"), $("account-menu"));
+document.addEventListener("pointerdown", event => {
+  if (activeHeaderMenu && !activeHeaderMenu.toggle.parentElement.contains(event.target)) closeHeaderMenu();
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !activeHeaderMenu) return;
+  const {toggle} = activeHeaderMenu;
+  closeHeaderMenu();
+  toggle.focus();
+});
+$("special-menu").addEventListener("click", event => {
+  const button = event.target.closest("[data-special-action],[data-special-type]");
+  if (!button) return;
+  const {specialType: type, specialAction: action} = button.dataset;
+  if (type) loadSpecialPage(type, true);
+  else if (action === "board") loadDiscussionList(true);
+  else if (action === "upload") $("file").click();
+  else if (action === "random") openRandomPage();
+  else if (action === "license") loadSpecialPage("license", true);
+});
 
 const CATEGORY_INITIALS = ["ㄱ","ㄲ","ㄴ","ㄷ","ㄸ","ㄹ","ㅁ","ㅂ","ㅃ","ㅅ","ㅆ","ㅇ","ㅈ","ㅉ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
 function categoryInitial(value) {
@@ -3693,7 +3694,11 @@ function insertEditorMarkup(kind){
 document.querySelectorAll("[data-markup]").forEach(button=>{
  button.addEventListener("click",()=>insertEditorMarkup(button.dataset.markup));
 });
-$("home").onclick=()=>showHome(true);
+$("home").onclick = event => {
+  if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  showHome(true);
+};
 $("discussion-tab").onclick=()=>loadDiscussionList(true,currentTitle);
 $("recent-changes").onclick=()=>loadRecentChanges(true);
 $("categories").onclick=()=>loadCategoryIndex(true);
@@ -3707,9 +3712,12 @@ function searchPageUrl(query,scope="all"){
  params.set("scope",scope==="title"?"title":scope==="files"?"files":"all");
  return "/Search?"+params.toString();
 }
-function showSearchView(){
+function showSearchView(query){
  setWorkspace("search");
- document.title="검색 - AonWiki";
+ const heading = $("search-heading");
+ heading.textContent = query || "검색";
+ if (query) addText(heading, "span", " (검색)");
+ document.title = heading.textContent + " - AonWiki";
  breadcrumbTrail=[];pageNavigationSequence++;
  currentTitle="";currentContent="";currentDiscussionView=false;
  $("document-view").hidden=true;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("search-view").hidden=false;
@@ -3742,11 +3750,8 @@ function appendSearchDate(meta, value) {
   time.dateTime = date.toISOString();
   time.title = date.toLocaleString("ko-KR");
 }
-function makeSearchResultRow(page,query,kind){
+function makeSearchResultRow(page,query){
  const row=document.createElement("article");row.className="search-result-row";
- const icon=document.createElement("span");icon.className="search-result-icon"+(kind==="category"?" is-category":"");
- icon.setAttribute("aria-hidden","true");
- icon.append(createAonUiIcon(kind==="category"?"folder":"file-text"));
  const body=document.createElement("div");body.className="search-result-main";
  const link=document.createElement("a");link.className="search-result-title";link.href=routeFor(page.title);
  appendSearchHighlighted(link,page.title,query);
@@ -3765,7 +3770,7 @@ function makeSearchResultRow(page,query,kind){
  const reason = exact ? "정확히 일치" : page.match_type === "title" ? "제목 일치" : page.match_type === "content" ? "본문 일치" : "";
  if (reason) addText(meta, "span", reason).className = "search-reason";
  appendSearchDate(meta, page.updated_at);
- body.append(meta);row.append(icon,body);return row;
+ body.append(meta);row.append(body);return row;
 }
 function renderSearchGroup(host,title,items,kind,makeRow){
  if(!items.length)return;
@@ -3801,8 +3806,8 @@ function makeSearchFileRow(file,query){
  appendSearchHighlighted(link,file.filename,query);
  body.append(link);
  const meta=document.createElement("div");meta.className="search-result-meta";
- const type=String(file.content_type||"application/octet-stream").replace(/^image\//,"").toUpperCase();
- addText(meta, "span", type + " 파일");
+ const type = String(file.content_type?.split("/").pop() || file.filename?.split(".").pop() || "").toUpperCase();
+ addText(meta, "span", type && type.length <= 10 ? type + " 파일" : "파일");
  appendSearchDate(meta, file.created_at);
  body.append(meta);
  if(file.aliases){
@@ -3814,7 +3819,6 @@ function makeSearchFileRow(file,query){
 }
 function renderSearchState(host,title,description,action){
  const state=$("search-state-template").content.cloneNode(true);
- state.querySelector(".search-empty-icon").append(createAonUiIcon(action ? "circle-alert" : "search-x"));
  state.querySelector("h3").textContent=title;
  state.querySelector("p").textContent=description;
  if(action){
@@ -3836,8 +3840,8 @@ function appendSearchPageResults(host,data,state){
  const pages=data.pages||[],files=data.files||[];
  const categories=pages.filter(page=>/^분류\s*[:：]/.test(String(page.title||"")));
  const documents=pages.filter(page=>!/^분류\s*[:：]/.test(String(page.title||"")));
- renderSearchGroup(host,"문서",documents,"document",page=>makeSearchResultRow(page,state.query,"document"));
- renderSearchGroup(host,"분류",categories,"category",page=>makeSearchResultRow(page,state.query,"category"));
+ renderSearchGroup(host,"문서",documents,"document",page=>makeSearchResultRow(page,state.query));
+ renderSearchGroup(host,"분류",categories,"category",page=>makeSearchResultRow(page,state.query));
  renderSearchGroup(host,"파일",files,"files",file=>makeSearchFileRow(file,state.query));
  state.pageOffset+=pages.length;
  state.fileOffset+=files.length;
@@ -3845,45 +3849,31 @@ function appendSearchPageResults(host,data,state){
 }
 function requestSearchResults(state){
  const params=new URLSearchParams({
-  q:state.query,scope:state.scope,limit:"25",
+  q:state.query,scope:state.scope,limit:"25",snippets:"1",
   page_offset:String(state.pageOffset),file_offset:String(state.fileOffset)
  });
  return api("/api/pages?"+params);
 }
 async function loadSearchPage(query,scope="all",push=false){
  const q=String(query||"").normalize("NFC").trim().slice(0,100),selectedScope=scope==="title"?"title":scope==="files"?"files":"all";
- const entering=$("search-view").hidden;
  const url=searchPageUrl(q,selectedScope);
  if(push&&location.pathname+location.search!==url)history.pushState(null,"",url);
  const state={query:q,scope:selectedScope,pageOffset:0,fileOffset:0,hasMore:false,loading:Boolean(q)};
  activeSearchState=state;
- showSearchView();
- searchPageInput.placeholder = "문서나 파일 찾기";
+ showSearchView(q);
  $("query").value=q;searchPageInput.value=q;searchPageForm.elements.scope.value=selectedScope;
  $("search-clear").hidden=!q;
  const results=$("search-results"),host=$("search-result-groups"),count=$("search-result-count"),createButton=$("search-create-page");
  results.hidden=!q;
- if(entering&&push)window.scrollTo({top:0,behavior:"instant"});
+ if(push)window.scrollTo({top:0,behavior:"instant"});
  host.replaceChildren();
  host.setAttribute("aria-busy",String(Boolean(q)));
  count.textContent=q?"검색 중…":"";
  createButton.hidden=true;
  $("search-more-status").hidden=true;
  updateSearchMoreButton();
- const start=$("search-start");
- if(start)start.hidden=true;
- if(!q){
-  if(!start)return;
-  try{
-   const data=await api("/api/pages");
-   if(state!==activeSearchState||$("search-view").hidden)return;
-   const recent=(data.pages||[]).filter(page=>page.title&&page.title!==FRONT_PAGE&&page.title!=="대문").slice(0,5);
-   start.replaceChildren();
-   renderSearchGroup(start,"최근 수정된 문서",recent,"recent",page=>makeSearchResultRow(page,"","document"));
-   start.hidden=!recent.length;
-  }catch{ /* Searching by query is still available. */ }
-  return;
- }
+ $("search-start").hidden = Boolean(q);
+ if(!q)return;
  try{
   const data=await requestSearchResults(state);
   if(state!==activeSearchState)return;
@@ -3894,7 +3884,7 @@ async function loadSearchPage(query,scope="all",push=false){
   if(selectedScope!=="title")counts.push("파일 "+fileTotal.toLocaleString("ko-KR")+"개");
   count.textContent=counts.join(" · ");
   if(!data.pages?.length&&!data.files?.length){
-   renderSearchState(host,"검색 결과가 없어요","다른 검색어를 입력하거나 검색 범위를 바꿔 보세요.");
+   renderSearchState(host,"검색 결과가 없습니다.","다른 검색어를 입력하거나 검색 범위를 바꿔 보세요.");
    createButton.hidden=selectedScope==="files";
    createButton.onclick=()=>editPage("","",{initialTitle:q});
    return;
@@ -3951,11 +3941,12 @@ function attachSearchSuggestions(form, input, host, getScope) {
   let pending = null;
   let selected = -1;
   let composing = false;
+  const isHeader = form.id === "search";
 
   function close() {
     clearTimeout(timer);
     timer = 0;
-    pending?.abort();
+    pending?.controller.abort();
     pending = null;
     selected = -1;
     list.hidden = true;
@@ -3964,8 +3955,7 @@ function attachSearchSuggestions(form, input, host, getScope) {
     input.removeAttribute("aria-activedescendant");
   }
   function addOption(query, label, icon, href, action, more = false) {
-    const reader = !document.body.dataset.workspace;
-    const item = document.createElement(href && !reader ? "a" : "button");
+    const item = document.createElement(href ? "a" : "button");
     if (item.tagName === "A") item.href = href;
     else item.type = "button";
     item.className = more ? "search-suggestion-more" : "search-suggestion-item";
@@ -3973,11 +3963,10 @@ function attachSearchSuggestions(form, input, host, getScope) {
     item.tabIndex = -1;
     item.setAttribute("role", "option");
     item.setAttribute("aria-selected", "false");
-    if (!reader) item.append(createAonUiIcon(icon));
+    item.append(createAonUiIcon(icon));
     const title = addText(item, "span", "");
     title.className = "search-suggestion-title";
     appendSearchHighlighted(title, label, query);
-    if (reader && !more) addText(item, "small", "문서");
     if (!action && href) { item.target = "_blank"; item.rel = "noopener noreferrer"; }
     item.addEventListener("click", event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -3986,20 +3975,27 @@ function attachSearchSuggestions(form, input, host, getScope) {
     });
     list.append(item);
   }
+  // Reuse the in-flight or completed title lookup when Enter follows typing.
+  function lookup(query, scope) {
+    if (pending?.query === query && pending.scope === scope) return pending;
+    pending?.controller.abort();
+    const controller = new AbortController();
+    const params = new URLSearchParams({q: query, scope: scope === "files" ? "files" : "title", limit: isHeader ? "8" : "6"});
+    const result = api("/api/pages?" + params, {signal: controller.signal});
+    pending = {query, scope, controller, result};
+    return pending;
+  }
   function schedule() {
     close();
     const query = input.value.normalize("NFC").trim().slice(0, 100);
-    const reader = !document.body.dataset.workspace;
-    if (!query || composing || (reader && query.length < 2)) return;
+    if (!query || composing) return;
     const scope = getScope();
     timer = setTimeout(async () => {
       timer = 0;
-      const request = new AbortController();
-      pending = request;
-      const params = new URLSearchParams({q: query, scope: scope === "files" ? "files" : "title", limit: reader ? "8" : "6"});
+      const request = lookup(query, scope);
       try {
-        const data = await api("/api/pages?" + params, {signal: request.signal});
-        if (request.signal.aborted || document.activeElement !== input) return;
+        const data = await request.result;
+        if (pending !== request || request.navigating || document.activeElement !== input) return;
         if (scope === "files") {
           for (const file of data.files || []) {
             addOption(query, file.filename, "file-image", aonWikiMediaUrl(file.id));
@@ -4009,16 +4005,34 @@ function attachSearchSuggestions(form, input, host, getScope) {
             addOption(query, page.title, "file-text", routeFor(page.title), () => openPage(page.title));
           }
         }
-        const label = reader && data.pages?.length ? "전체 검색 결과 보기" : "‘" + query + "’ 검색 결과 보기";
-        addOption(query, label, "search", searchPageUrl(query, scope), () => submitQuery(query, scope), true);
+        addOption(query, "‘" + query + "’ 검색 결과 보기", "search", searchPageUrl(query, scope), () => submitQuery(query, scope), true);
         list.hidden = false;
         input.setAttribute("aria-expanded","true");
       } catch {
-        if (!request.signal.aborted) close();
-      } finally {
-        if (pending === request) pending = null;
+        if (pending === request && !request.navigating) close();
       }
     }, 160);
+  }
+  async function openMatchOrSearch() {
+    const query = input.value.normalize("NFC").trim();
+    if (!query) return;
+    clearTimeout(timer);
+    timer = 0;
+    if (query === "대문") {
+      close();
+      return showHome(true);
+    }
+    const request = lookup(query.slice(0, 100), "all");
+    if (request.navigating) return;
+    request.navigating = true;
+    const data = await request.result.catch(() => null);
+    if (pending !== request) return;
+    close();
+    const key = value => value.normalize("NFC").replace(/\s+/g, "").toLocaleLowerCase("ko-KR");
+    const pages = data?.pages || [];
+    const match = pages.find(page => page.title === query) || pages.find(page => key(page.title) === key(query));
+    if (match) openPage(match.title);
+    else submitQuery(query, "all");
   }
   input.addEventListener("compositionstart", () => { composing = true; close(); });
   input.addEventListener("compositionend", () => { composing = false; schedule(); });
@@ -4029,13 +4043,14 @@ function attachSearchSuggestions(form, input, host, getScope) {
       if (!list.hidden || pending || timer) { event.preventDefault(); close(); }
       return;
     }
-    if (list.hidden) return;
     const options = list.children;
-    if (event.key==="Enter" && selected >= 0) {
+    if (event.key==="Enter" && (selected >= 0 || isHeader)) {
       event.preventDefault();
-      options[selected].click();
+      if (selected >= 0) options[selected].click();
+      else openMatchOrSearch();
       return;
     }
+    if (list.hidden) return;
     if (event.key==="ArrowDown" || event.key==="ArrowUp") {
       event.preventDefault();
       if (selected >= 0) options[selected].setAttribute("aria-selected", "false");
@@ -4050,43 +4065,48 @@ function attachSearchSuggestions(form, input, host, getScope) {
   // Keep input focus through a mouse click. Touch scrolling uses the native list.
   list.addEventListener("mousedown", event => event.preventDefault());
   form.addEventListener("focusout", event => {
-    if (!form.contains(event.relatedTarget)) close();
+    if (!form.contains(event.relatedTarget) || event.relatedTarget?.matches("button")) close();
   });
   document.addEventListener("pointerdown", event => { if (!form.contains(event.target)) close(); });
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (composing) return;
+    close();
     const query = input.value.trim();
     if (query) submitQuery(query, getScope());
-    else input.focus();
+    else if (isHeader) {
+      loadSearchPage("", "all", true);
+      searchPageInput.focus();
+    } else input.focus();
   });
   return close;
 }
 function submitQuery(query, scope) {
   loadSearchPage(query, scope, true);
-  $("results-heading")?.focus({preventScroll: true});
+  $("search-heading").focus({preventScroll: true});
 }
 const headerSearchForm = $("search");
 headerSearchForm.classList.add("has-search-suggestions");
 const closeNavSuggestions = attachSearchSuggestions(headerSearchForm, $("query"), headerSearchForm, () => "all");
 const closePageSuggestions = attachSearchSuggestions(searchPageForm, searchPageInput, searchPageForm.querySelector(".search-input-row"), () => searchPageForm.elements.scope.value);
-const compactSearchLink = document.querySelector(".workspace-search-link");
-compactSearchLink?.addEventListener("click", event => {
-  if (event.button || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-  event.preventDefault();
-  loadSearchPage("", "all", true);
-  searchPageInput.focus();
+$("search-go").addEventListener("click", () => {
+  const field = $("query");
+  const title = field.value.normalize("NFC").trim();
+  if (!title) return field.focus();
+  closeNavSuggestions();
+  openPage(title);
 });
 document.addEventListener("keydown", event => {
   if (event.key !== "/" || event.defaultPrevented || event.isComposing || event.repeat ||
       event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-  const onFrontPage = currentTitle === FRONT_PAGE && !$("document-view").hidden;
-  if ((!onFrontPage && document.body.dataset.workspace !== "search") || document.querySelector("dialog[open]")) return;
+  if (document.querySelector("dialog[open]")) return;
   const target = event.target;
   if (target.isContentEditable || target.closest?.("input,textarea,select,[role=textbox]")) return;
   event.preventDefault();
-  closeSpecialMenu();
-  (onFrontPage ? $("query") : searchPageInput).focus();
+  closeHeaderMenu();
+  const input = document.body.dataset.workspace === "search" ? searchPageInput : $("query");
+  input.focus();
+  input.select();
 });
 function updateMobileNavigation() {
   const viewport = window.visualViewport;

@@ -8,7 +8,7 @@ const sqlite = new DatabaseSync(":memory:");
 sqlite.exec(fs.readFileSync("worker/schema.sql", "utf8"));
 const insert = sqlite.prepare("INSERT INTO pages VALUES (?, ?, ?, ?)");
 for (const [title, content] of [
-  ["아온위키", ""], ["아온 위키", ""], ["아온위키 안내", ""],
+  ["아온위키", "[[분류:안내]]\n== 소개 ==\n[[아온위키|우리 위키]]를 소개합니다.[br]환영합니다."], ["아온 위키", ""], ["아온위키 안내", ""],
   ["나의 아온 위키", ""], ["다른 자료", "아온위키를 소개합니다."],
   ["고유 100%_!", ""], ["고유 1000A!", ""],
 ]) {
@@ -39,6 +39,9 @@ async function main() {
   }
   const compact = await search("아온위키");
   assert.deepEqual(compact.pages.map(p => p.title), ["아온위키", "아온 위키", "아온위키 안내", "나의 아온 위키", "다른 자료"]);
+  assert.equal(compact.pages[0].snippet, "우리 위키를 소개합니다. 환영합니다.");
+  assert.equal((await search("아온위키", "title")).pages[0].snippet, "");
+  assert.equal((await search("아온위키", "title", { snippets: "1" })).pages[0].snippet, compact.pages[0].snippet);
   assert.equal(compact.pages[1].match_type, "title");
   assert.equal(compact.pages[4].match_type, "content");
   assert.match(compact.pages[4].snippet, /아온위키/);
@@ -46,6 +49,11 @@ async function main() {
   assert.equal((await search("온", "title")).page_total, 4);
   assert.equal((await search("%_!", "title")).page_total, 1);
   assert.equal((await search("아온위키", "title", { page_offset: "1" })).pages[0].title, "아온 위키");
+
+  insert.run("긴 글", "처음 ".repeat(2000) + "발췌할 단어" + " 끝부분".repeat(1000), "2026-01-01", "2026-01-01");
+  const excerpt = (await search("발췌할")).pages[0].snippet;
+  assert.match(excerpt, /^….*발췌할 단어.*…$/);
+  assert.ok(excerpt.length <= 232);
 
   sqlite.prepare("INSERT INTO images(id, filename, content_type, created_at, data_base64) VALUES (?, ?, ?, ?, ?)").run("one", "아온 지도.png", "image/png", "2026-01-01", "");
   sqlite.prepare("INSERT INTO image_aliases(alias, image_id, created_at) VALUES (?, ?, ?)").run("이전 지도.png", "one", "2026-01-01");

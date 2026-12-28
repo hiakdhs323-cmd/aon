@@ -2432,29 +2432,32 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
             "WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 " +
             "WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
           const rankParameters = [q, compact, compactPrefix, compactPattern];
-          const makeSnippet = source => {
-            let plain = String(source || "")
-              .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2")
-              .replace(/\[\[([^\]]+)\]\]/g, "$1")
-              .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1")
-              .replace(/<[^>]*>/g, " ")
-              .replace(/'{2,5}/g, "")
-              .replace(/^\s*=+.*?=+\s*$/gm, " ")
-              .replace(/[|{}\[\]#]/g, " ")
-              .replace(/\s+/g, " ")
-              .trim();
+          const makeSnippet = (source, titleMatch) => {
+            if (!source) return "";
+            // A short lead is enough for title hits. For a body hit, keep the matching context.
+            const firstMatch = text => {
+              const lower = text.toLocaleLowerCase("ko-KR");
+              const positions = terms.map(term => lower.indexOf(term.toLocaleLowerCase("ko-KR"))).filter(index => index >= 0);
+              return positions.length ? Math.min(...positions) : 0;
+            };
+            const offset = titleMatch ? 0 : Math.max(0, firstMatch(source) - 750);
+            const excerpt = source.slice(offset, offset + 2048)
+              .replace(/^\s*(?:={1,6}.+?={1,6}|-{4,}|##.*)$/gm, " ")
+              .replace(/\[br\]/gi, " ")
+              .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1");
+            const plain = namuSourceToPreviewText(excerpt);
             if (!plain) return "";
-            const lower = plain.toLocaleLowerCase("ko-KR");
-            const positions = terms.map(term => lower.indexOf(term.toLocaleLowerCase("ko-KR"))).filter(index => index >= 0);
-            const matchAt = positions.length ? Math.min(...positions) : 0;
-            const start = Math.max(0, matchAt - 78);
+            const start = titleMatch ? 0 : Math.max(0, firstMatch(plain) - 78);
             const end = Math.min(plain.length, start + 230);
-            return (start > 0 ? "…" : "") + plain.slice(start, end) + (end < plain.length ? "…" : "");
+            return (start > 0 || offset ? "…" : "") + plain.slice(start, end) + (end < plain.length || offset + 2048 < source.length ? "…" : "");
           };
           let pageTotal = 0;
           let pages = [];
           if (shouldSearchPages) {
-            const columns = scope === "title" ? "title, created_at, updated_at" : "title, content, created_at, updated_at";
+            // Autocomplete only needs names. Full search can request a title hit's lead.
+            const projection = scope !== "title" ? "content, " :
+              url.searchParams.get("snippets") === "1" ? "substr(content, 1, 2049) AS content, " : "";
+            const columns = "title, " + projection + "created_at, updated_at";
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE " + pageCondition).bind(...pageParameters).first(),
               env.DB.prepare(
@@ -2473,7 +2476,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
                 created_at: page.created_at,
                 updated_at: page.updated_at,
                 match_type: titleMatch ? "title" : "content",
-                snippet: titleMatch ? "" : makeSnippet(page.content)
+                snippet: makeSnippet(page.content, titleMatch)
               };
             });
           }

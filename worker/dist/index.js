@@ -21,12 +21,12 @@ ${tagline}[br]{{{+3 '''[[AonWiki|\uC544\uC628\uC704\uD0A4]]\uC5D0 \uC624\uC2E0 \
 }}}
 ----${notice}
 
-||<tablewidth=100%><tablealign=center><tablebordercolor=#007d70,#287f73><tablebgcolor=transparent><colbgcolor=#007d70,#22675e><colcolor=#fff><width=88><:>'''{{{#fff \uAE38\uC7A1\uC774}}}'''||'''\uC544\uC628\uC704\uD0A4\uAC00 \uCC98\uC74C\uC774\uB77C\uBA74'''[br][[AonWiki:\uD3B8\uC9D1\uC9C0\uCE68|\uD3B8\uC9D1\uC9C0\uCE68]]\uACFC [[AonWiki:\uBB38\uBC95|\uBB38\uBC95 \uC548\uB0B4]]\uB97C \uC77D\uACE0 [[AonWiki:\uC5F0\uC2B5\uC7A5|\uC5F0\uC2B5\uC7A5]]\uC5D0\uC11C \uBA3C\uC800 \uC368 \uBCF4\uC138\uC694.||
+||<tablewidth=100%><tablealign=center><tablebordercolor=#2668bb,#426fa6><tablebgcolor=transparent><colbgcolor=#2668bb,#2b5383><colcolor=#fff><width=88><:>'''{{{#fff \uAE38\uC7A1\uC774}}}'''||'''\uC544\uC628\uC704\uD0A4\uAC00 \uCC98\uC74C\uC774\uB77C\uBA74'''[br][[AonWiki:\uD3B8\uC9D1\uC9C0\uCE68|\uD3B8\uC9D1\uC9C0\uCE68]]\uACFC [[AonWiki:\uBB38\uBC95|\uBB38\uBC95 \uC548\uB0B4]]\uB97C \uC77D\uACE0 [[AonWiki:\uC5F0\uC2B5\uC7A5|\uC5F0\uC2B5\uC7A5]]\uC5D0\uC11C \uBA3C\uC800 \uC368 \uBCF4\uC138\uC694.||
 ||<:>'''{{{#fff \uB458\uB7EC\uBCF4\uAE30}}}'''||'''\uAD00\uC2EC \uC788\uB294 \uBB38\uC11C\uB97C \uCC3E\uC544\uBCF4\uC138\uC694'''[br][[\uD2B9\uC218:\uAC80\uC0C9|\uBB38\uC11C \uAC80\uC0C9]] \xB7 [[\uD2B9\uC218:\uBD84\uB958|\uC8FC\uC81C\uBCC4 \uBD84\uB958]] \xB7 [[\uD2B9\uC218:\uCD5C\uADFC \uBCC0\uACBD|\uCD5C\uADFC \uBCC0\uACBD]] \xB7 [[\uD2B9\uC218:\uC784\uC758 \uBB38\uC11C|\uC784\uC758 \uBB38\uC11C]]||
 ||<:>'''{{{#fff \uAE30\uC5EC\uD558\uAE30}}}'''||'''\uD568\uAED8 \uC644\uC131\uD558\uB294 \uBB38\uC11C'''[br][[\uD2B9\uC218:\uC0C8 \uBB38\uC11C|\uC0C8 \uBB38\uC11C \uC791\uC131]] \xB7 [[\uD2B9\uC218:\uC791\uC131\uC5D0 \uD544\uC694\uD55C \uBB38\uC11C|\uC791\uC131\uC5D0 \uD544\uC694\uD55C \uBB38\uC11C]] \xB7 [[\uD2B9\uC218:\uACE0\uB9BD\uB41C \uBB38\uC11C|\uACE0\uB9BD\uB41C \uBB38\uC11C]]||
 ||<:>'''{{{#fff \uD1A0\uB860}}}'''||'''\uB2E4\uB978 \uD3B8\uC9D1\uC790\uC640 \uC758\uACAC\uC744 \uB098\uB220 \uBCF4\uC138\uC694'''[br][[\uD2B9\uC218:\uCD5C\uADFC \uD1A0\uB860|\uCD5C\uADFC \uD1A0\uB860]]\uC5D0\uC11C \uC9C4\uD589 \uC911\uC778 \uC774\uC57C\uAE30\uB97C \uC0B4\uD3B4\uBCF4\uAC70\uB098 \uAC01 \uBB38\uC11C\uC758 \uD1A0\uB860 \uD0ED\uC5D0\uC11C \uC0C8 \uC8FC\uC81C\uB97C \uC5F4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.||
 
-||<tablewidth=100%><tablebordercolor=#007d70,#287f73><tablebgcolor=transparent><bgcolor=#007d70,#22675e><:>'''{{{#fff \uC544\uC628\uC704\uD0A4 \uC18C\uAC1C}}}'''||
+||<tablewidth=100%><tablebordercolor=#2668bb,#426fa6><tablebgcolor=transparent><bgcolor=#2668bb,#2b5383><:>'''{{{#fff \uC544\uC628\uC704\uD0A4 \uC18C\uAC1C}}}'''||
 ${introduction}`;
   return guide.length <= 2e5 ? guide : introduction;
 }
@@ -2700,20 +2700,26 @@ var index_default = {
           const fileParameters = [...patterns.flatMap((pattern) => [pattern, pattern]), compactPattern, compactPattern];
           const rankName = (column) => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
           const rankParameters = [q, compact, compactPrefix, compactPattern];
-          const makeSnippet = (source) => {
-            let plain = String(source || "").replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1").replace(/<[^>]*>/g, " ").replace(/'{2,5}/g, "").replace(/^\s*=+.*?=+\s*$/gm, " ").replace(/[|{}\[\]#]/g, " ").replace(/\s+/g, " ").trim();
+          const makeSnippet = (source, titleMatch) => {
+            if (!source) return "";
+            const firstMatch = (text) => {
+              const lower = text.toLocaleLowerCase("ko-KR");
+              const positions = terms.map((term) => lower.indexOf(term.toLocaleLowerCase("ko-KR"))).filter((index) => index >= 0);
+              return positions.length ? Math.min(...positions) : 0;
+            };
+            const offset = titleMatch ? 0 : Math.max(0, firstMatch(source) - 750);
+            const excerpt = source.slice(offset, offset + 2048).replace(/^\s*(?:={1,6}.+?={1,6}|-{4,}|##.*)$/gm, " ").replace(/\[br\]/gi, " ").replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1");
+            const plain = namuSourceToPreviewText(excerpt);
             if (!plain) return "";
-            const lower = plain.toLocaleLowerCase("ko-KR");
-            const positions = terms.map((term) => lower.indexOf(term.toLocaleLowerCase("ko-KR"))).filter((index) => index >= 0);
-            const matchAt = positions.length ? Math.min(...positions) : 0;
-            const start = Math.max(0, matchAt - 78);
+            const start = titleMatch ? 0 : Math.max(0, firstMatch(plain) - 78);
             const end = Math.min(plain.length, start + 230);
-            return (start > 0 ? "\u2026" : "") + plain.slice(start, end) + (end < plain.length ? "\u2026" : "");
+            return (start > 0 || offset ? "\u2026" : "") + plain.slice(start, end) + (end < plain.length || offset + 2048 < source.length ? "\u2026" : "");
           };
           let pageTotal = 0;
           let pages = [];
           if (shouldSearchPages) {
-            const columns = scope === "title" ? "title, created_at, updated_at" : "title, content, created_at, updated_at";
+            const projection = scope !== "title" ? "content, " : url.searchParams.get("snippets") === "1" ? "substr(content, 1, 2049) AS content, " : "";
+            const columns = "title, " + projection + "created_at, updated_at";
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE " + pageCondition).bind(...pageParameters).first(),
               env.DB.prepare(
@@ -2730,7 +2736,7 @@ var index_default = {
                 created_at: page.created_at,
                 updated_at: page.updated_at,
                 match_type: titleMatch ? "title" : "content",
-                snippet: titleMatch ? "" : makeSnippet(page.content)
+                snippet: makeSnippet(page.content, titleMatch)
               };
             });
           }

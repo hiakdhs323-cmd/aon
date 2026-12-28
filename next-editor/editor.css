@@ -1,8 +1,8 @@
-/* Compact wiki navigation and activity rail while editing. */
+/* Document layout and activity rail while editing. */
 html[data-theme] body[data-workspace=editor] {
-  --wiki-accent: light-dark(#008678, #56d3bd);
-  --wiki-bar: light-dark(#008f80, #09665f);
-  --wiki-tint: light-dark(#edf9f6, #173a38);
+  --wiki-accent: light-dark(#1764d6, #88bcff);
+  --wiki-bar: light-dark(#196ce2, #78adfa);
+  --wiki-tint: light-dark(#e8f3ff, #223d60);
   --wiki-link-ink: light-dark(#0275d8, #ec9f19);
   --wiki-edge: light-dark(#cdd3d9, #475055);
   --wiki-rule: light-dark(#dee2e6, #394045);
@@ -17,52 +17,6 @@ html[data-theme] body[data-workspace=editor] {
   letter-spacing: -.015em;
   background: light-dark(#f2f3f4, #15191c) !important;
   color: var(--wiki-ink) !important;
-
-  & .site-header {
-    padding-inline: 20px;
-    background: var(--wiki-bar) !important;
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-  & .topbar-inner {
-    display: flex; align-items: center; flex-wrap: nowrap; width: min(100%, var(--wiki-width));
-    gap: 12px; min-height: 54px; padding: 0; margin-inline: auto;
-  }
-  & .site-header .brand { flex: none; min-width: 0; padding: 0 6px 0 0; gap: 6px; }
-  & .site-header .brand-name { font-size: 1.3rem; letter-spacing: -.04em; color: white !important; }
-  & .site-header .brand-symbol { width: 28px; height: 28px; flex-basis: 28px; filter: brightness(0) invert(1); }
-  & .site-header .top-nav { position: static; order: 0; flex: none; display: flex; flex-wrap: nowrap; align-items: center; width: auto; gap: 0; padding: 0; margin: 0; border: 0; background: none; }
-  & .site-header .top-nav .top-nav-link, & .site-header .header-actions :is(#settings,#login,#labs,#change-password):not([hidden]) {
-    display: inline-flex; align-items: center; justify-content: center; min-height: 54px !important; min-width: 0;
-    padding: 0 12px !important; gap: 6px; border: 0 !important; border-radius: 0 !important;
-    background: transparent !important; color: white !important; box-shadow: none;
-    font: 550 .9375rem/1.25 var(--ui-font); white-space: nowrap; text-decoration: none;
-  }
-  & .site-header .top-nav .top-nav-link:is(:hover,:focus-visible,[aria-current],[aria-expanded=true]),
-  & .site-header .header-actions :is(#settings,#login,#labs,#change-password):is(:hover,:focus-visible) {
-    background: #002a2a30 !important;
-  }
-  & .site-header :is(.brand,.top-nav-link,.header-actions button):focus-visible { outline: 2px solid white !important; }
-  & .site-header .top-nav-icon { display: block; width: 17px; height: 17px; color: inherit !important; }
-  & .site-header .special-chevron { width: 14px; height: 14px; }
-  & #special-menu { padding: 5px; border-radius: 5px; border: 1px solid var(--wiki-rule); }
-  & #special-menu button { padding-inline: 10px; min-height: 36px; font-size: .875rem; border-radius: 3px; }
-  & .special-menu-icon { color: var(--wiki-accent); }
-  & .header-actions { flex: none; flex-wrap: nowrap; gap: 0; margin-left: 0; }
-  & .site-header .header-actions :is(#settings,#labs,#change-password):not([hidden]) { width: 38px; padding: 0 !important; }
-  & .header-actions :is(#settings,#labs,#change-password) .aon-icon-label,
-  & .site-header :is(#role-label, .workspace-search-link) { display: none !important; }
-  & .header-actions #login .aon-icon-label { max-width: 145px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  & .site-header #search {
-    display: flex !important; flex: 1 1 245px; min-width: 120px; max-width: 310px; order: 0;
-    margin: 0 0 0 auto; padding: 0; border: 0; background: transparent;
-  }
-  & .site-header #search :is(#query, button[type=submit]) {
-    height: 34px; min-height: 34px; border: 0 !important; background: var(--wiki-surface) !important; color: var(--wiki-ink) !important;
-  }
-  & .site-header #search #query { flex: 1; width: 0; min-width: 0; border-radius: 4px 0 0 4px !important; font: 400 .9rem/1.4 var(--ui-font); padding-inline: 12px; }
-  & .site-header #search #query:focus { outline: 2px solid var(--wiki-accent); outline-offset: -3px; }
-  & .site-header #search > button { width: 38px; border-radius: 0 4px 4px 0 !important; color: var(--wiki-quiet) !important; }
 
   & .layout {
     display: grid !important; grid-template-columns: minmax(0,1fr) 264px !important;
@@ -103,9 +57,6 @@ html[data-theme] body[data-workspace=editor] {
 }
 @media (max-width: 1120px) {
   html[data-theme] body[data-workspace=editor] {
-    & .site-header .topbar-inner { gap: 6px; }
-    & .site-header .top-nav .top-nav-link { padding-inline: 8px !important; font-size: .875rem; }
-    & .site-header .header-actions #login .account-name { display: none; }
     & .layout { grid-template-columns: minmax(0,1fr) 228px !important; width: calc(100% - 28px) !important; gap: 14px !important; }
   }
 }
@@ -114,30 +65,11 @@ html[data-theme] body[data-workspace=editor] {
     & .layout { grid-template-columns: minmax(0,1fr) !important; margin-top: 12px !important; }
     & .global-rail { grid-column: 1 !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; align-items: start; }
     & .global-rail .rail-list { max-height: 13rem; overflow-y: auto; }
-    & .site-header { padding-inline: 12px; }
-    & .site-header .topbar-inner { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 0 8px; }
-    & .site-header .top-nav { grid-column: 1/-1; grid-row: 2; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid #ffffff33; }
-    & .site-header .top-nav .top-nav-link { width: 100%; gap: 5px; min-height: 42px !important; padding: 0 4px !important; }
-    & .site-header #special-menu { inset: 100% 0 auto auto; max-height: calc(100dvh - 110px); }
-    & .site-header #search { width: 100%; max-width: none; min-width: 0; }
-    & .site-header .header-actions { order: 0; width: auto !important; justify-content: end; }
-    & .site-header .topbar-inner { grid-template-columns: auto minmax(0,1fr) max-content; }
-    & .site-header .header-actions :is(#login,#settings,#labs,#change-password):not([hidden]) { min-height: 50px !important; }
   }
 }
 @media (max-width: 640px) {
   html[data-theme] body[data-workspace=editor] {
     --wiki-pad: 16px;
-    & .site-header { position: relative; padding-inline: 8px; }
-    & .site-header .brand { padding: 0; gap: 3px; }
-    & .site-header .brand-name { font-size: 1.05rem; }
-    & .site-header .brand-symbol { width: 24px; height: 24px; flex-basis: 24px; }
-    & .site-header .header-actions :is(#login,#labs,#settings,#change-password):not([hidden]) { width: 36px; padding: 0 !important; }
-    & .site-header .header-actions #login .aon-icon-label { display: none; }
-    & .site-header #search #query { padding-inline: 9px; font-size: 1rem; }
-    & .site-header #search > button { width: 32px; padding: 0; }
-    & .site-header .top-nav .top-nav-link { font-size: .8125rem; gap: 4px; }
-    & .site-header .special-chevron { display: none; }
     & .layout { width: 100% !important; gap: 10px !important; margin: 0 0 24px !important; }
     & #editor-view:not([hidden]) { border: 0 !important; border-bottom: 1px solid var(--wiki-rule) !important; border-radius: 0; }
     & .global-rail { padding-inline: 10px; gap: 10px; grid-template-columns: minmax(0,1fr) !important; }
@@ -147,15 +79,7 @@ html[data-theme] body[data-workspace=editor] {
 @media (max-width: 425px) {
   html[data-theme] body[data-workspace=editor] {
     --wiki-pad: 13px;
-    & .site-header .brand { min-width: 30px; }
-    & .site-header .brand-name { display: none; }
-    & .site-header .brand-symbol { width: 28px; height: 28px; flex-basis: 28px; }
-    & .site-header .top-nav-icon { display: none; }
-    & .site-header .special-chevron { display: block; }
   }
-}
-@media (max-width: 360px) {
-  html[data-theme] body[data-workspace=editor] .site-header .topbar-inner { gap: 0 4px; }
 }
 
 /* The editor uses ordinary document flow. The source grows with the highlight layer. */
@@ -379,9 +303,9 @@ html[data-theme] body[data-workspace=editor] {
 #editor-view .editor-actions :is(#editor-save,#editor-cancel) {
   width: auto !important; min-width: 76px; min-height: 40px !important; padding: 0 20px !important; font-size: .9375rem !important;
 }
-#editor-view .editor-actions #editor-save { background: #007e71 !important; border-color: #007e71 !important; color: white !important; }
+#editor-view .editor-actions #editor-save { background: var(--ui-primary) !important; border-color: var(--ui-primary) !important; color: white !important; }
 #editor-view #editor-save:disabled { opacity: .55; cursor: not-allowed; }
-#editor-view #editor-save:enabled:hover { background: #00675c !important; filter: none; }
+#editor-view #editor-save:enabled:hover { background: var(--ui-pressed) !important; filter: none; }
 #editor-view #editor-save-note { margin: 0 auto 0 0 !important; }
 #editor-view :is(button,summary,input,a):focus-visible { outline: 2px solid var(--wiki-accent) !important; outline-offset: -2px !important; }
 

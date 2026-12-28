@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="google-site-verification" content="XC70o4SpEu-g6fbl-xXCa1grgyoh2YvWFT2ekmdw0lU">
-<meta name="theme-color" content="#111315">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171b20" media="(prefers-color-scheme: dark)">
 <meta name="description" content="아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
 <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
 <meta property="og:type" content="website">
@@ -19,13 +20,13 @@
 <link rel="canonical" href="https://aon.hiakdhs323.workers.dev/">
 <title>아온위키 (AonWiki) | 함께 만드는 지식 백과사전</title>
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
-<link rel="mask-icon" href="aonwiki-mark.svg?v=20261115-private-assets-v1" color="#00a69c">
-<link rel="stylesheet" href="icons.css?v=20261203-wiki-polish-v2">
+<link rel="mask-icon" href="aonwiki-mark.svg?v=20261115-private-assets-v1" color="#1764d6">
+<link rel="stylesheet" href="icons.css?v=20261228-nav">
 <link rel="stylesheet" href="style.css?v=20261129-lucide-icons-link-restore">
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261228-blue-links">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
-<link rel="stylesheet" href="design-system.css?v=20261130-home-refresh">
+<link rel="stylesheet" href="design-system.css?v=20261228-nav">
 <style id="aonwiki-shell-styles">
 /* The reader has no data-workspace. Dialogs get their own tokens when opened from a document. */
 :where(body[data-workspace], #search-view, #dialog[open]) {
@@ -57,19 +58,19 @@
   --ui-shadow: 0 2px 8px rgb(22 37 64 / 3%);
   --ui-float: 0 10px 36px rgb(10 26 50 / 15%), 0 0 0 1px rgb(34 46 65 / 4%);
 }
-html[data-theme] body[data-workspace] {
+html[data-theme] body[data-workspace]:not([data-workspace=search]) {
   min-height: 100dvh;
   background: var(--ui-bg) !important;
   color: var(--ui-ink) !important;
   --aon-focus: var(--ui-blue);
   font: 400 1rem/1.5 var(--ui-font);
   letter-spacing: -.02em;
-  & :is(.site-header, .global-rail, #search-view, #discussion-view, .live-notice) { font-family: var(--ui-font); }
-  & :is(.top-nav-link, .button, .header-actions button, .search-page-submit, .primary-button, .editor-markup-toolbar button) {
+  & :is(.global-rail, #discussion-view, .live-notice) { font-family: var(--ui-font); }
+  & :is(.button, .primary-button, .editor-markup-toolbar button) {
     transition: background-color .16s, color .16s, scale .16s;
   }
-  & :is(.button, .search-page-submit, .primary-button, .editor-markup-toolbar button):enabled:active { scale: .97; }
-  & :is(.site-header, .global-rail, #search-view, #discussion-view) :is(button,a,summary):focus-visible {
+  & :is(.button, .primary-button, .editor-markup-toolbar button):enabled:active { scale: .97; }
+  & :is(.global-rail, #discussion-view) :is(button,a,summary):focus-visible {
     outline: 2px solid var(--ui-blue) !important;
     outline-offset: -2px;
   }
@@ -80,68 +81,6 @@ html[data-theme] body[data-workspace] {
     gap: var(--ui-gap);
     grid-template-columns: minmax(0,1fr) 300px;
   }
-  & .site-header {
-    min-height: 0;
-    padding: 0 var(--ui-edge);
-    border: 0 !important;
-    background: var(--ui-card) !important;
-    box-shadow: none !important;
-  }
-  & .topbar-inner { width: min(var(--ui-width), 100%); max-width: none; min-height: 68px; gap: 20px; }
-  & .site-header .brand { flex-shrink: 0; gap: 6px; }
-  & .site-header .brand-symbol { width: 32px; height: 32px; flex-basis: 32px; }
-  & .site-header .brand-name { color: var(--ui-ink) !important; font: 750 1.3rem/1 var(--ui-font); letter-spacing: -.05em; }
-  & .top-nav { gap: 2px; }
-  & .site-header :is(.top-nav-link, .header-actions .button) {
-    min-height: 44px !important;
-    min-width: 0;
-    gap: 6px;
-    padding: 0 13px !important;
-    border: 0 !important;
-    border-radius: 12px;
-    background: transparent !important;
-    color: var(--ui-sub) !important;
-    box-shadow: none;
-    font: 600 .9375rem/1.3 var(--ui-font);
-    transform: none;
-  }
-  & .top-nav-icon { display: none; }
-  & .site-header :is(.top-nav-link,.header-actions .button):hover {
-    background: var(--ui-fill) !important;
-    color: var(--ui-ink) !important;
-  }
-  & .site-header .top-nav-link:is([aria-current], [aria-expanded=true]) {
-    background: var(--ui-soft-blue) !important; color: var(--ui-blue) !important; font-weight: 700;
-  }
-  & .header-actions { margin-left: auto; gap: 4px; }
-  & .site-header .header-actions #login {
-    background: var(--ui-primary) !important; color: white !important; box-shadow: none;
-  }
-  & .site-header .header-actions #login:hover { background: var(--ui-pressed) !important; }
-  & .site-header .header-actions :is(#settings, #labs, #change-password) { color: var(--ui-muted) !important; }
-  & .header-actions .aon-ui-icon { width: 19px; height: 19px; }
-  & .role-label { background: var(--ui-soft-green); color: var(--ui-green); border: 0; border-radius: 8px; font-size: .8125rem; }
-  & #special-menu {
-    width: min(280px, calc(100vw - 24px)) !important;
-    padding: 8px;
-    border: 0;
-    border-radius: 20px;
-    background: var(--ui-card);
-    box-shadow: var(--ui-float);
-    overscroll-behavior: contain;
-  }
-  & .special-menu button {
-    min-height: 46px; gap: 12px; padding-inline: 14px; border: 0; border-radius: 11px;
-    color: var(--ui-ink); font: 550 .9375rem/1.4 var(--ui-font);
-  }
-  & .special-menu button:is(:hover,:focus-visible) { background: var(--ui-fill); color: var(--ui-blue); }
-  & .special-menu-divider { background: var(--ui-line); margin: 6px 10px; }
-  & .special-menu-icon { width: 19px; height: 19px; color: var(--ui-blue); }
-  & #search { gap: 0; max-width: 320px; margin-left: auto; }
-  & #query, & #search > button { min-height: 44px; border: 0 !important; background: var(--ui-fill) !important; color: var(--ui-sub) !important; }
-  & #query { padding-left: 16px; font: 500 .9375rem/1.4 var(--ui-font); border-radius: 14px 0 0 14px !important; }
-  & #query::placeholder { color: var(--ui-muted) !important; }
-  & #search > button { border-radius: 0 14px 14px 0 !important; }
   & .rail-panel {
     overflow: hidden; border: 0; border-radius: var(--ui-radius); background: var(--ui-card); box-shadow: var(--ui-shadow);
   }
@@ -174,9 +113,6 @@ html[data-theme] body[data-workspace] {
   & .live-notice :is(.button,.live-notice-close) { min-height: 42px; border: 0; border-radius: 12px; background: var(--ui-fill); color: var(--ui-ink); }
   & .live-notice .button-primary { background: var(--ui-primary); color: white; }
 }
-html[data-theme] body[data-workspace=search] .layout { grid-template-columns: minmax(0,1fr); max-width: 820px; }
-body[data-workspace=search] .site-header #search,
-body[data-workspace=search] .global-rail { display: none !important; }
 
 /* Only the index, recent changes and backlinks reuse this element in directory mode. */
 html[data-theme] body[data-workspace=directory] #document-view {
@@ -248,105 +184,21 @@ html[data-theme] body[data-workspace=directory] #document-view {
   }
 }
 @media (max-width: 1000px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .layout { grid-template-columns: minmax(0,1fr); }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor], [data-workspace=search]) .layout { grid-template-columns: minmax(0,1fr); }
   html[data-theme] body:is([data-workspace=discussion],[data-workspace=directory]) .global-rail {
     display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-column: 1; position: static;
   }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .rail-scroll-tools { grid-column: 1/-1; justify-self: center; }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .topbar-inner { gap: 8px; }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .site-header .top-nav-link { padding-inline: 8px !important; }
-}
-.workspace-search-link { display: none; }
-@media (max-width: 1100px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .header-actions :is(#role-label,.account-name) { display: none !important; }
-}
-@media (max-width: 1000px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .site-header #search { display: none !important; }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]) .workspace-search-link {
-    display: inline-grid; place-items: center; min-width: 38px; min-height: 44px; margin-left: auto; color: var(--ui-muted);
-  }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]) .header-actions { margin-left: 0; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor], [data-workspace=search]) .rail-scroll-tools { grid-column: 1/-1; justify-self: center; }
 }
 @media (max-width: 760px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) {
-    padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px));
-    & .site-header { padding-inline: 12px; transform: none; filter: none; backdrop-filter: none; }
-    & .topbar-inner { min-height: 58px; flex-wrap: nowrap; gap: 2px; padding: 2px 0; }
-    & .site-header .brand { gap: 4px; min-width: 38px; min-height: 44px; }
-    & .site-header .brand-name { font-size: 1.125rem; }
-    & .site-header .brand-symbol { width: 27px; height: 27px; flex-basis: 27px; }
-    & .header-actions { order: 2; flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 0; }
-    & .site-header .header-actions #login { flex: none; min-height: 42px !important; padding-inline: 10px !important; font-size: .875rem; }
-    & .site-header .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; flex: none; width: clamp(38px, 11vw, 44px); min-width: 0; padding: 0 !important; justify-content: center; }
-    & .site-header .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
-    & #login .aon-icon-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    &:not([data-workspace=search]) .workspace-search-link {
-      flex: none; order: 1; width: clamp(38px, 11vw, 44px); border-radius: 10px;
-    }
-    & .site-header .top-nav {
-      position: fixed; inset: auto 0 0; z-index: 300; display: grid;
-      grid-template-columns: repeat(4,minmax(0,1fr)); gap: 0;
-      width: 100%; max-width: none; margin: 0;
-      padding: 3px max(8px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left));
-      border: 0; border-top: 1px solid var(--ui-line); border-radius: 0; background: var(--ui-card);
-    }
-    & .site-header .top-nav .top-nav-link {
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-      width: 100%; min-width: 0; min-height: 54px !important; padding: 4px 0 !important;
-      border: 0 !important; border-radius: 8px; background: transparent !important;
-      font-size: .75rem; font-weight: 550; line-height: 1.18; letter-spacing: -.025em;
-    }
-    & .site-header .top-nav-icon, & .site-header #home::before { display: block; flex: none; width: 22px; height: 22px; }
-    & .site-header #home::before { content: ""; background: currentColor; mask: var(--aon-icon-house) center / contain no-repeat; }
-    & .site-header .special-chevron { display: none; }
-    & .site-header .top-nav .top-nav-link:is(.active,[aria-current],[aria-expanded=true]) { background: transparent !important; color: var(--ui-blue) !important; font-weight: 730; }
-    & .site-header .special-dropdown { display: block; min-width: 0; }
-    & .site-header #special-menu {
-      position: fixed !important; top: auto !important; left: auto !important; right: 12px !important;
-      bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important; width: min(380px, 100vw - 24px) !important;
-      max-height: calc(100dvh - 90px - env(safe-area-inset-bottom, 0px)) !important; overflow-y: auto; border-radius: 24px;
-    }
-    & .site-header #special-menu button { min-height: 48px; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor], [data-workspace=search]) {
     & .layout { grid-template-columns: minmax(0,1fr); }
-    &.workspace-typing .top-nav { visibility: hidden; pointer-events: none; }
     &:is([data-workspace=directory], [data-workspace=discussion], [data-workspace=editor]) .global-rail { display: block !important; width: fit-content !important; max-width: 100%; margin: 0 auto !important; }
     &:is([data-workspace=directory], [data-workspace=discussion], [data-workspace=editor]) .global-rail .rail-panel { display: none; }
   }
-  @media (max-width: 395px) {
-    html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]):has(#change-password:not([hidden])) .site-header .brand-name { display: none; }
-  }
-  @media (max-width: 360px) {
-    html[data-theme] body[data-workspace]:not([data-workspace=editor]):has(#change-password:not([hidden])) .site-header .brand-name,
-    html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]) .site-header .brand-name { display: none; }
-  }
-}
-@media (min-width: 901px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) {
-    & .top-nav, & .top-nav-link { flex: none; }
-    & .header-actions #login { max-width: 11rem; }
-    & #login .aon-icon-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    & .site-header #search { flex: 1 1 185px; min-width: 100px; }
-    &:not([data-workspace=search]) .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; padding: 0 !important; }
-    &:not([data-workspace=search]) .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
-  }
-}
-@media (min-width: 901px) and (max-width: 1100px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; padding: 0 !important; }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
-}
-@media (min-width: 761px) and (max-width: 900px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor]) {
-    & .topbar-inner { flex-wrap: nowrap; gap: 6px; padding: 0; }
-    & .top-nav { order: 0; flex: 0 1 auto; flex-wrap: nowrap; }
-    & .site-header .top-nav-link { padding-inline: 8px !important; }
-    & .header-actions { order: 2; flex-wrap: nowrap; }
-    & .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; min-width: 0; padding: 0 !important; }
-    & .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
-    &:not([data-workspace=search]) .workspace-search-link { flex: none; order: 1; width: 44px; }
-  }
 }
 @media (prefers-reduced-motion: reduce) {
-  body[data-workspace] :is(.top-nav-link, button, .button) { transition: none !important; }
+  body[data-workspace] :is(button, .button) { transition: none !important; }
 }
 /* Keep overlay controls separate from the reader underneath them. */
 :is(#dialog, #editor-help)[open] {
@@ -691,29 +543,42 @@ html[data-theme] body[data-workspace=directory] #document-view {
 }
 </script>
 <style id="aonwiki-search-styles">
-#search-view { width: 100%; max-width: none; margin: 0; padding: 0 0 24px; }
-#search-view [hidden], #search-page-form [hidden] { display: none !important; }
-#search-view .search-page,
-#search-view .search-page-heading {
-  display: block;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+/* Search uses the reader's page frame and activity rail. */
+#search-view {
+  --search-link: light-dark(#0275d8, #ec9f19);
+  --search-line: var(--wiki-border);
+  --search-muted: light-dark(#56677d, #b5c2cd);
+  width: 100%; max-width: none; margin: 0; padding: 0;
+  color: var(--wiki-text); font: 400 .9375rem/1.5 var(--ui-font); letter-spacing: -.015em;
+}
+#search-view [hidden] { display: none !important; }
+#search-view .search-page {
+  display: block; overflow: visible; min-width: 0; margin: 0; padding: 22px 24px 30px;
+  border: 1px solid var(--search-line); border-radius: 3px; background: var(--wiki-panel); box-shadow: none;
 }
 #search-view .search-page-heading {
-  padding: var(--ui-pad); border-radius: var(--ui-radius); background: var(--ui-card); box-shadow: var(--ui-shadow);
+  display: block; min-height: 0; margin: 0; padding: 0; overflow: visible; background: transparent;
+  border: 0; border-bottom: 1px solid var(--search-line); border-radius: 0; box-shadow: none;
 }
-#search-heading { margin: 0 0 20px; color: var(--ui-ink); font-weight: 740; font-size: clamp(1.5rem, 3vw, 1.875rem); line-height: 1.3; letter-spacing: -.04em; }
+#search-view .search-result-summary {
+  display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px;
+  margin: 0 0 16px; padding: 0; min-height: 0; border: 0; background: none;
+}
+#search-heading {
+  margin: 0; color: var(--wiki-text); font: 720 1.625rem/1.4 var(--ui-font);
+  letter-spacing: -.04em; overflow-wrap: anywhere; outline: none;
+}
+#search-heading span { color: var(--search-muted); font-size: .68em; font-weight: 500; white-space: nowrap; }
+#search-view #search-result-count {
+  margin: 0; color: var(--search-muted); font-size: .8125rem; font-variant-numeric: tabular-nums;
+}
+#search-view #search-result-count:empty { display: none; }
+#search-view :is(button,a):focus-visible { outline: 2px solid var(--ui-blue); outline-offset: -2px; }
 #search-page-form {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -725,18 +590,18 @@ html[data-theme] body[data-workspace=directory] #document-view {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 2px;
-  padding: 5px;
-  border: 2px solid transparent;
-  border-radius: 18px;
-  background: var(--ui-fill);
+  gap: 0;
+  padding: 0;
+  border: 1px solid light-dark(#bfccdb, #465565);
+  border-radius: 5px;
+  background: var(--wiki-panel);
 }
 #search-page-form .search-input-row:focus-within {
   border-color: var(--ui-blue);
-  box-shadow: 0 0 0 3px var(--ui-soft-blue);
+  box-shadow: 0 0 0 2px var(--ui-soft-blue);
 }
 #search-page-form .search-input-box { display: flex; flex: 1; align-items: center; min-width: 0; padding-left: 14px; }
-#search-page-form .search-input-icon { flex: 0 0 22px; width: 22px; height: 22px; color: var(--ui-blue); }
+#search-page-form .search-input-icon { flex: 0 0 19px; width: 19px; height: 19px; color: var(--ui-muted); }
 #search-page-form #search-page-query {
   width: 100%;
   min-width: 0;
@@ -749,7 +614,7 @@ html[data-theme] body[data-workspace=directory] #document-view {
   background: transparent;
   color: var(--ui-ink);
   box-shadow: none;
-  font: 500 1.0625rem/1.4 var(--ui-font);
+  font: 400 1rem/1.4 var(--ui-font);
 }
 #search-page-query::placeholder { color: var(--ui-muted); }
 #search-page-query::-webkit-search-cancel-button { display: none; }
@@ -761,7 +626,7 @@ html[data-theme] body[data-workspace=directory] #document-view {
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 0;
   background: transparent;
   color: var(--ui-muted);
 }
@@ -769,11 +634,12 @@ html[data-theme] body[data-workspace=directory] #document-view {
 #search-page-form .search-page-submit {
   flex: none;
   width: auto;
-  min-width: 82px;
-  min-height: 44px;
+  min-width: 76px;
   padding: 0 14px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 0 5px 5px 0;
+  margin: -1px;
+  min-height: 46px;
   background: var(--ui-primary);
   color: white;
   font: 650 1rem/1.4 var(--ui-font);
@@ -781,15 +647,15 @@ html[data-theme] body[data-workspace=directory] #document-view {
 #search-page-form .search-page-submit:hover { background: var(--ui-pressed); }
 #search-page-scope {
   display: inline-grid; grid-template-columns: repeat(3,minmax(0,1fr)); justify-self: start;
-  gap: 2px; max-width: 100%; min-width: 0; margin: 0; padding: 3px; border: 0; border-radius: 13px; background: var(--ui-fill);
+  gap: 0; max-width: 100%; min-width: 0; margin: 0 0 -1px; padding: 0; border: 0; background: transparent;
 }
-#search-page-form :is(.search-scope-legend, #search-page-scope input) {
+#search-view #results-heading, #search-page-form :is(.search-scope-legend, #search-page-scope input) {
   position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
 #search-page-scope label { display: block; min-width: 0; margin: 0; cursor: pointer; }
-#search-page-scope label > span { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 4px 12px; border-radius: 10px; color: var(--ui-muted); font-size: .875rem; font-weight: 600; }
-#search-page-scope .aon-ui-icon { flex: none; width: 15px; height: 15px; }
-#search-page-scope input:checked + span { background: var(--ui-card); color: var(--ui-blue); box-shadow: 0 1px 3px rgb(18 35 60 / 14%); }
+#search-page-scope label > span { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 4px 12px; border-bottom: 2px solid transparent; color: var(--ui-muted); font-size: .875rem; font-weight: 600; }
+#search-page-scope label:hover > span { color: var(--ui-blue); }
+#search-page-scope input:checked + span { border-color: var(--ui-blue); color: var(--ui-blue); }
 #search-page-scope input:focus-visible + span { outline: 2px solid var(--ui-blue); outline-offset: -2px; }
 @media (max-width: 560px) { #search-page-scope { width: 100%; } }
 #search-page-form .search-shortcut { display: none; }
@@ -799,109 +665,135 @@ html[data-theme] body[data-workspace=directory] #document-view {
     border: 1px solid var(--ui-line); border-radius: 6px; color: var(--ui-muted); background: var(--ui-card); font: 500 .8125rem/1 system-ui;
   }
 }
-#search-page-form .search-suggestions,
-body[data-workspace] #search .search-suggestions {
+#search-page-form .search-suggestions {
   position: absolute;
   z-index: 30;
   inset: calc(100% + 6px) 0 auto;
   max-height: min(18rem, 42dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px;
-  border: 0;
-  border-radius: 18px;
+  padding: 3px 0;
+  border: 1px solid var(--ui-line);
+  border-radius: 5px;
   background: var(--ui-card);
   box-shadow: var(--ui-float);
 }
-:is(#search-page-form, body[data-workspace] #search) .search-suggestions [role=option] {
+#search-page-form .search-suggestions [role=option] {
   display: flex; align-items: center; justify-content: start; gap: 10px;
   width: 100%; height: auto; min-height: 44px; padding: 7px 10px;
-  border: 0 !important; border-radius: 8px !important;
+  border: 0 !important; border-radius: 0 !important;
   background: transparent !important; color: var(--ui-ink) !important;
   font: inherit; font-size: .9375rem; text-align: left; text-decoration: none;
 }
-:is(#search-page-form, body[data-workspace] #search) .search-suggestions [role=option]:is(:hover,[aria-selected=true]) { background: var(--ui-fill) !important; }
-:is(#search-page-form, body[data-workspace] #search) .search-suggestion-title { flex: 1; min-width: 0; color: var(--ui-ink); overflow-wrap: anywhere; white-space: normal; }
-:is(#search-page-form, body[data-workspace] #search) .search-suggestions .search-suggestion-more { border-top: 1px solid var(--ui-line) !important; border-radius: 0 !important; color: var(--ui-blue) !important; }
-:is(#search-page-form, body[data-workspace] #search) .search-suggestions .aon-ui-icon { flex-shrink: 0; color: var(--ui-muted); }
-#search-view .search-page-body, #search-start { margin: var(--ui-gap) 0 0; padding: 0; }
-#search-view .search-result-summary { display: flex; flex-flow: row wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; min-height: 0; margin: 26px 0 14px; padding: 0 6px; border: 0; }
-#search-view .search-result-summary h2 { margin: 0; color: var(--ui-ink); font-size: 1.25rem; }
-#search-view #search-result-count { margin: 0; color: var(--ui-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
-#search-view .search-result-groups { display: grid; gap: var(--ui-gap); }
-#search-view :is(.search-result-group, .search-empty-state) {
-  margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: var(--ui-radius); background: var(--ui-card); box-shadow: var(--ui-shadow);
+#search-page-form .search-suggestions [role=option]:is(:hover,[aria-selected=true]) { background: var(--ui-fill) !important; }
+#search-page-form .search-suggestion-title { flex: 1; min-width: 0; color: var(--ui-ink); overflow-wrap: anywhere; white-space: normal; }
+#search-page-form .search-suggestions .search-suggestion-more { border-top: 1px solid var(--ui-line) !important; border-radius: 0 !important; color: var(--ui-blue) !important; }
+#search-page-form .search-suggestions .aon-ui-icon { flex-shrink: 0; color: var(--ui-muted); }
+#search-view .search-page-body { margin: 0; padding: 0; }
+#search-start ul { margin: 12px 0 0; padding-left: 1.5em; line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; }
+#search-start li + li { margin-top: 5px; }
+#search-view .search-result-groups { display: block; margin: 0; padding: 0; }
+#search-view .search-result-group {
+  display: block; margin: 21px 0 0; padding: 0; overflow: visible;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
-#search-view .search-result-group-heading { margin: 0; min-height: 0; padding: 22px var(--ui-pad) 4px; border: 0; background: transparent; color: var(--ui-ink); font-size: 1.125rem; font-weight: 700; }
-#search-view .search-result-list { padding: 0 calc(var(--ui-pad) - 12px) 12px; }
-#search-view .search-result-row { display: flex; position: relative; align-items: flex-start; gap: 14px; min-height: 64px; margin: 0; padding: 16px 12px; border: 0; border-radius: 16px; }
+#search-view .search-result-group-heading {
+  display: block; min-height: 0; margin: 0; padding: 0 0 6px;
+  border: 0; border-bottom: 1px solid var(--search-line);
+  background: transparent; color: var(--wiki-text); font-size: 1.125rem; font-weight: 680;
+}
+#search-view .search-result-list { margin: 0; padding: 0; }
+#search-view .search-result-row {
+  display: flex; align-items: center; gap: 12px; min-height: 0; margin: 0; padding: 12px 0;
+  border: 0; border-bottom: 1px solid var(--ui-line); border-radius: 0; background: transparent;
+}
 #search-view .search-result-row:last-child { border-bottom: 0; }
-#search-view :is(.search-result-icon,.search-file-preview) { display: grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px; margin-top: 1px; border: 0; border-radius: 14px; background: var(--ui-fill); color: var(--ui-muted); }
-#search-view .search-exact .search-result-icon { background: var(--ui-soft-blue); color: var(--ui-blue); }
-#search-view :is(.search-result-icon.is-category,.search-file-preview) { background: var(--ui-soft-green); color: var(--ui-green); }
-#search-view .search-file-preview { position: relative; overflow: hidden; }
-#search-view .search-file-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-#search-view .search-result-main { display: block; flex: 1; min-width: 0; }
-#search-view .search-result-title { color: var(--ui-ink); font-size: 1.0625rem; font-weight: 680; line-height: 1.45; overflow-wrap: anywhere; text-decoration: none; }
-#search-view .search-result-title::after { position: absolute; inset: 0; content: ""; }
-#search-view .search-result-row:is(:hover,:focus-within) .search-result-title { color: var(--ui-blue); }
-#search-view .search-result-snippet { display: -webkit-box; margin: 4px 0; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--ui-sub); font-size: .9375rem; line-height: 1.55; overflow-wrap: anywhere; }
-#search-view .search-result-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px; margin-top: 3px; color: var(--ui-muted); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+#search-view .search-result-main {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline;
+  flex: 1; gap: 3px 14px; min-width: 0;
+}
+#search-view .search-result-title {
+  grid-column: 1; grid-row: 1; width: fit-content; max-width: 100%;
+  color: var(--search-link); font-size: 1.0625rem; font-weight: 560; line-height: 1.45;
+  overflow-wrap: anywhere; white-space: normal; text-decoration: none;
+}
+#search-view .search-result-title:hover { text-decoration: underline; }
+#search-view .search-result-snippet {
+  display: -webkit-box; grid-column: 1/-1; max-width: none; margin: 0;
+  overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  color: var(--wiki-text); font-size: .9375rem; line-height: 1.65; overflow-wrap: anywhere;
+}
+#search-view .search-result-meta {
+  display: flex; grid-column: 2; grid-row: 1; flex-wrap: wrap; align-items: baseline;
+  gap: 1px 7px; margin: 0; color: var(--search-muted); font-size: .8125rem;
+  line-height: 1.5; overflow-wrap: anywhere;
+}
 #search-view .search-result-meta span + time::before { content: "·"; margin-right: 7px; }
 #search-view .search-result-meta time { font-variant-numeric: tabular-nums; }
-#search-view .search-result-meta .search-reason { font-weight: 580; }
 #search-view .search-exact .search-reason { color: var(--ui-blue); }
-#search-view .search-file-aliases { display: block; }
-:is(#search-view, #search-page-form, body[data-workspace] #search) .search-match { padding: 0; border-radius: 2px; background: var(--ui-soft-blue); color: var(--ui-blue); }
-#search-view .search-empty-state { display: grid; justify-items: center; gap: 5px; padding: 44px 16px; text-align: center; }
-#search-view .search-empty-icon { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 10px; border: 0; border-radius: 22px; background: var(--ui-soft-blue); color: var(--ui-blue); }
-#search-view .search-empty-state h3 { margin: 0; color: var(--ui-ink); font-size: 1.0625rem; }
-#search-view :is(.search-empty-state p, .search-result-note) { margin: 0; color: var(--ui-muted); font-size: .875rem; }
-#search-view :is(.search-create-link,.search-load-more,.search-retry) { min-height: 44px; margin: 10px auto 0; padding: 8px 14px; border: 0; border-radius: 10px; background: var(--ui-soft-blue); color: var(--ui-blue); font-size: .9375rem; }
-#search-view .search-load-more { width: 100%; }
-#search-view .search-result-row:hover { background: var(--ui-paper-edge); }
-#search-view .search-result-icon .aon-ui-icon { width: 21px; height: 21px; }
-#search-view .search-empty-icon .aon-ui-icon { width: 28px; height: 28px; }
-#search-view .search-create-link {
-  display: block; min-height: 50px; margin: 16px auto 0; padding-inline: 20px; border-radius: 14px;
-  background: var(--ui-primary); color: white; font-weight: 650;
+#search-view .search-file-preview {
+  display: grid; place-items: center; position: relative; overflow: hidden; flex: 0 0 45px;
+  width: 45px; height: 40px; border: 1px solid var(--search-line); border-radius: 3px;
+  background: var(--ui-paper-edge); color: var(--search-muted);
 }
-#search-view .search-load-more { margin: 16px 0 0; min-height: 52px; border-radius: 15px; font-weight: 650; }
-@media (max-width: 560px) {
-  #search-page-form .search-input-row { padding: 4px; border-radius: 16px; }
-  #search-page-form .search-input-box { padding-left: 8px; }
+#search-view .search-file-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#search-view .search-file-aliases { display: block; grid-column: 1/-1; grid-row: auto; }
+#search-view .search-match { padding: 0; color: inherit; font-weight: 750; background: transparent; }
+#search-view .search-result-snippet .search-match { background: var(--ui-soft-blue); }
+#search-view .search-empty-state {
+  display: block; margin: 0; padding: 30px 0 12px;
+  border: 0; border-radius: 0; background: none; text-align: left;
+}
+#search-view .search-empty-state h3 { margin: 0 0 5px; color: var(--wiki-text); font-size: 1.0625rem; }
+#search-view :is(.search-empty-state p, .search-result-note) { margin: 0; color: var(--search-muted); font-size: .9rem; }
+#search-view :is(.search-create-link,.search-load-more,.search-retry) {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; min-height: 40px;
+  margin: 10px 0 0; padding: 7px 15px; border: 1px solid var(--wiki-border-strong);
+  border-radius: 4px; background: var(--wiki-panel); color: var(--ui-blue); font-size: .9375rem;
+}
+#search-view .search-create-link { border-color: var(--ui-primary); background: var(--ui-primary); color: white; }
+#search-view .search-load-more { display: flex; margin: 20px auto 0; }
+#search-view :is(.search-load-more,.search-retry):hover { background: var(--ui-fill); }
+#search-view .search-create-link:hover { background: var(--ui-pressed); }
+@media (max-width: 640px) {
+  #search-view .search-page { padding: 16px 13px 24px; }
+  #search-view .search-result-summary { margin-bottom: 13px; }
+  #search-heading { font-size: 1.375rem; }
+  #search-page-form .search-input-box { padding-left: 9px; }
   #search-page-form #search-page-query { padding-inline: 8px; font-size: 1rem; }
-  #search-page-form .search-page-submit { min-width: 58px; padding-inline: 10px; border-radius: 12px; }
-  #search-page-form .search-input-icon { width: 19px; height: 19px; flex-basis: 19px; }
+  #search-page-form .search-page-submit { min-width: 58px; padding-inline: 10px; }
   #search-page-scope label > span { padding-inline: 4px; }
-  #search-view .search-result-row { gap: 10px; padding-block: 14px; }
-  #search-view :is(.search-result-icon,.search-file-preview) { width: 34px; height: 34px; flex-basis: 34px; border-radius: 12px; }
-  #search-view .search-result-icon .aon-ui-icon { width: 18px; height: 18px; }
+  #search-view .search-result-group { margin-top: 16px; }
+  #search-view .search-result-row { gap: 10px; padding-block: 11px; }
+  #search-view .search-result-main { display: flex; flex-direction: column; gap: 3px; }
+  #search-view .search-result-title { font-size: 1rem; }
+  #search-view .search-result-snippet { -webkit-line-clamp: 3; font-size: .875rem; }
+  #search-view .search-result-meta { font-size: .78rem; }
 }
 @media (max-width: 390px) {
   #search-page-form #search-page-query::placeholder { font-size: .875rem; }
-  #search-page-form .search-input-box { padding-left: 4px; }
-  #search-page-scope .aon-ui-icon { display: none; }
+  #search-page-form .search-input-box { padding-left: 6px; }
 }
 </style>
 </head>
 <body>
-<header class="site-header">
+<header id="wiki-header" class="site-header">
   <div class="topbar-inner">
-    <a class="brand" href="/" aria-label="AonWiki 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261115-private-assets-v1" alt=""><span class="brand-name">AonWiki</span></a>
+    <a id="home" class="brand" href="/" aria-label="아온위키 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261115-private-assets-v1" alt=""><span class="brand-name">아온위키</span></a>
     <nav class="top-nav" aria-label="주요 메뉴">
-      <button id="home" class="top-nav-link active" type="button">대문</button>
       <button id="recent-changes" class="top-nav-link" type="button"><span class="aon-ui-icon top-nav-icon" data-aon-icon="clock" aria-hidden="true"></span> 최근 변경</button>
       <a class="top-nav-link" href="#/discussions"><span class="aon-ui-icon top-nav-icon" data-aon-icon="messages-square" aria-hidden="true"></span> 최근 토론</a>
       <div class="special-dropdown">
         <button id="special-menu-toggle" class="top-nav-link special-menu-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="special-menu">
-          <span class="aon-ui-icon special-trigger-icon top-nav-icon" data-aon-icon="layout-grid" aria-hidden="true"></span><span>특수 기능</span><span class="aon-ui-icon special-chevron" data-aon-icon="chevron-down" aria-hidden="true"></span>
+          <span class="aon-ui-icon top-nav-icon" data-aon-icon="toolbox" aria-hidden="true"></span><span>특수 기능</span><span class="aon-ui-icon special-chevron" data-aon-icon="chevron-down" aria-hidden="true"></span>
         </button>
         <div id="special-menu" class="special-menu" role="menu" aria-label="특수 기능" hidden>
           <button type="button" role="menuitem" data-special-action="board"><span class="aon-ui-icon special-menu-icon" data-aon-icon="messages-square" aria-hidden="true"></span><span>게시판</span></button>
+          <button id="new" type="button" role="menuitem"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span><span>새 문서</span></button>
+          <button id="categories" type="button" role="menuitem"><span class="aon-ui-icon special-menu-icon" data-aon-icon="folder" aria-hidden="true"></span><span>분류</span></button>
           <button type="button" role="menuitem" data-special-action="upload"><span class="aon-ui-icon special-menu-icon" data-aon-icon="upload" aria-hidden="true"></span><span>파일 올리기</span></button>
           <div class="special-menu-divider" role="separator"></div>
-          <button type="button" role="menuitem" data-special-type="missing"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>작성에 필요한 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="missing"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>작성이 필요한 문서</span></button>
           <button type="button" role="menuitem" data-special-type="orphan"><span class="aon-ui-icon special-menu-icon" data-aon-icon="link-2" aria-hidden="true"></span><span>고립된 문서</span></button>
           <button type="button" role="menuitem" data-special-type="orphan-categories"><span class="aon-ui-icon special-menu-icon" data-aon-icon="layout-grid" aria-hidden="true"></span><span>고립된 분류</span></button>
           <button type="button" role="menuitem" data-special-type="uncategorized"><span class="aon-ui-icon special-menu-icon" data-aon-icon="archive" aria-hidden="true"></span><span>분류가 되지 않은 문서</span></button>
@@ -909,27 +801,31 @@ body[data-workspace] #search .search-suggestions {
           <button type="button" role="menuitem" data-special-type="short"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>내용이 짧은 문서</span></button>
           <button type="button" role="menuitem" data-special-type="long"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>내용이 긴 문서</span></button>
           <button type="button" role="menuitem" data-special-type="blocked"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shield-check" aria-hidden="true"></span><span>차단 내역</span></button>
-          <button type="button" role="menuitem" data-special-action="random"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shuffle" aria-hidden="true"></span><span>Random Page</span></button>
-          <button type="button" role="menuitem" data-special-action="settings" hidden><span class="aon-ui-icon special-menu-icon" data-aon-icon="settings" aria-hidden="true"></span><span>설정</span></button>
-          <button type="button" role="menuitem" data-special-action="labs" hidden><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-code" aria-hidden="true"></span><span>엔진 정보</span></button>
+          <button type="button" role="menuitem" data-special-action="random"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shuffle" aria-hidden="true"></span><span>임의 문서</span></button>
           <button type="button" role="menuitem" data-special-action="license"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-badge" aria-hidden="true"></span><span>라이선스</span></button>
         </div>
       </div>
     </nav>
-    <form id="search" class="searchbar" role="search"><input id="query" type="search" placeholder="문서 검색" aria-label="문서 검색" autocomplete="off" enterkeyhint="search"><button type="submit" aria-label="검색"><span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span></button></form>
-    <a class="workspace-search-link" href="/Search" aria-label="위키 검색"><span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span></a>
+    <form id="search" class="searchbar" role="search">
+      <button id="random-page" type="button" aria-label="임의 문서" title="임의 문서"><span class="aon-ui-icon" data-aon-icon="dices" aria-hidden="true"></span></button>
+      <input id="query" name="q" type="search" placeholder="여기에서 검색" aria-label="문서 검색" aria-keyshortcuts="/" autocomplete="off" enterkeyhint="search">
+      <button id="search-submit" type="submit" formaction="/Search" aria-label="검색" title="전체 검색"><span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span></button>
+      <button id="search-go" type="button" aria-label="문서로 이동" title="문서로 이동"><span class="aon-ui-icon" data-aon-icon="arrow-right" aria-hidden="true"></span></button>
+    </form>
     <nav class="header-actions" aria-label="계정 및 설정">
-      <span id="role-label" class="role-label" hidden></span>
-      <button id="change-password" class="button button-plain" type="button" hidden>비밀번호</button>
-      <button id="login" class="button button-plain" type="button">로그인</button>
-      <button id="settings" class="button button-plain" type="button" title="API 설정">설정</button>
-      <button id="labs" class="button button-plain" type="button" title="나무마크 엔진 정보">엔진 정보</button>
+      <button id="account-toggle" type="button" aria-label="계정 및 설정" title="계정 및 설정" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
+        <span class="aon-ui-icon" data-aon-icon="circle-user-round" aria-hidden="true"></span>
+      </button>
+      <div id="account-menu" hidden>
+        <div class="account-info"><strong id="account-name">비로그인</strong><span id="role-label" hidden></span></div>
+        <div role="menu" aria-label="계정 및 설정">
+          <button id="settings" role="menuitem" type="button">설정</button>
+          <button id="labs" role="menuitem" type="button">엔진 정보</button>
+          <button id="change-password" role="menuitem" type="button" hidden>비밀번호 변경</button>
+          <button id="login" role="menuitem" type="button">로그인</button>
+        </div>
+      </div>
     </nav>
-    <div class="legacy-nav-actions" hidden>
-      <button id="categories" type="button">분류</button>
-      <button id="new" type="button">새 문서</button>
-      <button id="random-page" type="button">임의 문서</button>
-    </div>
   </div>
 </header>
 <div class="layout">
@@ -938,7 +834,10 @@ body[data-workspace] #search .search-suggestions {
     <section id="search-view" class="search-view" aria-labelledby="search-heading" hidden>
       <div class="search-page">
         <header class="search-page-heading">
-          <h1 id="search-heading">위키 검색</h1>
+          <div class="search-result-summary">
+            <h1 id="search-heading" tabindex="-1">검색</h1>
+            <p id="search-result-count" role="status"></p>
+          </div>
           <form id="search-page-form" class="search-page-form" action="/Search" role="search" aria-label="위키 검색">
             <div class="search-input-row">
               <div class="search-input-box">
@@ -953,18 +852,22 @@ body[data-workspace] #search .search-suggestions {
             </div>
             <fieldset id="search-page-scope">
               <legend class="search-scope-legend">검색 범위</legend>
-              <label><input type="radio" name="scope" value="all" checked><span><i class="aon-ui-icon" data-aon-icon="layout-grid" aria-hidden="true"></i>전체</span></label>
-              <label><input type="radio" name="scope" value="title"><span><i class="aon-ui-icon" data-aon-icon="file-text" aria-hidden="true"></i>문서 제목</span></label>
-              <label><input type="radio" name="scope" value="files"><span><i class="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true"></i>파일</span></label>
+              <label><input type="radio" name="scope" value="all" checked><span>전체</span></label>
+              <label><input type="radio" name="scope" value="title"><span>문서 제목</span></label>
+              <label><input type="radio" name="scope" value="files"><span>파일</span></label>
             </fieldset>
           </form>
         </header>
-        <div id="search-start" hidden></div>
+        <section id="search-start" class="search-result-group" hidden>
+          <h2 class="search-result-group-heading">검색 방법</h2>
+          <ul>
+            <li><strong>전체</strong>에서 문서 제목과 본문, 파일 이름을 함께 검색합니다.</li>
+            <li><strong>문서 제목</strong>에서는 띄어쓰기를 다르게 입력해도 같은 제목을 찾을 수 있습니다.</li>
+            <li><strong>파일</strong>에서는 현재 이름과 이전 이름으로 파일을 찾을 수 있습니다.</li>
+          </ul>
+        </section>
         <div id="search-results" class="search-page-body" hidden>
-          <div class="search-result-summary">
-            <h2 id="results-heading" tabindex="-1">검색 결과</h2>
-            <p id="search-result-count" role="status"></p>
-          </div>
+          <h2 id="results-heading">검색 결과</h2>
           <div id="search-result-groups" class="search-result-groups"></div>
           <button id="search-create-page" type="button" class="search-create-link" hidden>새 문서 만들기</button>
           <p id="search-more-status" class="search-result-note" role="status" hidden></p>
@@ -973,7 +876,6 @@ body[data-workspace] #search .search-suggestions {
       </div>
       <template id="search-state-template">
         <div class="search-empty-state">
-          <span class="search-empty-icon" aria-hidden="true"></span>
           <h3></h3>
           <p></p>
           <div class="search-state-actions"></div>
@@ -1007,11 +909,11 @@ body[data-workspace] #search .search-suggestions {
     <!-- editor:start -->
     <section id="editor-view" class="editor-view" hidden="">
 <style id="aonwiki-editor-styles">
-/* Compact wiki navigation and activity rail while editing. */
+/* Document layout and activity rail while editing. */
 html[data-theme] body[data-workspace=editor] {
-  --wiki-accent: light-dark(#008678, #56d3bd);
-  --wiki-bar: light-dark(#008f80, #09665f);
-  --wiki-tint: light-dark(#edf9f6, #173a38);
+  --wiki-accent: light-dark(#1764d6, #88bcff);
+  --wiki-bar: light-dark(#196ce2, #78adfa);
+  --wiki-tint: light-dark(#e8f3ff, #223d60);
   --wiki-link-ink: light-dark(#0275d8, #ec9f19);
   --wiki-edge: light-dark(#cdd3d9, #475055);
   --wiki-rule: light-dark(#dee2e6, #394045);
@@ -1026,52 +928,6 @@ html[data-theme] body[data-workspace=editor] {
   letter-spacing: -.015em;
   background: light-dark(#f2f3f4, #15191c) !important;
   color: var(--wiki-ink) !important;
-
-  & .site-header {
-    padding-inline: 20px;
-    background: var(--wiki-bar) !important;
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-  & .topbar-inner {
-    display: flex; align-items: center; flex-wrap: nowrap; width: min(100%, var(--wiki-width));
-    gap: 12px; min-height: 54px; padding: 0; margin-inline: auto;
-  }
-  & .site-header .brand { flex: none; min-width: 0; padding: 0 6px 0 0; gap: 6px; }
-  & .site-header .brand-name { font-size: 1.3rem; letter-spacing: -.04em; color: white !important; }
-  & .site-header .brand-symbol { width: 28px; height: 28px; flex-basis: 28px; filter: brightness(0) invert(1); }
-  & .site-header .top-nav { position: static; order: 0; flex: none; display: flex; flex-wrap: nowrap; align-items: center; width: auto; gap: 0; padding: 0; margin: 0; border: 0; background: none; }
-  & .site-header .top-nav .top-nav-link, & .site-header .header-actions :is(#settings,#login,#labs,#change-password):not([hidden]) {
-    display: inline-flex; align-items: center; justify-content: center; min-height: 54px !important; min-width: 0;
-    padding: 0 12px !important; gap: 6px; border: 0 !important; border-radius: 0 !important;
-    background: transparent !important; color: white !important; box-shadow: none;
-    font: 550 .9375rem/1.25 var(--ui-font); white-space: nowrap; text-decoration: none;
-  }
-  & .site-header .top-nav .top-nav-link:is(:hover,:focus-visible,[aria-current],[aria-expanded=true]),
-  & .site-header .header-actions :is(#settings,#login,#labs,#change-password):is(:hover,:focus-visible) {
-    background: #002a2a30 !important;
-  }
-  & .site-header :is(.brand,.top-nav-link,.header-actions button):focus-visible { outline: 2px solid white !important; }
-  & .site-header .top-nav-icon { display: block; width: 17px; height: 17px; color: inherit !important; }
-  & .site-header .special-chevron { width: 14px; height: 14px; }
-  & #special-menu { padding: 5px; border-radius: 5px; border: 1px solid var(--wiki-rule); }
-  & #special-menu button { padding-inline: 10px; min-height: 36px; font-size: .875rem; border-radius: 3px; }
-  & .special-menu-icon { color: var(--wiki-accent); }
-  & .header-actions { flex: none; flex-wrap: nowrap; gap: 0; margin-left: 0; }
-  & .site-header .header-actions :is(#settings,#labs,#change-password):not([hidden]) { width: 38px; padding: 0 !important; }
-  & .header-actions :is(#settings,#labs,#change-password) .aon-icon-label,
-  & .site-header :is(#role-label, .workspace-search-link) { display: none !important; }
-  & .header-actions #login .aon-icon-label { max-width: 145px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  & .site-header #search {
-    display: flex !important; flex: 1 1 245px; min-width: 120px; max-width: 310px; order: 0;
-    margin: 0 0 0 auto; padding: 0; border: 0; background: transparent;
-  }
-  & .site-header #search :is(#query, button[type=submit]) {
-    height: 34px; min-height: 34px; border: 0 !important; background: var(--wiki-surface) !important; color: var(--wiki-ink) !important;
-  }
-  & .site-header #search #query { flex: 1; width: 0; min-width: 0; border-radius: 4px 0 0 4px !important; font: 400 .9rem/1.4 var(--ui-font); padding-inline: 12px; }
-  & .site-header #search #query:focus { outline: 2px solid var(--wiki-accent); outline-offset: -3px; }
-  & .site-header #search > button { width: 38px; border-radius: 0 4px 4px 0 !important; color: var(--wiki-quiet) !important; }
 
   & .layout {
     display: grid !important; grid-template-columns: minmax(0,1fr) 264px !important;
@@ -1112,9 +968,6 @@ html[data-theme] body[data-workspace=editor] {
 }
 @media (max-width: 1120px) {
   html[data-theme] body[data-workspace=editor] {
-    & .site-header .topbar-inner { gap: 6px; }
-    & .site-header .top-nav .top-nav-link { padding-inline: 8px !important; font-size: .875rem; }
-    & .site-header .header-actions #login .account-name { display: none; }
     & .layout { grid-template-columns: minmax(0,1fr) 228px !important; width: calc(100% - 28px) !important; gap: 14px !important; }
   }
 }
@@ -1123,30 +976,11 @@ html[data-theme] body[data-workspace=editor] {
     & .layout { grid-template-columns: minmax(0,1fr) !important; margin-top: 12px !important; }
     & .global-rail { grid-column: 1 !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; align-items: start; }
     & .global-rail .rail-list { max-height: 13rem; overflow-y: auto; }
-    & .site-header { padding-inline: 12px; }
-    & .site-header .topbar-inner { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 0 8px; }
-    & .site-header .top-nav { grid-column: 1/-1; grid-row: 2; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid #ffffff33; }
-    & .site-header .top-nav .top-nav-link { width: 100%; gap: 5px; min-height: 42px !important; padding: 0 4px !important; }
-    & .site-header #special-menu { inset: 100% 0 auto auto; max-height: calc(100dvh - 110px); }
-    & .site-header #search { width: 100%; max-width: none; min-width: 0; }
-    & .site-header .header-actions { order: 0; width: auto !important; justify-content: end; }
-    & .site-header .topbar-inner { grid-template-columns: auto minmax(0,1fr) max-content; }
-    & .site-header .header-actions :is(#login,#settings,#labs,#change-password):not([hidden]) { min-height: 50px !important; }
   }
 }
 @media (max-width: 640px) {
   html[data-theme] body[data-workspace=editor] {
     --wiki-pad: 16px;
-    & .site-header { position: relative; padding-inline: 8px; }
-    & .site-header .brand { padding: 0; gap: 3px; }
-    & .site-header .brand-name { font-size: 1.05rem; }
-    & .site-header .brand-symbol { width: 24px; height: 24px; flex-basis: 24px; }
-    & .site-header .header-actions :is(#login,#labs,#settings,#change-password):not([hidden]) { width: 36px; padding: 0 !important; }
-    & .site-header .header-actions #login .aon-icon-label { display: none; }
-    & .site-header #search #query { padding-inline: 9px; font-size: 1rem; }
-    & .site-header #search > button { width: 32px; padding: 0; }
-    & .site-header .top-nav .top-nav-link { font-size: .8125rem; gap: 4px; }
-    & .site-header .special-chevron { display: none; }
     & .layout { width: 100% !important; gap: 10px !important; margin: 0 0 24px !important; }
     & #editor-view:not([hidden]) { border: 0 !important; border-bottom: 1px solid var(--wiki-rule) !important; border-radius: 0; }
     & .global-rail { padding-inline: 10px; gap: 10px; grid-template-columns: minmax(0,1fr) !important; }
@@ -1156,15 +990,7 @@ html[data-theme] body[data-workspace=editor] {
 @media (max-width: 425px) {
   html[data-theme] body[data-workspace=editor] {
     --wiki-pad: 13px;
-    & .site-header .brand { min-width: 30px; }
-    & .site-header .brand-name { display: none; }
-    & .site-header .brand-symbol { width: 28px; height: 28px; flex-basis: 28px; }
-    & .site-header .top-nav-icon { display: none; }
-    & .site-header .special-chevron { display: block; }
   }
-}
-@media (max-width: 360px) {
-  html[data-theme] body[data-workspace=editor] .site-header .topbar-inner { gap: 0 4px; }
 }
 
 /* The editor uses ordinary document flow. The source grows with the highlight layer. */
@@ -1388,9 +1214,9 @@ html[data-theme] body[data-workspace=editor] {
 #editor-view .editor-actions :is(#editor-save,#editor-cancel) {
   width: auto !important; min-width: 76px; min-height: 40px !important; padding: 0 20px !important; font-size: .9375rem !important;
 }
-#editor-view .editor-actions #editor-save { background: #007e71 !important; border-color: #007e71 !important; color: white !important; }
+#editor-view .editor-actions #editor-save { background: var(--ui-primary) !important; border-color: var(--ui-primary) !important; color: white !important; }
 #editor-view #editor-save:disabled { opacity: .55; cursor: not-allowed; }
-#editor-view #editor-save:enabled:hover { background: #00675c !important; filter: none; }
+#editor-view #editor-save:enabled:hover { background: var(--ui-pressed) !important; filter: none; }
 #editor-view #editor-save-note { margin: 0 auto 0 0 !important; }
 #editor-view :is(button,summary,input,a):focus-visible { outline: 2px solid var(--wiki-accent) !important; outline-offset: -2px !important; }
 
@@ -1498,5 +1324,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261228-wiki"></script>
+<script type="module" src="app.bundle.js?v=20261228-wiki-nav"></script>
 </body></html>
