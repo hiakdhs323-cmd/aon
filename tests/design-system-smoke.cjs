@@ -71,6 +71,12 @@ assert.ok(deployWorkflow.includes("design-system.css"),
 assert.ok(deployWorkflow.includes("node tests/design-system-smoke.cjs"),
   "the Worker deployment workflow must run the design-system regression test");
 
+// The Worker runs before the static asset binding, including for CSS and scripts.
+const servedAssets = JSON.parse(worker.match(/const staticFiles = new Set\((\[[^;]+\])\);/)?.[1] || "[]");
+for (const [, asset] of html.matchAll(/(?:href|src)="([a-zA-Z0-9./_-]+\.(?:css|js|svg|png))(?:\?[^"]*)?"/g)) {
+  assert.ok(servedAssets.includes(asset.replace(/^\//, "")), `Worker cannot serve the linked asset ${asset}`);
+}
+
 const rewriteStart = worker.indexOf("function rewriteFrontendAssets(");
 const rewriteEnd = worker.indexOf("const FRONTEND_TRANSIENT_STATUSES", rewriteStart);
 assert.ok(rewriteStart >= 0 && rewriteEnd > rewriteStart,
