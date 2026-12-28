@@ -2183,16 +2183,18 @@ export default {
         if (pageTitle) { conditions.push("page_title = ?"); values.push(pageTitle); }
         if (status !== "all") { conditions.push("status = ?"); values.push(status); }
         if (query) {
-          const terms = [...new Set(query.split(/\\s+/).filter(Boolean))].slice(0, 6);
+          const terms = [...new Set(query.split(/\s+/u).filter(Boolean))].slice(0, 6);
           for (const term of terms) {
-            const pattern = "%" + term.replace(/[\\\\%_]/g, "") + "%";
-            conditions.push("(title LIKE ? OR body LIKE ?)");
+            const pattern = "%" + term.replace(/[\\%_]/g, "\\$&") + "%";
+            conditions.push("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')");
             values.push(pattern, pattern);
           }
         }
         const where = conditions.join(" AND ");
+        const order = url.searchParams.get("sort") === "oldest"
+          ? "last_post_at ASC, id ASC" : "last_post_at DESC, id DESC";
         const [items, count] = await Promise.all([
-          env.DB.prepare("SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status FROM discussions WHERE " + where + " ORDER BY last_post_at DESC, id DESC LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
+          env.DB.prepare("SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status FROM discussions WHERE " + where + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM discussions WHERE " + where).bind(...values).first()
         ]);
         return response({ discussions: items.results || [], total: Number(count?.total || 0), limit, offset, pageTitle, query, status }, 200, cors);
@@ -2516,6 +2518,23 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         if (!(columns.results || []).some(column => column.name === "summary")) {
           await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
         }
+        // Only the changes page needs a diff. Keep the site-wide rail on the small metadata query.
+        if (url.searchParams.get("details") === "1") {
+          await ensurePageAliasSchema(env);
+          const result = await env.DB.prepare(`
+            SELECT r.id, r.title, r.editor, r.created_at, r.summary,
+                   prev.id AS previous_id, length(r.content) - coalesce(length(prev.content), 0) AS delta,
+                   (SELECT a.alias FROM page_aliases a
+                     WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
+              FROM revisions r
+              LEFT JOIN revisions prev ON prev.id = (
+                SELECT p.id FROM revisions p
+                 WHERE p.title = r.title AND p.id < r.id ORDER BY p.id DESC LIMIT 1
+              )
+             ORDER BY r.id DESC LIMIT 200
+          `).all();
+          return response({ changes: result.results || [] }, 200, cors);
+        }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions ORDER BY id DESC LIMIT 200").all();
         return response({ changes: result.results || [] }, 200, cors);
       }
@@ -2787,7 +2806,9 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
           await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 50").bind(title).all();
-        return response({ revisions: result.results || [] }, 200, cors);
+        const viewer = await currentUser(request, env);
+        const canRestore = Boolean(viewer) && !(await checkPageEditPermission(env, viewer, title));
+        return response({ revisions: result.results || [], canRestore }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));

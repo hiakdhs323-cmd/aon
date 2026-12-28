@@ -58,7 +58,7 @@
   --ui-shadow: 0 2px 8px rgb(22 37 64 / 3%);
   --ui-float: 0 10px 36px rgb(10 26 50 / 15%), 0 0 0 1px rgb(34 46 65 / 4%);
 }
-html[data-theme] body[data-workspace]:not([data-workspace=search]) {
+html[data-theme] body[data-workspace=editor] {
   min-height: 100dvh;
   background: var(--ui-bg) !important;
   color: var(--ui-ink) !important;
@@ -114,94 +114,16 @@ html[data-theme] body[data-workspace]:not([data-workspace=search]) {
   & .live-notice .button-primary { background: var(--ui-primary); color: white; }
 }
 
-/* Only the index, recent changes and backlinks reuse this element in directory mode. */
-html[data-theme] body[data-workspace=directory] #document-view {
-  padding: 0; border: 0; background: transparent; box-shadow: none; font-family: var(--ui-font);
-  & :is(.breadcrumbs, .article-tools, .title-actions, .article-footer, .site-footer, #wiki-categories, #protection-notice) { display: none !important; }
-  & .article {
-    padding: var(--ui-pad); border: 0; border-radius: var(--ui-radius); background: var(--ui-card); box-shadow: var(--ui-shadow);
-  }
-  & .article-titlebar { min-height: 0; margin: 0 0 18px; padding: 0; border: 0; }
-  & .article-titlebar h1 {
-    margin: 0; padding: 0; color: var(--ui-ink); font: 750 clamp(1.5rem, 2.6vw, 1.875rem)/1.35 var(--ui-font);
-    letter-spacing: -.04em; overflow-wrap: anywhere;
-  }
-  & #article {
-    padding: 0; margin: 0; font: 450 1rem/1.5 var(--ui-font); color: var(--ui-ink); letter-spacing: -.02em;
-  }
-  & .category-filter {
-    display: flex; align-items: center; gap: 10px; padding: 0 16px; margin: 0 0 20px;
-    border: 0; border-radius: 16px; background: var(--ui-fill); color: var(--ui-muted);
-  }
-  & .category-filter .aon-ui-icon { width: 20px; height: 20px; flex-basis: 20px; color: var(--ui-blue); }
-  & .category-filter:focus-within { outline: 2px solid var(--ui-blue); }
-  & .category-filter input { flex: 1; min-width: 0; min-height: 54px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ui-ink); font: inherit; }
-  & .category-filter input::placeholder { color: var(--ui-muted); }
-  & .category-summary-line {
-    display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: 3px 8px;
-    margin: 0 0 16px; padding: 0; border: 0; color: var(--ui-muted); font-size: .875rem;
-  }
-  & .category-summary-line strong { color: var(--ui-ink); font-size: 1.0625rem; }
-  & .category-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 222px), 1fr)); gap: 20px 26px; }
-  & .category-group { min-width: 0; padding: 0; border: 0; }
-  & .category-group-heading { margin: 0; padding: 7px 10px; border: 0; border-radius: 10px; background: var(--ui-fill); color: var(--ui-blue); font-weight: 700; font-size: .9375rem; }
-  & .category-group-items { list-style: none; padding: 0; margin: 6px 0 0; }
-  & :is(.category-entry,.backlink-row,.recent-change-row) {
-    position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 12px;
-  }
-  & :is(.category-entry,.backlink-row) { justify-content: space-between; }
-  & :is(.category-entry,.backlink-row,.recent-change-row):is(:hover,:focus-within) { background: var(--ui-paper-edge); }
-  & :is(.category-entry,.recent-change-row,.backlink-row) a {
-    color: var(--ui-ink) !important; font-size: 1rem; font-weight: 620; overflow-wrap: anywhere; text-decoration: none;
-  }
-  & :is(.category-entry,.recent-change-row,.backlink-row) a:is(:hover,:focus-visible) { color: var(--ui-blue) !important; }
-  & :is(.category-entry,.recent-change-row,.backlink-row) a::after { position: absolute; inset: 0; border-radius: 12px; content: ""; }
-  & :is(.category-entry-count,.backlink-row span) { flex: none; color: var(--ui-muted); font-size: .875rem; }
-  & .backlink-intro { margin: -10px 0 16px; color: var(--ui-muted); overflow-wrap: anywhere; }
-  & .backlink-intro a { color: var(--ui-blue); }
-  & .backlink-list, & .recent-change-list { padding: 0; margin: 0 -10px; border: 0; }
-  & .backlink-row { min-height: 56px; }
-  & .backlink-row span { padding: 5px 10px; border-radius: 10px; color: var(--ui-blue); background: var(--ui-soft-blue); }
-  & #article .change-day {
-    margin: 12px 10px 0; padding: 6px 0 10px; border: 0; border-bottom: 1px solid var(--ui-line);
-    font: 650 .9375rem/1.5 var(--ui-font); color: var(--ui-muted);
-  }
-  & .recent-change-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; padding-block: 13px; }
-  & .recent-change-row .aon-ui-icon {
-    display: grid; place-items: center; width: 40px; height: 40px; background: var(--ui-soft-blue); border-radius: 14px; color: var(--ui-blue);
-  }
-  & .recent-change-row .aon-ui-icon::before { width: 20px; height: 20px; }
-  & .recent-change-row > div { display: grid; gap: 3px; }
-  & .recent-change-row > div:last-child { text-align: right; max-width: 9rem; }
-  & .recent-change-row div :is(span,time) { color: var(--ui-muted); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  & #article .empty-list { color: var(--ui-muted); font-size: 1rem; padding: 28px 0; text-align: center; }
-  @media (max-width: 560px) {
-    & .recent-change-row { gap: 8px; }
-    & .recent-change-row > div:last-child { max-width: 5.5rem; }
-    & .recent-change-row .aon-ui-icon { width: 32px; height: 32px; border-radius: 11px; }
-    & .recent-change-row .aon-ui-icon::before { width: 17px; height: 17px; }
-    & .recent-change-row div :is(span,time) { font-size: .8125rem; }
-  }
-}
-@media (max-width: 1000px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor], [data-workspace=search]) .layout { grid-template-columns: minmax(0,1fr); }
-  html[data-theme] body:is([data-workspace=discussion],[data-workspace=directory]) .global-rail {
-    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-column: 1; position: static;
-  }
-  html[data-theme] body[data-workspace]:not([data-workspace=editor], [data-workspace=search]) .rail-scroll-tools { grid-column: 1/-1; justify-self: center; }
-}
-@media (max-width: 760px) {
-  html[data-theme] body[data-workspace]:not([data-workspace=editor], [data-workspace=search]) {
-    & .layout { grid-template-columns: minmax(0,1fr); }
-    &:is([data-workspace=directory], [data-workspace=discussion], [data-workspace=editor]) .global-rail { display: block !important; width: fit-content !important; max-width: 100%; margin: 0 auto !important; }
-    &:is([data-workspace=directory], [data-workspace=discussion], [data-workspace=editor]) .global-rail .rail-panel { display: none; }
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   body[data-workspace] :is(button, .button) { transition: none !important; }
 }
 /* Keep overlay controls separate from the reader underneath them. */
 :is(#dialog, #editor-help)[open] {
+  --ui-pad: 20px;
+  --ui-card: var(--wiki-panel);
+  --ui-line: var(--wiki-border);
+  --ui-ink: var(--wiki-text);
+  --ui-fill: var(--wiki-panel-soft);
   position: fixed;
   display: flex;
   flex-direction: column;
@@ -211,8 +133,8 @@ html[data-theme] body[data-workspace=directory] #document-view {
   margin: auto !important;
   padding: 0 !important;
   overflow: hidden;
-  border: 0 !important;
-  border-radius: 26px;
+  border: 1px solid var(--wiki-border-strong) !important;
+  border-radius: 5px;
   background: var(--ui-card) !important;
   color: var(--ui-ink) !important;
   box-shadow: var(--ui-float);
@@ -220,23 +142,19 @@ html[data-theme] body[data-workspace=directory] #document-view {
   letter-spacing: -.02em;
 }
 :is(#dialog,#editor-help)[open]::backdrop { background: rgb(6 15 30 / 48%); }
-#dialog[open]:has(:is(.history-version-list, .revision-preview-actions, .edit-request-list, .file-manager-list)) {
-  width: min(720px, calc(100vw - 32px));
-}
-#dialog[open]:has(.revision-compare-panel) { width: min(960px, calc(100vw - 32px)); }
 :is(#dialog,#editor-help)[open] .dialog-head {
-  flex: none; align-items: flex-start; padding: 24px var(--ui-pad) 14px;
-  border: 0; background: none;
+  flex: none; align-items: center; padding: 10px var(--ui-pad);
+  border: 0; border-bottom: 1px solid var(--ui-line); background: var(--ui-fill);
 }
 :is(#dialog,#editor-help)[open] .dialog-head h2 {
   min-width: 0; padding: 2px 0; margin: 0; border: 0; color: var(--ui-ink);
-  font: 750 clamp(1.25rem, 2.5vw, 1.5rem)/1.4 var(--ui-font);
+  font: 680 clamp(1.1rem, 2.5vw, 1.25rem)/1.4 var(--ui-font);
   letter-spacing: -.04em; word-break: keep-all; overflow-wrap: anywhere;
   max-height: 25dvh; overflow: auto;
 }
 :is(#dialog,#editor-help)[open] .dialog-head button {
   display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: -4px -8px -4px 0;
-  padding: 0; border: 0; border-radius: 14px; background: transparent; color: var(--ui-muted); cursor: pointer;
+  padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--ui-muted); cursor: pointer;
 }
 :is(#dialog,#editor-help)[open] .dialog-head button:hover { background: var(--ui-fill); }
 :is(#dialog,#editor-help)[open] .dialog-head .aon-ui-icon { width: 22px; height: 22px; }
@@ -244,65 +162,36 @@ html[data-theme] body[data-workspace=directory] #document-view {
   outline: 2px solid var(--ui-blue) !important; outline-offset: 2px;
 }
 #dialog[open] #dialog-body {
-  min-height: 0; padding: 4px var(--ui-pad) 12px; overflow: auto; overscroll-behavior: contain;
+  min-height: 0; padding: 16px var(--ui-pad); overflow: auto; overscroll-behavior: contain;
   color: var(--ui-sub); scrollbar-width: thin;
 }
 #dialog[open] #dialog-body > label { margin: 18px 0 8px; font-size: .9375rem; color: var(--ui-ink); font-weight: 650; }
 #dialog[open] #dialog-body > label:first-child { margin-top: 2px; }
 #dialog[open] #dialog-body > :is(input,select,textarea) {
-  min-height: 50px; padding: 12px 15px; border: 0 !important; border-radius: 14px;
-  background: var(--ui-fill) !important; color: var(--ui-ink) !important; font: 500 1rem/1.5 var(--ui-font);
+  min-height: 40px; padding: 7px 10px; border: 1px solid var(--wiki-border-strong) !important; border-radius: 3px;
+  background: var(--ui-card) !important; color: var(--ui-ink) !important; font: 400 1rem/1.5 var(--ui-font);
 }
 #dialog[open] #dialog-body > textarea { min-height: 138px; }
 #dialog[open] input::placeholder { color: var(--ui-muted); }
-#dialog[open] :is(.button, .edit-request-actions button) {
-  min-height: 42px; padding: 8px 14px; border: 0; border-radius: 12px;
+#dialog[open] .button {
+  min-height: 34px; padding: 5px 11px; border: 1px solid var(--wiki-border-strong); border-radius: 3px;
   background: var(--ui-fill); color: var(--ui-sub); box-shadow: none;
-  font: 650 .9rem/1.4 var(--ui-font); cursor: pointer;
+  font: 500 .875rem/1.4 var(--ui-font); cursor: pointer;
 }
-#dialog[open] .auth-switch { display: block; margin: 12px auto 0; background: none; color: var(--ui-blue); }
-#dialog[open] :is(.button, .edit-request-actions button):hover,
+#dialog[open] .button:hover,
 #dialog[open] .button.selected { background: var(--ui-soft-blue); color: var(--ui-blue); }
-#dialog[open] .dialog-actions { flex: none; padding: 10px var(--ui-pad) 24px; border: 0; background: var(--ui-card); }
+#dialog[open] .dialog-actions { display: flex; justify-content: flex-end; flex: none; padding: 12px var(--ui-pad); border: 0; border-top: 1px solid var(--ui-line); background: var(--ui-card); }
 #dialog[open] .dialog-actions:has(#save[hidden]) { display: none; }
-#dialog[open] .dialog-actions #save { width: 100%; min-height: 52px; border-radius: 15px; font-size: 1.0625rem; }
-#dialog[open] :is(.button-primary, .edit-request-actions .is-accept) { background: var(--ui-primary); color: white; }
-#dialog[open] :is(.button-primary, .edit-request-actions .is-accept):enabled:hover { background: var(--ui-pressed); color: white; }
-#dialog[open] :is(.button, .edit-request-actions button):disabled { opacity: .56; cursor: not-allowed; }
+#dialog[open] .dialog-actions #save { width: auto; min-width: 84px; min-height: 36px; border-radius: 3px; font-size: .9375rem; }
+#dialog[open] .button-primary { border-color: var(--ui-primary); background: var(--ui-primary); color: white; }
+#dialog[open] .button-primary:enabled:hover { background: var(--ui-pressed); color: white; }
+#dialog[open] .button:disabled { opacity: .56; cursor: not-allowed; }
 #dialog[open] #dialog-status { flex: none; max-height: 16dvh; overflow: auto; padding-inline: var(--ui-pad); font-size: .9rem; color: var(--ui-danger); }
 #dialog[open] #dialog-status:empty { display: none; }
-#dialog[open] :is(.dialog-help,.compare-intro,.compare-summary,.dialog-empty-state,.empty-list,.file-manager-intro,.history-selection-label,.history-permission-note) {
+#dialog[open] .dialog-help {
   margin: 2px 0 8px; color: var(--ui-muted); font: 450 .9375rem/1.6 var(--ui-font); overflow-wrap: anywhere;
 }
 #dialog[open] .dialog-help { margin: 16px 0 0; font-size: .875rem; }
-#dialog[open] .labs-feature { border: 0; padding: 0; background: transparent; }
-#dialog[open] .labs-feature h3 { font-size: 1.05rem; color: var(--ui-ink); }
-#dialog[open] .labs-feature :is(p,.labs-toggle) { color: var(--ui-sub); font-size: .9375rem; line-height: 1.65; }
-#dialog[open] .labs-feature .labs-state { border: 0; border-radius: 14px; padding: 14px; background: var(--ui-soft-green); color: var(--ui-green); }
-#dialog[open] :is(.file-manager-row, .history-version-row, .edit-request-card) {
-  margin: 0; padding: 18px 0; gap: 12px; border: 0; border-bottom: 1px solid var(--ui-line); background: none;
-}
-#dialog[open] :is(.file-manager-row, .history-version-row, .edit-request-card):last-child { border-bottom: 0; }
-#dialog[open] :is(.file-manager-info, .history-version-info, .edit-request-card) strong { font-size: 1rem; color: var(--ui-ink); overflow-wrap: anywhere; }
-#dialog[open] :is(.file-manager-info small,.history-version-info span,.edit-request-meta,.edit-request-summary) { font-size: .875rem; color: var(--ui-muted); }
-#dialog[open] .file-manager-row img { border: 0; border-radius: 14px; background: var(--ui-fill); }
-#dialog[open] .file-manager-actions { flex-wrap: wrap; }
-#dialog[open] .edit-request-actions .is-reject { background: var(--ui-soft-danger); color: var(--ui-danger); }
-#dialog[open] .edit-request-source summary { padding: 10px 0; color: var(--ui-blue); cursor: pointer; }
-#dialog[open] .history-compare-selection { padding: 18px; border: 0; border-radius: 16px; background: var(--ui-fill); }
-#dialog[open] .history-compare-actions .button:not(.button-primary) { background: var(--ui-card); }
-#dialog[open] .history-version-actions .selected { background: var(--ui-soft-blue); color: var(--ui-blue); box-shadow: inset 0 0 0 1px var(--ui-blue); }
-#dialog[open] :is(.revision-source-code,.edit-request-source pre,.revision-diff) {
-  padding: 14px; overflow: auto; border: 0; border-radius: 14px;
-  background: var(--ui-fill); color: var(--ui-ink); font-size: .9rem;
-}
-#dialog[open] .revision-diff { padding: 8px 0; }
-#dialog[open] .revision-diff-line { padding: 5px 16px; border: 0; font-size: .875rem; }
-#dialog[open] .diff-add { background: var(--ui-soft-green); color: var(--ui-green); }
-#dialog[open] .diff-remove { background: var(--ui-soft-danger); color: var(--ui-danger); }
-#dialog[open] .diff-same { color: var(--ui-sub); }
-#dialog[open] .revision-render-pane { border: 1px solid var(--ui-line); border-radius: 14px; }
-#dialog[open] .revision-render-pane > h3 { padding: 12px; background: var(--ui-fill); color: var(--ui-sub); font-size: .875rem; border: 0; }
 @media (max-width: 560px) {
   html[data-theme] body :is(#dialog,#editor-help)[open] {
     inset: auto 0 0;
@@ -310,222 +199,420 @@ html[data-theme] body[data-workspace=directory] #document-view {
     margin: 0 !important;
     max-height: calc(100dvh - 32px);
     padding-bottom: env(safe-area-inset-bottom, 0px) !important;
-    border-radius: 24px 24px 0 0;
+    --ui-pad: 14px; border-radius: 5px 5px 0 0;
   }
-  #dialog[open] .file-manager-row { display: grid; grid-template-columns: 56px minmax(0,1fr); }
-  #dialog[open] .file-manager-actions { grid-column: 1 / -1; }
   #dialog[open] .dialog-actions { padding-bottom: 16px; }
 }
 </style>
 <style id="aonwiki-workspace-styles">
-/* Discussion lists, threads and special pages share the activity column. */
-#discussion-view[hidden], #discussion-view form[hidden] { display: none !important; }
+/* Utility pages share the document width and the existing activity rail. */
+html[data-theme] body[data-workspace=member] .main > :is(#document-view,#discussion-view,#editor-view,#search-view),
+#member-view[hidden], #discussion-view[hidden], #discussion-view [hidden] { display: none !important; }
+html[data-theme] body[data-workspace=directory] #document-view {
+  margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none;
+  & :is(.breadcrumbs,.article-tools,.title-actions,.article-footer,.site-footer,#wiki-categories,#protection-notice) { display: none !important; }
+  & .article-titlebar { min-height: 0; padding: 0; margin: 0; border: 0; }
+  & #article {
+    min-height: 0; padding: 0; margin: 0; font: inherit; letter-spacing: inherit; color: var(--wiki-text);
+  }
+}
+:is(body[data-workspace=directory] #document-view .article, #discussion-view, #member-view) {
+  --activity-link: light-dark(#0275d8,#ec9f19);
+  --activity-muted: light-dark(#56677d,#b5c2cd);
+  display: block; width: 100%; min-width: 0; max-width: none; padding: 22px 24px 30px; margin: 0;
+  border: 1px solid var(--wiki-border); border-radius: 3px;
+  box-shadow: none; background: var(--wiki-panel); color: var(--wiki-text);
+  font: 400 .9375rem/1.55 var(--ui-font); letter-spacing: -.015em; overflow-wrap: anywhere;
+  & :is(button,a,summary):focus-visible { outline: 2px solid var(--ui-blue) !important; outline-offset: -2px; }
+  & :is(.article-titlebar h1, .discussion-page-heading h1, .special-page-heading h1, .member-heading h1) {
+    min-width: 0; margin: 0; padding: 0; border: 0; outline: none;
+    color: var(--wiki-text); font: 720 1.625rem/1.4 var(--ui-font); letter-spacing: -.04em;
+    overflow-wrap: anywhere; word-break: keep-all;
+  }
+  & :is(.activity-table, .category-entry, .backlink-intro, .backlink-row, .discussion-breadcrumb,
+         .discussion-post-header, .special-info-panel, .special-result-main, .discussion-page-heading) a {
+    color: var(--activity-link) !important; font: inherit; background: none; text-decoration: none; overflow-wrap: anywhere;
+  }
+  & :is(.activity-table, .category-entry, .backlink-intro, .backlink-row, .discussion-breadcrumb,
+         .discussion-post-header, .special-info-panel, .special-result-main, .discussion-page-heading) a:hover { text-decoration: underline; }
+  & :is(.discussion-empty,.empty-list,.discussion-loading,.loading) {
+    margin: 0; padding: 24px 4px; border: 0; background: transparent; text-align: center;
+    color: var(--activity-muted); font: inherit;
+  }
+  & input:is([type=text],[type=password],[type=url],[type=search]) {
+    display: block; min-width: 0; min-height: 38px; max-width: 100%; margin: 0; padding: 7px 11px;
+    border: 1px solid var(--wiki-border-strong); border-radius: 4px; background: var(--wiki-panel);
+    color: var(--wiki-text); box-shadow: none; font: 400 .9375rem/1.5 var(--ui-font);
+  }
+  & input::placeholder { color: var(--wiki-muted); opacity: 1; }
+  & input:focus, & .discussion-code-wrap:focus-within {
+    outline: 2px solid var(--ui-blue); outline-offset: -2px; border-color: var(--ui-blue);
+  }
+  & :is(.discussion-form-actions,.discussion-page-actions,.special-list-toolbar,.member-form) button,
+  & :is(.discussion-load-more,.discussion-search-submit) {
+    display: inline-flex; width: auto; min-height: 36px; min-width: 0; padding: 6px 14px; align-items: center; justify-content: center; gap: 5px;
+    border-radius: 4px; border: 1px solid var(--wiki-border-strong); background: var(--wiki-panel); color: var(--wiki-text);
+    font: 550 .9rem/1.4 var(--ui-font); box-shadow: none; white-space: nowrap; cursor: pointer;
+    &:hover { background: var(--wiki-panel-soft); }
+    &:disabled { cursor: wait; opacity: .6; }
+  }
+  & :is(.discussion-form-actions,.discussion-page-actions) .primary-button, & #member-submit {
+    background: var(--ui-primary); border-color: var(--ui-primary); color: white;
+    &:hover { background: var(--ui-pressed); border-color: var(--ui-pressed); }
+  }
+}
+/* Activity tabs and column headings */
+:is(body[data-workspace=directory] #article, #discussion-view) {
+  & .activity-tabs {
+    display: flex; flex-wrap: wrap; margin: 10px 0 16px; padding: 0; gap: 0;
+    border-bottom: 1px solid var(--wiki-border);
+  }
+  & .activity-tabs a {
+    display: inline-flex; align-items: center; justify-content: center; padding: 5px 16px; margin-bottom: -1px;
+    min-height: 42px; border-bottom: 2px solid transparent; background: none;
+    color: var(--activity-muted) !important; font: 550 .9rem/1.5 var(--ui-font); text-decoration: none; white-space: nowrap;
+  }
+  & .activity-tabs a:is([aria-current],:hover) { color: var(--ui-blue) !important; }
+  & .activity-tabs a[aria-current] { border-bottom-color: var(--ui-blue); font-weight: 700; }
+  & table.activity-table {
+    display: table; border-collapse: collapse; table-layout: fixed; width: 100%; min-width: 0;
+    margin: 0; padding: 0; background: transparent; border: 0; font: inherit; color: var(--wiki-text); line-height: 1.5;
+  }
+  & .activity-table :is(thead,tbody) { border: 0; background: transparent; }
+  & .activity-table tr {
+    display: table-row; height: auto; border: 0; border-radius: 0; margin: 0; padding: 0; background: transparent; box-shadow: none;
+  }
+  & .activity-table tbody tr:hover { background: var(--wiki-panel-soft); }
+  & .activity-table :is(th, td) {
+    display: table-cell; vertical-align: middle; padding: 9px 12px; margin: 0; text-align: left;
+    border: 0; border-bottom: 1px solid var(--wiki-border); background: transparent; box-shadow: none;
+    font: inherit; white-space: normal; overflow-wrap: anywhere;
+  }
+  & .activity-table th {
+    padding-block: 8px; border-top: 1px solid var(--wiki-border); border-bottom-color: var(--wiki-border-strong);
+    background: var(--wiki-panel-soft); color: var(--wiki-text); font-size: .875rem; font-weight: 650;
+  }
+  & .activity-table .activity-author { width: 19%; font-size: .875rem; }
+  & .activity-table .activity-time { width: 172px; text-align: right; font-size: .875rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  & .activity-table td.activity-time { color: var(--activity-muted); }
+  & .activity-table .discussion-reply-count { width: 66px; text-align: center; color: var(--wiki-text); font-size: .875rem; }
+}
+body[data-workspace=directory] #article {
+  & .change-line { display: flex; flex-wrap: wrap; gap: 0 7px; align-items: baseline; }
+  & .change-line > a { min-width: 0; max-width: 100%; }
+  & .change-delta { font: 500 .875rem/1.45 var(--ui-font); color: var(--activity-muted); font-variant-numeric: tabular-nums; }
+  & .change-delta.increase { color: light-dark(#087d36,#73dc91); }
+  & .change-delta.decrease { color: var(--ui-danger); }
+  & .change-actions { display: inline-flex; align-items: center; gap: 0; margin-left: 1px; }
+  & .change-actions button {
+    padding: 2px 6px; min-height: 24px; border: 0; border-radius: 2px; background: none;
+    font: 450 .8125rem/1.45 var(--ui-font); color: var(--activity-muted); cursor: pointer; box-shadow: none;
+  }
+  & .change-actions button:hover { color: var(--ui-blue); text-decoration: underline; }
+  & .change-actions button + button::before {
+    display: inline-block; margin: 0 6px -1px -6px; height: .85em; content: ""; border-left: 1px solid var(--wiki-border-strong);
+  }
+  & .change-summary { font-size: .85rem; color: var(--activity-muted); overflow-wrap: anywhere; }
+}
+/* Discussion index, thread headers and source editor */
 #discussion-view {
+  & .discussion-page-heading, & .special-page-heading {
+    display: flex; flex-flow: row nowrap; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 0; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  }
+  & .discussion-page-actions { display: flex; width: auto; flex: none; margin: 0; }
+  & .discussion-page-actions .aon-ui-icon { width: 16px; height: 16px; }
+  & .discussion-list-section, & .discussion-list, & .discussion-replies, & .discussion-post-list, & .special-result-list {
+    display: block; padding: 0; margin: 0; min-width: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  }
+  & .discussion-search-toolbar, & .special-list-toolbar {
+    display: flex; flex-flow: row nowrap; align-items: center; gap: 0; margin: 0 0 14px; padding: 0;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  & :is(.discussion-total, .special-result-count) {
+    flex: none; margin-right: auto; padding: 0 12px 0 0; font: 500 .875rem/1.5 var(--ui-font); color: var(--activity-muted);
+  }
+  & .discussion-search-toolbar input[type=search] { flex: 0 1 250px; width: 0; height: 38px; border-radius: 4px 0 0 4px !important; }
+  & .discussion-search-submit { flex: none; height: 38px; border-radius: 0 4px 4px 0 !important; margin-left: -1px; background: var(--wiki-panel-soft); }
+  & .discussion-search-submit:hover { color: var(--ui-blue); background: var(--ui-soft-blue); }
+  & .topic-table td { padding-block: 12px; }
+  & .topic-closed { margin-left: 7px; color: var(--activity-muted); font-size: .8rem; }
+  & .discussion-load-more { display: flex; margin: 16px auto 0; }
+  & .discussion-breadcrumb {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 15px; margin: 8px 0 18px; padding: 0;
+    background: none; border: 0; font-size: .875rem; color: var(--activity-muted);
+  }
+  & .discussion-state { margin-left: auto; padding: 0; color: var(--activity-muted); border: 0; background: none; font: inherit; }
+  & :is(.discussion-original, .discussion-post-card) {
+    display: block; min-width: 0; padding: 0 !important; margin: 0 0 12px; overflow: hidden;
+    border: 1px solid var(--wiki-border-strong) !important; border-radius: 3px;
+    background: var(--wiki-panel) !important; box-shadow: none; scroll-margin-top: 116px;
+  }
+  & .discussion-post-header {
+    display: flex; flex-flow: row wrap; align-items: baseline; justify-content: start; gap: 2px 10px;
+    margin: 0; padding: 7px 12px; background: var(--wiki-panel-soft); border-bottom: 1px solid var(--wiki-border);
+    color: var(--activity-muted) !important; font: 400 .875rem/1.5 var(--ui-font); overflow-wrap: anywhere;
+  }
+  & .discussion-original .discussion-post-header { background: var(--ui-soft-blue); }
+  & .discussion-post-header strong { color: var(--wiki-text); font-size: .9375rem; }
+  & .discussion-post-header time { margin-left: auto; font-size: .8125rem; }
+  & .discussion-post-header .discussion-post-number { min-width: 0; height: auto; padding: 0; border: 0; font-weight: 650; }
+  & .discussion-body {
+    min-height: 0; margin: 0; padding: 13px !important; border: 0; overflow-x: auto;
+    background: transparent !important; color: var(--wiki-text) !important; font-size: .9375rem !important;
+  }
+  & .discussion-wiki-content :where(p,li,td,th) { font-size: inherit; }
+  & .discussion-render-pending { min-height: 2.2em; }
+  & :is(.discussion-form-actions,.discussion-topic-actions,.discussion-post-actions) {
+    display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 10px 0 0;
+  }
+  & :is(.discussion-topic-actions,.discussion-post-actions) {
+    padding: 0 7px 4px; margin: -6px 0 0; border: 0; background: none;
+  }
+  & :is(.discussion-topic-actions,.discussion-post-actions) button {
+    padding: 4px 7px; min-height: 30px; font: 500 .84375rem/1.4 var(--ui-font); cursor: pointer;
+    color: var(--ui-blue); border: 0; background: none; box-shadow: none; border-radius: 3px;
+    &:hover { background: var(--wiki-panel-soft); }
+    &:is(.danger-text,.danger-button) { color: var(--ui-danger); }
+  }
+  & :is(.discussion-create-form,.discussion-reply-form,.discussion-inline-edit-form) {
+    display: block; min-width: 0; margin: 18px 0 6px; padding: 0; box-shadow: none; border: 0;
+    border-radius: 0; background: transparent;
+  }
+  & .discussion-create-form { padding-bottom: 12px; border-bottom: 1px solid var(--wiki-border); }
+  & .discussion-post-card .discussion-inline-edit-form { margin: 0; padding: 0 12px 12px; }
+  & .discussion-form-heading, & .special-info-panel h3 {
+    margin: 0 0 12px; padding: 0 0 7px; border: 0; border-bottom: 1px solid var(--wiki-border);
+    color: var(--wiki-text); font: 650 1.125rem/1.45 var(--ui-font);
+  }
+  & .discussion-field { font-size: .9375rem; display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; margin: 0 0 12px; color: var(--wiki-text); font-weight: 550; }
+  & .discussion-field input { width: 100%; }
+  & .discussion-form-status { color: var(--ui-danger); font-size: .875rem; }
+  & .discussion-form-status:empty { display: none; }
+  & .discussion-code-wrap { border: 1px solid var(--wiki-border-strong); border-radius: 3px; background: var(--wiki-panel) !important; }
+  & :is(.discussion-code-highlight, .discussion-code-highlight code, .discussion-code-wrap textarea) {
+    font: 400 1rem/1.65 ui-monospace, Consolas, "Noto Sans KR", monospace !important;
+  }
+  & :is(.discussion-code-highlight, .discussion-code-wrap textarea) {
+    padding: 10px 12px !important; border: 0 !important; background: transparent !important;
+  }
+  & .discussion-code-highlight .editor-source-line { display: block; min-height: 1lh; }
+  & .discussion-code-highlight { color: var(--wiki-text) !important; }
+  & .discussion-code-wrap textarea { caret-color: var(--ui-blue) !important; }
+}
+/* Special pages, category index and backlinks */
+#discussion-view {
+  & .discussion-intro, & .special-info-panel p { margin: 7px 0 16px; color: var(--activity-muted); font: inherit; }
+  & .special-info-panel { margin: 12px 0 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
+  & .special-list-toolbar input[type=search] { flex: 0 1 280px; width: 0; }
+  & .special-result-list { border-top: 1px solid var(--wiki-border-strong); }
+  & .special-result-row {
+    display: flex; align-items: baseline; min-height: 0; margin: 0; gap: 14px; padding: 9px 10px;
+    border: 0; border-bottom: 1px solid var(--wiki-border); border-radius: 0; background: transparent;
+  }
+  & .special-result-row:hover { background: var(--wiki-panel-soft); }
+  & .special-result-main { display: flex; align-items: baseline; flex-flow: row wrap; justify-content: space-between; gap: 2px 10px; flex: 1; min-width: 0; }
+  & :is(.special-result-number, .special-result-meta) {
+    margin: 0; padding: 0; background: none; border: 0; color: var(--activity-muted); font: 400 .875rem/1.45 var(--ui-font);
+  }
+  & .special-result-number { width: 2em; text-align: right; }
+}
+body[data-workspace=directory] #article {
+  & .category-filter {
+    display: flex; align-items: center; gap: 9px; padding: 0 11px; margin: 18px 0 12px;
+    border: 1px solid var(--wiki-border-strong); border-radius: 4px; background: var(--wiki-panel); color: var(--activity-muted);
+  }
+  & .category-filter .aon-ui-icon { width: 18px; height: 18px; flex: none; }
+  & .category-filter:focus-within { outline: 2px solid var(--ui-blue); outline-offset: -2px; }
+  & .category-filter input[type=search] { flex: 1; min-width: 0; min-height: 40px; padding: 0; border: 0; outline: 0; }
+  & .category-summary-line { display: flex; justify-content: space-between; margin: 0 0 10px; color: var(--activity-muted); font-size: .875rem; }
+  & .category-groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)); gap: 14px 22px; }
+  & .category-group { padding: 0; margin: 0; border: 0; background: transparent; }
+  & .category-group-heading {
+    padding: 5px 8px; margin: 0 0 4px; border: 0; border-bottom: 1px solid var(--wiki-border);
+    color: var(--wiki-text); background: var(--wiki-panel-soft); font: 650 1rem/1.45 var(--ui-font);
+  }
+  & .category-group-items { margin: 0; padding: 0 8px; list-style: none; }
+  & .category-entry, & .backlink-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    min-height: 0; padding: 5px 0; margin: 0; border: 0;
+  }
+  & .category-entry-count, & .backlink-row span { flex: none; color: var(--activity-muted); font-size: .875rem; }
+  & .backlink-intro { padding: 0; margin: 7px 0 18px; border: 0; background: none; color: var(--activity-muted); }
+  & .backlink-list { border-top: 1px solid var(--wiki-border-strong); }
+  & .backlink-row { padding: 10px; border-bottom: 1px solid var(--wiki-border); }
+  & .backlink-row:hover { background: var(--wiki-panel-soft); }
+}
+/* Document history, revision comparisons and management lists */
+#discussion-view .record-heading {
+  margin: 0 0 15px; padding-bottom: 12px; border-bottom: 1px solid var(--wiki-border);
+}
+#record-status { margin: 6px 0 14px; font-size: .875rem; color: var(--activity-muted); }
+#record-status:empty { display: none; }
+#record-body {
   min-width: 0;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  font: 450 1rem/1.55 var(--ui-font);
-  color: var(--ui-ink);
-  overflow-wrap: anywhere;
+  & :is(.history-compare-actions,.history-version-actions,.edit-request-actions,.revision-preview-actions,.revision-compare-toolbar,.file-manager-actions) {
+    display: flex; flex-flow: row wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: transparent;
+  }
+  & :is(.history-compare-actions,.revision-compare-toolbar) { margin-bottom: 14px; }
+  & .revision-preview-actions { margin-top: 14px; }
+  & .history-selection-label { margin: 0 auto 0 0; padding: 3px 10px 3px 0; color: var(--activity-muted); font-size: .875rem; }
+  & :is(.button,.edit-request-actions button) {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: auto; min-width: 0; min-height: 34px; margin: 0; padding: 5px 11px; border: 1px solid var(--wiki-border-strong); border-radius: 3px;
+    color: var(--wiki-text); background: var(--wiki-panel); box-shadow: none;
+    font: 500 .875rem/1.45 var(--ui-font); cursor: pointer;
+    &:enabled:hover { background: var(--wiki-panel-soft); color: var(--ui-blue); }
+    &:disabled { cursor: not-allowed; opacity: .5; }
+  }
+  & :is(.button-primary, .edit-request-actions .is-accept) {
+    border-color: var(--ui-primary); background: var(--ui-primary); color: white;
+    &:enabled:hover { border-color: var(--ui-pressed); background: var(--ui-pressed); color: white; }
+  }
+  & .edit-request-actions .is-reject { color: var(--ui-danger); }
+  & :is(.history-version-list,.edit-request-list,.file-manager-list) {
+    display: block; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--wiki-border-strong);
+  }
+  & :is(.history-version-row,.edit-request-card,.file-manager-row) {
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; align-items: center;
+    padding: 10px 5px; margin: 0; border: 0; border-bottom: 1px solid var(--wiki-border); border-radius: 0;
+    color: var(--wiki-text); background: transparent; box-shadow: none; word-break: normal; overflow-wrap: anywhere;
+  }
+  & :is(.history-version-row,.file-manager-row):hover { background: var(--wiki-panel-soft); }
+  & .history-version-row:has(input:checked) { background: var(--ui-soft-blue); }
+  & .history-select { display: flex; align-items: center; gap: 12px; padding: 4px; }
+  & .history-select input { appearance: auto; margin: 0; width: 17px; height: 17px; accent-color: var(--ui-primary); cursor: pointer; }
+  & .history-version-info {
+    display: flex; flex-flow: row wrap; gap: 3px 10px; align-items: baseline; min-width: 0;
+    color: var(--wiki-text); font-size: .875rem;
+  }
+  & .history-version-info .history-number { min-width: 32px; min-height: 28px; padding: 0 3px; border: 0; background: transparent; color: var(--activity-link); font-weight: 600; }
+  & .history-version-info .history-number:hover { text-decoration: underline; background: transparent; color: var(--activity-link); }
+  & .history-version-info strong { font-size: inherit; color: var(--wiki-text); }
+  & .history-version-info time { font-variant-numeric: tabular-nums; }
+  & .history-version-info span { flex: 1 1 100%; margin: 0; font-size: .84375rem; color: var(--activity-muted); }
+  & .history-version-actions { gap: 0; }
+  & .history-version-actions .button {
+    min-height: 30px; padding: 3px 9px; border: 0; color: var(--activity-link); background: none; font-size: .875rem;
+    &:hover { background: none; text-decoration: underline; color: var(--activity-link); }
+  }
+  & .history-version-actions .button + button { border-left: 1px solid var(--wiki-border); border-radius: 0; }
+  & .edit-request-card { display: block; }
+  & .edit-request-card h3 { margin: 2px 0 8px; font-size: 1.05rem; color: var(--wiki-text); }
+  & .edit-request-source summary { padding: 8px 0; color: var(--activity-link); cursor: pointer; }
+  & .edit-request-actions { justify-content: flex-end; }
+  & .file-manager-row img { width: 56px; height: 56px; object-fit: contain; border: 1px solid var(--wiki-border); border-radius: 3px; background: var(--wiki-panel-soft); }
+  & .file-manager-info { display: grid; gap: 3px; }
+  & .file-manager-info strong { font-size: .95rem; color: var(--wiki-text); }
+  & .file-manager-info small { font-size: .8125rem; color: var(--activity-muted); }
+  & :is(.edit-request-summary,.edit-request-meta,.compare-intro,.compare-summary,.file-manager-intro,.dialog-empty-state) {
+    margin: 0 0 10px; color: var(--activity-muted); font: 400 .9rem/1.55 var(--ui-font);
+  }
+  & :is(.revision-source-code,.edit-request-source pre,.revision-diff) {
+    max-width: 100%; overflow: auto; margin: 10px 0; padding: 12px; border: 1px solid var(--wiki-border); border-radius: 3px;
+    background: var(--wiki-panel-soft); color: var(--wiki-text); font-size: .9rem;
+  }
+  & .revision-diff { padding: 5px 0; }
+  & .revision-diff-line { padding: 4px 12px; border: 0; font-size: .875rem; }
+  & .diff-add { background: var(--ui-soft-green); color: var(--ui-green); }
+  & .diff-remove { background: var(--ui-soft-danger); color: var(--ui-danger); }
+  & .diff-same { color: var(--ui-sub); }
+  & .revision-render-pane { min-width: 0; border: 1px solid var(--wiki-border); border-radius: 3px; }
+  & .revision-render-pane > h3 { padding: 10px; background: var(--wiki-panel-soft); color: var(--wiki-text); font-size: .875rem; border: 0; }
+  & :is(.revision-single-preview,.revision-rendered-content) { overflow: auto; }
 }
-#discussion-view :is(.discussion-page-heading,.discussion-list-section,.discussion-original,.discussion-create-form,.discussion-reply-form,
-  .discussion-inline-edit-form,.discussion-post-list,.special-page-heading,.special-info-panel,.special-result-list) {
-  min-width: 0;
-  margin: 0 0 var(--ui-gap);
-  padding: var(--ui-pad);
-  border: 0 !important;
-  border-radius: var(--ui-radius);
-  background: var(--ui-card) !important;
-  color: var(--ui-ink);
-  box-shadow: var(--ui-shadow);
+@media (max-width: 700px) {
+  #record-body {
+    & :is(.history-version-row,.file-manager-row) { grid-template-columns: auto minmax(0,1fr); align-items: start; gap: 4px 8px; padding-inline: 0; }
+    & :is(.history-version-actions,.file-manager-actions) { grid-column: 1/-1; justify-content: flex-end; }
+    & .history-compare-actions .history-selection-label { flex-basis: 100%; }
+    & .history-compare-actions .button { flex: 1; padding: 6px 4px; }
+    & .history-version-info { gap: 3px 6px; }
+    & .history-select { padding: 3px; gap: 9px; }
+  }
 }
-#discussion-view :is(.discussion-page-heading,.special-page-heading) {
-  display: flex;
-  flex-flow: row wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-#discussion-view :is(.discussion-page-heading,.special-page-heading) > div:first-child { min-width: 0; flex: 1 1 220px; }
-#discussion-view :is(.discussion-page-heading,.special-page-heading) h1 {
-  margin: 0; padding: 0; color: var(--ui-ink); font: 750 clamp(1.5rem, 2.6vw, 1.875rem)/1.35 var(--ui-font);
-  letter-spacing: -.04em; word-break: keep-all; overflow-wrap: anywhere;
-}
-#discussion-view .discussion-intro { margin: 8px 0 0; font: 450 .9375rem/1.6 var(--ui-font); color: var(--ui-muted) !important; word-break: keep-all; }
-#discussion-view .discussion-breadcrumb {
-  display: flex; flex-flow: row wrap; align-items: center; gap: 8px 16px; margin: -6px 0 12px; padding: 0 4px;
-}
-#discussion-view .discussion-breadcrumb a {
-  display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
-  font-size: .9375rem; font-weight: 600; color: var(--ui-blue); text-decoration: none; overflow-wrap: anywhere;
-}
-#discussion-view .discussion-breadcrumb a:first-child::before {
-  content: ""; flex: 0 0 16px; width: 16px; height: 16px; background: currentColor;
-  mask: var(--aon-icon-chevron-right) center / contain no-repeat; transform: rotate(180deg);
-}
-#discussion-view :is(.discussion-section-title,.discussion-form-heading) {
-  display: flex; align-items: baseline; gap: 8px;
-  margin: 0 0 16px; padding: 0; border: 0; color: var(--ui-ink);
-  font: 720 1.25rem/1.4 var(--ui-font); letter-spacing: -.035em;
-}
-#discussion-view .discussion-total { color: var(--ui-blue); font: 650 1rem/1.4 var(--ui-font); }
-#discussion-view :is(.discussion-search-submit,.primary-button,.discussion-load-more,.title-button,.text-action,.special-list-toolbar .button) {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 16px;
-  border: 0 !important; border-radius: 13px; box-shadow: none; background: var(--ui-fill) !important; color: var(--ui-sub) !important;
-  font: 650 .9375rem/1.35 var(--ui-font); cursor: pointer;
-}
-#discussion-view :is(.discussion-search-submit,.primary-button,.special-list-toolbar .button) {
-  min-height: 50px; padding-inline: 18px; background: var(--ui-primary) !important; color: white !important;
-}
-#discussion-view .discussion-page-actions .primary-button .aon-ui-icon { width: 18px; height: 18px; }
-#discussion-view :is(.title-button,.text-action):hover,
-#discussion-view .discussion-load-more { background: var(--ui-soft-blue) !important; color: var(--ui-blue) !important; }
-#discussion-view :is(.discussion-search-submit,.primary-button,.special-list-toolbar .button):hover { background: var(--ui-pressed) !important; }
-#discussion-view :is(.danger-text,.danger-button) { color: var(--ui-danger) !important; background: var(--ui-soft-danger) !important; }
-#discussion-view .discussion-load-more { width: 100%; margin-top: 16px; }
-#discussion-view button:disabled { opacity: .6; cursor: wait; }
-#discussion-view :is(input,select):focus-visible,
-#discussion-view .discussion-code-wrap:focus-within { outline: 2px solid var(--ui-blue) !important; outline-offset: 2px; }
-#discussion-view .discussion-search-toolbar {
-  display: grid; grid-template-columns: minmax(0,1fr) minmax(110px,138px) auto; gap: 10px;
-  align-items: center; margin: 0 0 12px; padding: 0; border: 0; background: transparent;
-}
-#discussion-view :is(.discussion-search-toolbar,.discussion-field,.special-list-toolbar) :is(input,select) {
-  width: 100%; min-width: 0; min-height: 50px; margin: 0; padding: 10px 15px;
-  border: 0 !important; border-radius: 14px; background: var(--ui-fill) !important;
-  color: var(--ui-ink) !important; font: 500 1rem/1.5 var(--ui-font);
-}
-#discussion-view :is(input,textarea)::placeholder { color: var(--ui-muted); -webkit-text-fill-color: var(--ui-muted); opacity: 1; }
-#discussion-view .discussion-filter-label { position: relative; min-width: 0; }
-#discussion-view .discussion-filter-label select { appearance: none; padding-right: 34px; }
-#discussion-view .discussion-filter-label .aon-ui-icon {
-  position: absolute; top: 50%; right: 12px; transform: translateY(-50%); pointer-events: none; color: var(--ui-muted);
-}
-#discussion-view .discussion-list { margin: 0 -10px -10px; }
-#discussion-view .discussion-list-item {
-  position: relative; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 14px;
-  min-width: 0; padding: 18px 10px; border: 0; border-bottom: 1px solid var(--ui-line); border-radius: 0;
-}
-#discussion-view .discussion-list-item:last-child { border-bottom: 0; }
-#discussion-view .discussion-list-item:hover { background: var(--ui-paper-edge) !important; }
-#discussion-view .discussion-list-main { min-width: 0; flex: 1; }
-#discussion-view .discussion-list-main > a {
-  color: var(--ui-ink); font: 650 1.0625rem/1.5 var(--ui-font); text-decoration: none; overflow-wrap: anywhere; word-break: keep-all;
-}
-#discussion-view .discussion-list-main > a::after, #discussion-view .special-result-main > a::after { position: absolute; content: ""; inset: 0; }
-#discussion-view .discussion-list-main > a:hover, #discussion-view .special-result-main > a:hover { color: var(--ui-blue); }
-#discussion-view .discussion-list-meta {
-  margin-top: 5px; color: var(--ui-muted) !important; font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere;
-}
-#discussion-view .discussion-list-meta a { position: relative; color: var(--ui-blue); font-weight: 550; }
-#discussion-view .discussion-list-side { display: flex; flex: none; width: auto; align-items: center; gap: 12px; }
-#discussion-view .discussion-state {
-  display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px;
-  border: 0; border-radius: 10px; background: var(--ui-fill); color: var(--ui-muted);
-  font: 650 .8125rem/1.4 var(--ui-font); white-space: nowrap;
-}
-#discussion-view .discussion-state.is-open { background: var(--ui-soft-green); color: var(--ui-green); }
-#discussion-view .discussion-reply-count {
-  display: inline-flex; align-items: center; gap: 5px; color: var(--ui-muted); font-size: .875rem; font-variant-numeric: tabular-nums;
-}
-#discussion-view :is(.discussion-empty,.discussion-loading,.loading) {
-  margin: 10px 0; padding: 28px 16px; border: 0; border-radius: 16px;
-  background: var(--ui-fill); color: var(--ui-muted); font-size: .9375rem; word-break: keep-all; text-align: center;
-}
-#discussion-view .discussion-field { display: grid; gap: 8px; margin: 0 0 16px; color: var(--ui-ink); font: 650 .9375rem/1.45 var(--ui-font); }
-#discussion-view .discussion-form-actions, #discussion-view .discussion-topic-actions,
-#discussion-view .discussion-post-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 16px 0 0; }
-#discussion-view .discussion-post-actions:empty, #discussion-view .discussion-topic-actions:empty { display: none; }
-#discussion-view .discussion-form-status { color: var(--ui-danger); font-size: .9rem; }
-#discussion-view .discussion-form-status:empty { display: none; }
-#discussion-view .discussion-code-wrap { border: 0; border-radius: 14px; background: var(--ui-fill) !important; }
-#discussion-view :is(.discussion-code-highlight, .discussion-code-highlight code, .discussion-code-wrap textarea) {
-  font: 400 1rem/1.65 ui-monospace, Consolas, "Noto Sans KR", monospace !important;
-}
-#discussion-view :is(.discussion-code-highlight, .discussion-code-wrap textarea) {
-  padding: 14px 16px !important; border: 0 !important; background: transparent !important;
-}
-#discussion-view .discussion-code-highlight .editor-source-line { display: block; min-height: 1lh; }
-#discussion-view .discussion-code-highlight { color: var(--ui-ink) !important; }
-#discussion-view .discussion-code-wrap textarea { caret-color: var(--ui-blue) !important; }
-#discussion-view .discussion-replies { margin: 26px 0 var(--ui-gap); }
-#discussion-view .discussion-replies .discussion-section-title { padding-left: 4px; }
-#discussion-view .discussion-original { padding: var(--ui-pad) !important; }
-#discussion-view .discussion-post-list { display: block; padding-block: 0; }
-#discussion-view .discussion-post-card {
-  padding: 22px 0; border: 0 !important; border-radius: 0; border-bottom: 1px solid var(--ui-line) !important;
-  background: transparent !important; box-shadow: none;
-}
-#discussion-view .discussion-post-card:last-child { border-bottom: 0 !important; }
-#discussion-view .discussion-post-header {
-  display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-start; gap: 6px 10px;
-  color: var(--ui-muted) !important; font-size: .875rem; padding: 0; border: 0; overflow-wrap: anywhere;
-}
-#discussion-view .discussion-post-header strong { color: var(--ui-ink); font-size: 1rem; }
-#discussion-view .discussion-post-number {
-  display: inline-grid; place-items: center; min-width: 28px; height: 28px;
-  padding: 0 7px; border: 0; border-radius: 10px; background: var(--ui-soft-blue); color: var(--ui-blue); font-weight: 700;
-}
-#discussion-view .discussion-body { min-height: 0; padding: 12px 0 0 !important; color: var(--ui-ink) !important; font-size: 1rem !important; }
-#discussion-view .discussion-wiki-content :where(p,li,td,th) { font-size: inherit; }
-#discussion-view .discussion-render-pending { min-height: 2.2em; }
-#discussion-view .discussion-topic-actions { margin: 0 0 10px; }
-#discussion-view .discussion-topic-actions .title-button { background: var(--ui-card) !important; }
-#discussion-view .discussion-post-actions { margin-top: 8px; }
-#discussion-view .discussion-inline-edit-form { padding: 18px 0 0; box-shadow: none; }
-#discussion-view .topic-edit-form { padding: var(--ui-pad); }
 
-#discussion-view .special-list-toolbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 var(--ui-gap); border: 0 !important;
+/* Login, registration, settings and account security */
+:is(#member-view,#discussion-view) {
+  & .member-heading {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--wiki-border);
+  }
+  & .member-back {
+    display: inline-flex; flex: none; gap: 3px; align-items: center; min-height: 36px; padding: 3px 0 3px 5px;
+    background: none; border: 0; color: var(--ui-blue); font: 500 .875rem/1.45 var(--ui-font); cursor: pointer;
+  }
+  & .member-back .aon-ui-icon { width: 15px; height: 15px; transform: rotate(180deg); }
+  & .member-back:hover { text-decoration: underline; }
 }
-#discussion-view .special-list-toolbar:has(+ .special-result-list) {
-  background: var(--ui-card); margin-bottom: 0; padding: var(--ui-pad) var(--ui-pad) 12px;
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
+#member-view {
+  & .member-form { display: block; margin: 22px 0 0; padding: 0; background: none; box-shadow: none; border: 0; }
+  &:is([data-page=login],[data-page=signup],[data-page=password]) .member-form {
+    margin: 32px auto 24px; width: min(100%, 410px);
+  }
+  & .member-form h2 { margin: 20px 0 12px; padding: 0; border: 0; font: 650 1.15rem/1.5 var(--ui-font); }
+  & .member-field { margin-bottom: 17px; }
+  & .member-field label { display: block; margin: 0 0 6px; color: var(--wiki-text); font-weight: 600; }
+  & .member-field input:is([type=text],[type=password],[type=url]) { width: 100%; min-height: 42px; font-size: 1rem; }
+  & .member-field small { display: block; margin: 5px 0 0; color: var(--activity-muted); font-size: .84375rem; }
+  & .member-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
+  & .auth-switch { display: inline-flex; align-items: center; min-height: 40px; margin: 0; color: var(--activity-link); }
+  & .auth-switch:hover { text-decoration: underline; }
+  & #member-submit { min-width: 100px; margin-left: auto; min-height: 40px; padding-inline: 20px; font-size: .9375rem; }
+  & #member-status { margin: 0; color: var(--ui-danger); font-size: .875rem; }
+  & #member-status:empty { display: none; }
+  & #member-status.member-success { color: var(--ui-green); }
+  & dl { display: grid; grid-template-columns: auto minmax(0,1fr); margin: 0 0 16px; border-top: 1px solid var(--wiki-border-strong); }
+  & :is(dt,dd) { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--wiki-border); }
+  & dt { background: var(--wiki-panel-soft); font-weight: 600; }
+  & .member-form > p { color: var(--activity-muted); }
 }
-#discussion-view .special-result-count { color: var(--ui-ink); font: 700 1.125rem/1.45 var(--ui-font); }
-#discussion-view .special-list-toolbar input { flex: 0 1 310px; }
-#discussion-view .special-result-list { border-radius: 0 0 var(--ui-radius) var(--ui-radius); padding-top: 0; box-shadow: none; }
-#discussion-view .special-result-row {
-  position: relative; display: flex; align-items: center; gap: 16px; margin-inline: -8px;
-  min-height: 68px; padding: 16px 8px; border: 0; border-bottom: 1px solid var(--ui-line);
+@media (max-width: 700px) {
+  :is(body[data-workspace=directory] #article, #discussion-view) {
+    & .activity-table, & .activity-table tbody { display: block; }
+    & .activity-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    & .activity-table tbody tr {
+      display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; align-items: baseline;
+      padding: 10px 2px; border-bottom: 1px solid var(--wiki-border);
+    }
+    & .activity-table tbody td:is(.activity-name,.activity-author,.activity-time,.discussion-reply-count) { display: block; min-width: 0; width: auto; padding: 0; border: 0; font-size: .8125rem; color: var(--activity-muted); }
+    & .activity-table tbody td.activity-name { grid-column: 1/-1; font-size: .9375rem; color: var(--wiki-text); }
+    & .topic-table tbody tr { grid-template-columns: auto minmax(0,1fr) auto; }
+    & .activity-table tbody .discussion-reply-count { white-space: nowrap; }
+    & .discussion-reply-count::before { content: "답글 "; }
+    & .activity-table tbody td.activity-time { font-size: .78rem; }
+    & .activity-tabs { margin: 7px 0 10px; }
+    & .change-actions button { min-height: 30px; }
+    & .activity-tabs a { flex: 1; padding-inline: 4px; font-size: .84375rem; min-height: 40px; }
+    & .activity-tabs a:nth-child(5):last-child:is(#discussion-requests, [href="#/discussions"]) { flex-grow: 0; }
+  }
+  #discussion-view {
+    & .discussion-page-actions .primary-button { padding: 6px 10px; }
+    & .discussion-state { margin-left: 0; }
+    & .discussion-search-toolbar :is(input,button) { min-height: 40px; }
+    & .discussion-breadcrumb { gap: 5px 12px; margin-bottom: 12px; }
+    & .discussion-search-toolbar { margin-bottom: 4px; }
+    & .discussion-search-toolbar input[type=search] { font-size: 1rem; padding-inline: 8px; }
+    & .discussion-search-toolbar input::placeholder { font-size: .84375rem; }
+    & .discussion-search-submit { padding-inline: 10px; }
+    & .special-result-row { padding-inline: 0; gap: 10px; }
+    & .special-result-main { flex-direction: column; }
+    & .discussion-post-header { padding: 7px 9px; gap: 3px 6px; }
+    & .discussion-post-header time { font-size: .75rem; }
+    & .discussion-body { padding: 10px !important; }
+  }
+  #member-view:is([data-page=login],[data-page=signup],[data-page=password]) .member-form { margin-block: 20px 0; }
 }
-#discussion-view .special-result-row:last-child { border: 0; }
-#discussion-view .special-result-row:hover { background: var(--ui-paper-edge); }
-#discussion-view .special-result-number {
-  display: grid; place-items: center; flex: none; min-width: 36px; height: 36px; padding: 0 6px;
-  background: var(--ui-fill); color: var(--ui-muted); border-radius: 12px;
-  font: 600 .875rem/1.2 var(--ui-font); font-variant-numeric: tabular-nums;
+@media (max-width: 640px) {
+  :is(body[data-workspace=directory] #document-view .article, #discussion-view, #member-view) {
+    padding: 16px 13px 24px;
+    & :is(.article-titlebar h1, .discussion-page-heading h1, .special-page-heading h1, .member-heading h1) { font-size: 1.375rem; }
+  }
 }
-#discussion-view .special-result-main {
-  min-width: 0; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 16px; flex: 1;
-}
-#discussion-view .special-result-main a { font: 650 1rem/1.5 var(--ui-font); color: var(--ui-ink); text-decoration: none; }
-#discussion-view .special-result-meta { color: var(--ui-muted); font-size: .875rem; }
-#discussion-view > .wiki-content {
-  min-width: 0; background: var(--ui-card); padding: var(--ui-pad); border-radius: var(--ui-radius);
-}
-#discussion-view .special-info-panel :is(h3,p) { color: var(--ui-sub); margin: 0 0 12px; }
-#discussion-view .special-info-panel a { color: var(--ui-blue); }
-@media (max-width: 600px) {
-  #discussion-view .discussion-page-heading:has(> .discussion-state) { flex-direction: column-reverse; align-items: flex-start; gap: 10px; }
-  #discussion-view .discussion-page-heading:has(> .discussion-state) > div:first-child { flex: none; }
-  #discussion-view .discussion-page-actions, #discussion-view .discussion-page-actions .primary-button { width: 100%; }
-  #discussion-view .discussion-search-toolbar { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-  #discussion-view .discussion-search-toolbar input { grid-column: 1/-1; }
-  #discussion-view .discussion-list-item { flex-direction: column; align-items: flex-start; gap: 10px; }
-  #discussion-view .discussion-list-main { width: 100%; }
-  #discussion-view .discussion-list-meta { font-size: .8125rem; }
-  #discussion-view .discussion-reply-count { font-size: .8125rem; }
-  #discussion-view .discussion-breadcrumb { gap: 0 10px; }
-  #discussion-view .discussion-form-actions > button { flex: 1 1 auto; }
-  #discussion-view .discussion-form-status:not(:empty) { width: 100%; }
-  #discussion-view .discussion-post-header { font-size: .8125rem; }
-  #discussion-view .special-list-toolbar, #discussion-view .special-result-main { flex-direction: column; align-items: flex-start; gap: 6px; }
-  #discussion-view .special-list-toolbar { gap: 14px; }
-  #discussion-view .special-list-toolbar input { flex: auto; }
-  #discussion-view .special-result-row { gap: 12px; }
-  #discussion-view .special-result-meta { font-size: .8125rem; }
+@media (max-width: 360px) {
+  #discussion-view .activity-tabs a { font-size: .8rem; padding-inline: 3px; }
+  #discussion-view .topic-table tbody tr { grid-template-columns: auto minmax(0,1fr); }
+  #discussion-view .topic-table tbody .activity-time { grid-column: 1/-1; text-align: left; }
 }
 </style>
 
@@ -781,8 +868,8 @@ html[data-theme] body[data-workspace=directory] #document-view {
   <div class="topbar-inner">
     <a id="home" class="brand" href="/" aria-label="아온위키 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261115-private-assets-v1" alt=""><span class="brand-name">아온위키</span></a>
     <nav class="top-nav" aria-label="주요 메뉴">
-      <button id="recent-changes" class="top-nav-link" type="button"><span class="aon-ui-icon top-nav-icon" data-aon-icon="clock" aria-hidden="true"></span> 최근 변경</button>
-      <a class="top-nav-link" href="#/discussions"><span class="aon-ui-icon top-nav-icon" data-aon-icon="messages-square" aria-hidden="true"></span> 최근 토론</a>
+      <button id="recent-changes" class="top-nav-link" type="button" aria-keyshortcuts="c" title="최근 변경 (C)"><span class="aon-ui-icon top-nav-icon" data-aon-icon="clock" aria-hidden="true"></span> 최근 변경</button>
+      <a class="top-nav-link" href="#/discussions" aria-keyshortcuts="d" title="최근 토론 (D)"><span class="aon-ui-icon top-nav-icon" data-aon-icon="messages-square" aria-hidden="true"></span> 최근 토론</a>
       <div class="special-dropdown">
         <button id="special-menu-toggle" class="top-nav-link special-menu-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="special-menu">
           <span class="aon-ui-icon top-nav-icon" data-aon-icon="toolbox" aria-hidden="true"></span><span>특수 기능</span><span class="aon-ui-icon special-chevron" data-aon-icon="chevron-down" aria-hidden="true"></span>
@@ -882,6 +969,7 @@ html[data-theme] body[data-workspace=directory] #document-view {
         </div>
       </template>
     </section>
+    <section id="member-view" aria-labelledby="member-heading" hidden></section>
     <section id="discussion-view" class="wiki-workspace" aria-label="토론" hidden></section>
     <section id="document-view" class="document-view" hidden>
       <div class="breadcrumbs"><a href="#/">AonWiki</a><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span><span id="crumb"></span></div>
@@ -1324,5 +1412,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261228-wiki-nav"></script>
+<script type="module" src="app.bundle.js?v=20261228-wiki-activity"></script>
 </body></html>
