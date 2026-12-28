@@ -1,3 +1,4 @@
+import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
 
@@ -298,6 +299,7 @@ async function ensureOfficialDocumentSchema(env) {
 }
 async function checkPageEditPermission(env, user, title, protectionTitle = title) {
   if (!user) return { status: 401, error: "문서를 편집하려면 로그인하세요." };
+  if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin) return { status: 403, error: "대문은 위키 관리자만 편집하거나 복원할 수 있습니다." };
   if ((title === "대문" || protectionTitle === "대문") && !user.isAdmin) return { status: 403, error: "대문은 위키 관리자만 편집하거나 복원할 수 있습니다." };
   await ensurePageProtectionSchema(env);
   const protection = await env.DB.prepare("SELECT level FROM page_protections WHERE title = ?").bind(protectionTitle).first();
@@ -666,6 +668,12 @@ async function buildNamuServerDatabase(env, title, content) {
     [...linkTargets].filter(name => name.startsWith("category:"))
   );
   for (const alias of categoryAliases) linkTargets.delete(alias);
+  for (const name of linkTargets) {
+    if (wikiShortcuts.has(name)) {
+      records.set(name, { title: name, data: "" });
+      linkTargets.delete(name);
+    }
+  }
 
   // Keep existence lookups bounded. The old implementation created every D1
   // query first and then ran all of them at once, which amplified CPU/memory
@@ -1497,7 +1505,13 @@ async function loadFrontendShell(env) {
   })();
 }
 async function findWikiPage(env, title) {
-  let page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
+  const select = () => env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
+  let page = await select();
+  if (!page && title === FRONT_PAGE) {
+    await createFrontPageIfMissing(env);
+    invalidateNamuServerIndexes();
+    page = await select();
+  }
   if (!page) {
     await ensurePageAliasSchema(env);
     const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
@@ -1531,28 +1545,6 @@ async function renderSitemapXml(request, env) {
   }
   return '<?xml version="1.0" encoding="UTF-8"?>' + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join("") + "</urlset>";
 }
-async function renderWikiHome(shell, env) {
-  const home = shell
-    .replace(/(<a\b[^>]*\bclass="brand"[^>]*\bhref=")#\/"/, '$1/"')
-    .replace(/(<a\b[^>]*\bclass="home-guide-link"[^>]*\bhref=")#\/w\//g, "$1/w/");
-  try {
-    const { results } = await env.DB.prepare(
-      "SELECT title FROM pages WHERE title NOT IN ('대문', '.', '..') ORDER BY updated_at DESC, title ASC LIMIT 12"
-    ).all();
-    if (!results?.length) return home;
-    const links = results.map(({ title }) =>
-      '<li><a href="/w/' + escapeHtml(encodeURIComponent(title)) + '">' + escapeHtml(title) + '</a></li>'
-    ).join("");
-    return home.replace(
-      /(<div id="page-list" class="page-list">)<p class="loading">[^<]*<\/p>/,
-      (_, opening) => opening + '<ul>' + links + '</ul>'
-    );
-  } catch (error) {
-    console.warn("AonWiki home document list unavailable:", error?.message || error);
-    return home;
-  }
-}
-
 function decodePreviewEntities(value) {
   return String(value || "")
     .replace(/&#x([0-9a-f]{1,8});?/gi, (_match, hex) => {
@@ -1764,7 +1756,6 @@ async function renderFullWikiDocument(request, env, title) {
   }
   html = html
     .replace("<body>", '<body data-ssr-page="true">')
-    .replace('<section id="home-view" class="home-view">', '<section id="home-view" class="home-view" hidden>')
     .replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">')
     .replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + '</h1>')
     .replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + '</span>')
@@ -1926,12 +1917,17 @@ export default {
           return new Response("정적 리소스 서버에 일시적으로 연결할 수 없습니다.", { status: 503, headers });
         }
       }
+      if (["GET", "HEAD"].includes(request.method) && ["/", "/index.html"].includes(url.pathname)) {
+        return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + url.search, url.origin), 302);
+      }
       if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/w/")) {
         let title = "";
         try { title = decodeURIComponent(url.pathname.slice(3)); }
         catch { return new Response("잘못된 문서 주소입니다.", { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
         title = cleanTitle(title);
         if (!title) return new Response("잘못된 문서 주소입니다.", { status: 400 });
+        if (wikiShortcuts.has(title)) return Response.redirect(new URL(wikiShortcuts.get(title), url.origin), 302);
+        if (title === "대문") return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE), url.origin), 302);
         if (await authRateLimited(request, env, "document-ssr", 180, 60 * 1000)) {
           return new Response("문서 요청이 많습니다. 잠시 후 다시 시도하세요.", {
             status: 429,
@@ -1983,19 +1979,6 @@ export default {
           }
         });
       }
-      if (["GET", "HEAD"].includes(request.method) && url.pathname === "/") {
-        const { shell } = await loadFrontendShell(env);
-        return new Response(request.method === "HEAD" ? null : await renderWikiHome(shell, env), {
-          status: 200,
-          headers: {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "strict-origin-when-cross-origin",
-            "X-AonWiki-Render": "home-shell"
-          }
-        });
-      }
       if (url.pathname === "/api/logout" && request.method === "POST") {
         const token = readCookie(request, SESSION_COOKIE_NAME);
         if (/^[a-f0-9]{64}$/i.test(token)) {
@@ -2041,41 +2024,16 @@ export default {
           .bind(await sha256(token), new Date().toISOString()).run();
         return response({ ok: true, token, message: "새 관리자 토큰이 발급되었습니다. 이 값은 다시 표시되지 않습니다." }, 200, cors);
       }
+      // Older clients may still ask for the former homepage settings. Serve
+      // the same document and never accept edits into a second content store.
       if (url.pathname === "/api/home" && request.method === "GET") {
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS wiki_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, editor TEXT NOT NULL DEFAULT '')").run();
-        const result = await env.DB.prepare("SELECT key, value FROM wiki_settings WHERE key IN ('home_title','home_tagline','home_notice','home_content','home_search_hint','home_list_title','home_bottom_title','home_bottom_text')").all();
-        const settings = Object.fromEntries((result.results || []).map(row => [row.key, row.value]));
-        return response({ settings: {
-          title: settings.home_title || "AonWiki",
-          tagline: settings.home_tagline || "함께 만드는 지식 백과사전",
-          notice: settings.home_notice || "",
-          content: settings.home_content || "",
-          searchHint: settings.home_search_hint || "검색창에서 문서를 찾거나 아래 목록에서 원하는 문서를 선택하세요.",
-          listTitle: settings.home_list_title || "최근 수정된 문서",
-          bottomTitle: settings.home_bottom_title || "문서가 없나요?",
-          bottomText: settings.home_bottom_text || "로그인한 뒤 새 문서를 만들어 지식을 공유할 수 있습니다."
-        } }, 200, cors);
+        const page = await findWikiPage(env, FRONT_PAGE);
+        return response({ settings: { title: "AonWiki", content: page.content } }, 200, cors);
       }
       if (url.pathname === "/api/home" && request.method === "PUT") {
         const user = await currentUser(request, env);
         if (!user?.isAdmin) return response({ error: "대문을 수정하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
-        const body = await readJsonBody(request);
-        const settings = {
-          home_title: String(body.title || "AonWiki").trim().slice(0, 80),
-          home_tagline: String(body.tagline || "").trim().slice(0, 200),
-          home_notice: String(body.notice || "").trim().slice(0, 2000),
-          home_content: String(body.content || "").slice(0, 200000),
-          home_search_hint: String(body.searchHint || "").trim().slice(0, 300),
-          home_list_title: String(body.listTitle || "").trim().slice(0, 80),
-          home_bottom_title: String(body.bottomTitle || "").trim().slice(0, 80),
-          home_bottom_text: String(body.bottomText || "").trim().slice(0, 500)
-        };
-        const now = new Date().toISOString();
-        for (const [key, value] of Object.entries(settings)) {
-          await env.DB.prepare("INSERT INTO wiki_settings (key, value, updated_at, editor) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, editor = excluded.editor")
-            .bind(key, value, now, user.username).run();
-        }
-        return response({ ok: true, updated_at: now }, 200, cors);
+        return response({ error: "대문이 일반 문서로 전환되었습니다. 새로고침한 뒤 아온위키:대문 문서에서 편집해 주세요." }, 409, cors);
       }
       if (url.pathname === "/api/page/protection" && request.method === "PUT") {
         const user = await currentUser(request, env);
@@ -2084,7 +2042,7 @@ export default {
         const title = cleanTitle(body.title);
         const level = String(body.level || "none");
         const reason = String(body.reason || "").trim().slice(0, 300);
-        if (!title || title === "대문") return response({ error: "보호할 수 없는 문서입니다." }, 400, cors);
+        if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "보호할 수 없는 문서입니다." }, 400, cors);
         if (!["none", "registered", "admin"].includes(level)) return response({ error: "올바른 보호 수준을 선택하세요." }, 400, cors);
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "문서를 찾을 수 없습니다." }, 404, cors);
@@ -2104,7 +2062,7 @@ export default {
         const body = await readJsonBody(request);
         const title = cleanTitle(body.title);
         const official = Boolean(body.official);
-        if (!title || title === "대문") return response({ error: "공식 문서로 지정할 수 없는 문서입니다." }, 400, cors);
+        if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "공식 문서로 지정할 수 없는 문서입니다." }, 400, cors);
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "문서를 찾을 수 없습니다." }, 404, cors);
         await ensureOfficialDocumentSchema(env);
@@ -2121,7 +2079,7 @@ export default {
         const user = await currentUser(request, env);
         if (!user?.isAdmin) return response({ error: "문서를 삭제하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
-        if (!title || title === "대문") return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
+        if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
         await env.DB.prepare("DELETE FROM pages WHERE title = ?").bind(title).run();
         await ensurePageLinkColorsSchema(env);
         await env.DB.prepare("DELETE FROM page_link_colors WHERE title = ?").bind(title).run();
@@ -2386,7 +2344,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         for (const page of pages) {
           for (const match of page.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
             const target = String(match[1] || "").split("|")[0].split("#")[0].trim();
-            if (!target) continue;
+            if (!target || wikiShortcuts.has(target)) continue;
             const key = target.toLocaleLowerCase();
             inbound.set(key, (inbound.get(key) || 0) + 1);
             if (/^(?:분류|category):/i.test(target)) {
@@ -2672,6 +2630,11 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
             "SELECT p.title, p.content, p.created_at, p.updated_at, pp.level AS protectionLevel, pp.reason AS protectionReason, pp.protected_by AS protectedBy, pp.updated_at AS protectionUpdatedAt FROM pages p LEFT JOIN page_protections pp ON pp.title = p.title WHERE p.title = ?"
           ).bind(pageTitle).first();
           let page = await selectPage(title);
+          if (!page && title === FRONT_PAGE) {
+            await createFrontPageIfMissing(env);
+            invalidateNamuServerIndexes();
+            page = await selectPage(title);
+          }
           if (!page) {
             await ensurePageAliasSchema(env);
             const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
@@ -2802,12 +2765,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
       if (url.pathname === "/api/page" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
-        let page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
-        if (!page) {
-          await ensurePageAliasSchema(env);
-          const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
-          if (alias) page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(alias.title).first();
-        }
+        const page = await findWikiPage(env, title);
         await ensurePageProtectionSchema(env);
         await ensureOfficialDocumentSchema(env);
         const protection = page ? await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first() : null;
@@ -2882,6 +2840,9 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
         if (user.isAnonymous && originalTitle && originalTitle !== title) {
           return response({ error: "비로그인 편집에서는 문서 제목을 변경할 수 없습니다." }, 403, cors);
+        }
+        if (originalTitle && originalTitle !== title && (originalTitle === FRONT_PAGE || title === FRONT_PAGE)) {
+          return response({ error: "대문은 이동할 수 없습니다." }, 400, cors);
         }
         const protectionTitle = cleanTitle(body.originalTitle || title);
         const editPermission = await checkPageEditPermission(env, user, title, protectionTitle);

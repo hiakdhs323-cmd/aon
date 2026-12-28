@@ -1,3 +1,49 @@
+// worker/src/front-page.js
+var FRONT_PAGE = "\uC544\uC628\uC704\uD0A4:\uB300\uBB38";
+var wikiShortcuts = /* @__PURE__ */ new Map([
+  ["\uD2B9\uC218:\uAC80\uC0C9", "/Search"],
+  ["\uD2B9\uC218:\uBD84\uB958", "/#/categories"],
+  ["\uD2B9\uC218:\uCD5C\uADFC \uBCC0\uACBD", "/#/recent"],
+  ["\uD2B9\uC218:\uCD5C\uADFC \uD1A0\uB860", "/#/discussions"],
+  ["\uD2B9\uC218:\uC784\uC758 \uBB38\uC11C", "/#/random"],
+  ["\uD2B9\uC218:\uC0C8 \uBB38\uC11C", "/#/new"],
+  ["\uD2B9\uC218:\uC791\uC131\uC5D0 \uD544\uC694\uD55C \uBB38\uC11C", "/#/special/missing"],
+  ["\uD2B9\uC218:\uACE0\uB9BD\uB41C \uBB38\uC11C", "/#/special/orphan"]
+]);
+function initialFrontPage(legacy = {}) {
+  const tagline = legacy.home_tagline || "\uD568\uAED8 \uC77D\uACE0, \uAE30\uB85D\uD558\uACE0, \uC5F0\uACB0\uD558\uB294 \uC9C0\uC2DD \uBC31\uACFC\uC0AC\uC804";
+  const introduction = legacy.home_content || "\uC544\uC628\uC704\uD0A4\uB294 \uC774\uC6A9\uC790\uAC00 \uC9C1\uC811 \uBB38\uC11C\uB97C \uC4F0\uACE0 \uB2E4\uB4EC\uB294 \uC9C0\uC2DD \uBC31\uACFC\uC0AC\uC804\uC785\uB2C8\uB2E4.";
+  const notice = legacy.home_notice ? "\n\n" + legacy.home_notice : "";
+  const guide = `[[\uBD84\uB958:\uC544\uC628\uC704\uD0A4]]
+----
+{{{#!wiki style="text-align: center;"
+${tagline}[br]{{{+3 '''[[AonWiki|\uC544\uC628\uC704\uD0A4]]\uC5D0 \uC624\uC2E0 \uAC83\uC744 \uD658\uC601\uD569\uB2C8\uB2E4!'''}}}[br]\uB204\uAD6C\uB098 \uC544\uB294 \uB0B4\uC6A9\uC744 \uBCF4\uD0DC\uACE0, \uB2E4\uB978 \uC0AC\uB78C\uC758 \uAE00\uC744 \uB2E4\uB4EC\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.[br]\uBB38\uC11C\uB97C \uC77D\uC744 \uB54C\uB294 \uCD9C\uCC98\uC640 \uCD5C\uADFC \uC218\uC815 \uB0B4\uC5ED\uB3C4 \uD568\uAED8 \uD655\uC778\uD574 \uC8FC\uC138\uC694.
+}}}
+----${notice}
+
+||<tablewidth=100%><tablealign=center><tablebordercolor=#007d70,#287f73><tablebgcolor=transparent><colbgcolor=#007d70,#22675e><colcolor=#fff><width=88><:>'''{{{#fff \uAE38\uC7A1\uC774}}}'''||'''\uC544\uC628\uC704\uD0A4\uAC00 \uCC98\uC74C\uC774\uB77C\uBA74'''[br][[AonWiki:\uD3B8\uC9D1\uC9C0\uCE68|\uD3B8\uC9D1\uC9C0\uCE68]]\uACFC [[AonWiki:\uBB38\uBC95|\uBB38\uBC95 \uC548\uB0B4]]\uB97C \uC77D\uACE0 [[AonWiki:\uC5F0\uC2B5\uC7A5|\uC5F0\uC2B5\uC7A5]]\uC5D0\uC11C \uBA3C\uC800 \uC368 \uBCF4\uC138\uC694.||
+||<:>'''{{{#fff \uB458\uB7EC\uBCF4\uAE30}}}'''||'''\uAD00\uC2EC \uC788\uB294 \uBB38\uC11C\uB97C \uCC3E\uC544\uBCF4\uC138\uC694'''[br][[\uD2B9\uC218:\uAC80\uC0C9|\uBB38\uC11C \uAC80\uC0C9]] \xB7 [[\uD2B9\uC218:\uBD84\uB958|\uC8FC\uC81C\uBCC4 \uBD84\uB958]] \xB7 [[\uD2B9\uC218:\uCD5C\uADFC \uBCC0\uACBD|\uCD5C\uADFC \uBCC0\uACBD]] \xB7 [[\uD2B9\uC218:\uC784\uC758 \uBB38\uC11C|\uC784\uC758 \uBB38\uC11C]]||
+||<:>'''{{{#fff \uAE30\uC5EC\uD558\uAE30}}}'''||'''\uD568\uAED8 \uC644\uC131\uD558\uB294 \uBB38\uC11C'''[br][[\uD2B9\uC218:\uC0C8 \uBB38\uC11C|\uC0C8 \uBB38\uC11C \uC791\uC131]] \xB7 [[\uD2B9\uC218:\uC791\uC131\uC5D0 \uD544\uC694\uD55C \uBB38\uC11C|\uC791\uC131\uC5D0 \uD544\uC694\uD55C \uBB38\uC11C]] \xB7 [[\uD2B9\uC218:\uACE0\uB9BD\uB41C \uBB38\uC11C|\uACE0\uB9BD\uB41C \uBB38\uC11C]]||
+||<:>'''{{{#fff \uD1A0\uB860}}}'''||'''\uB2E4\uB978 \uD3B8\uC9D1\uC790\uC640 \uC758\uACAC\uC744 \uB098\uB220 \uBCF4\uC138\uC694'''[br][[\uD2B9\uC218:\uCD5C\uADFC \uD1A0\uB860|\uCD5C\uADFC \uD1A0\uB860]]\uC5D0\uC11C \uC9C4\uD589 \uC911\uC778 \uC774\uC57C\uAE30\uB97C \uC0B4\uD3B4\uBCF4\uAC70\uB098 \uAC01 \uBB38\uC11C\uC758 \uD1A0\uB860 \uD0ED\uC5D0\uC11C \uC0C8 \uC8FC\uC81C\uB97C \uC5F4 \uC218 \uC788\uC2B5\uB2C8\uB2E4.||
+
+||<tablewidth=100%><tablebordercolor=#007d70,#287f73><tablebgcolor=transparent><bgcolor=#007d70,#22675e><:>'''{{{#fff \uC544\uC628\uC704\uD0A4 \uC18C\uAC1C}}}'''||
+${introduction}`;
+  return guide.length <= 2e5 ? guide : introduction;
+}
+async function createFrontPageIfMissing(env) {
+  const db = env.DB;
+  await db.prepare("CREATE TABLE IF NOT EXISTS wiki_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, editor TEXT NOT NULL DEFAULT '')").run();
+  const { results } = await db.prepare("SELECT key, value FROM wiki_settings WHERE key IN ('home_tagline','home_content','home_notice')").all();
+  const source = initialFrontPage(Object.fromEntries(results.map((row) => [row.key, row.value])));
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO pages (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)").bind(FRONT_PAGE, source, now, now),
+    db.prepare(`INSERT INTO revisions (title, content, editor, created_at)
+      SELECT title, content, '\uC544\uC628\uC704\uD0A4', created_at FROM pages
+      WHERE title = ? AND created_at = ? AND NOT EXISTS (SELECT 1 FROM revisions WHERE title = ?)`).bind(FRONT_PAGE, now, FRONT_PAGE)
+  ]);
+}
+
 // Namu_test-main/namumark.js
 var ParseResult = class _ParseResult {
   static __wrap(ptr) {
@@ -744,6 +790,7 @@ async function ensureOfficialDocumentSchema(env) {
 }
 async function checkPageEditPermission(env, user, title, protectionTitle = title) {
   if (!user) return { status: 401, error: "\uBB38\uC11C\uB97C \uD3B8\uC9D1\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." };
+  if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin) return { status: 403, error: "\uB300\uBB38\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
   if ((title === "\uB300\uBB38" || protectionTitle === "\uB300\uBB38") && !user.isAdmin) return { status: 403, error: "\uB300\uBB38\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
   await ensurePageProtectionSchema(env);
   const protection = await env.DB.prepare("SELECT level FROM page_protections WHERE title = ?").bind(protectionTitle).first();
@@ -1069,6 +1116,12 @@ async function buildNamuServerDatabase(env, title, content) {
     [...linkTargets].filter((name) => name.startsWith("category:"))
   );
   for (const alias of categoryAliases) linkTargets.delete(alias);
+  for (const name of linkTargets) {
+    if (wikiShortcuts.has(name)) {
+      records.set(name, { title: name, data: "" });
+      linkTargets.delete(name);
+    }
+  }
   const documentTargets = [...linkTargets].filter((name) => !name.startsWith("file:") && !records.has(name)).slice(0, 900);
   const documentRows = [];
   for (let index = 0; index < documentTargets.length; index += 90) {
@@ -1819,7 +1872,13 @@ async function loadFrontendShell(env) {
   })();
 }
 async function findWikiPage(env, title) {
-  let page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
+  const select = () => env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
+  let page = await select();
+  if (!page && title === FRONT_PAGE) {
+    await createFrontPageIfMissing(env);
+    invalidateNamuServerIndexes();
+    page = await select();
+  }
   if (!page) {
     await ensurePageAliasSchema(env);
     const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
@@ -1850,25 +1909,6 @@ async function renderSitemapXml(request, env) {
     urls.push("<url><loc>" + escapeXml(origin + "/w/" + encodeURIComponent(title)) + "</loc>" + (lastmod ? "<lastmod>" + escapeXml(lastmod) + "</lastmod>" : "") + "</url>");
   }
   return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join("") + "</urlset>";
-}
-async function renderWikiHome(shell, env) {
-  const home = shell.replace(/(<a\b[^>]*\bclass="brand"[^>]*\bhref=")#\/"/, '$1/"').replace(/(<a\b[^>]*\bclass="home-guide-link"[^>]*\bhref=")#\/w\//g, "$1/w/");
-  try {
-    const { results } = await env.DB.prepare(
-      "SELECT title FROM pages WHERE title NOT IN ('\uB300\uBB38', '.', '..') ORDER BY updated_at DESC, title ASC LIMIT 12"
-    ).all();
-    if (!results?.length) return home;
-    const links = results.map(
-      ({ title }) => '<li><a href="/w/' + escapeHtml(encodeURIComponent(title)) + '">' + escapeHtml(title) + "</a></li>"
-    ).join("");
-    return home.replace(
-      /(<div id="page-list" class="page-list">)<p class="loading">[^<]*<\/p>/,
-      (_, opening) => opening + "<ul>" + links + "</ul>"
-    );
-  } catch (error) {
-    console.warn("AonWiki home document list unavailable:", error?.message || error);
-    return home;
-  }
 }
 function decodePreviewEntities(value) {
   return String(value || "").replace(/&#x([0-9a-f]{1,8});?/gi, (_match, hex) => {
@@ -2012,7 +2052,7 @@ async function renderFullWikiDocument(request, env, title) {
   } else {
     html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
-  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="home-view" class="home-view">', '<section id="home-view" class="home-view" hidden>').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "\uC774 \uBB38\uC11C\uB294 \uC544\uC9C1 \uC874\uC7AC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uC0C8 \uBB38\uC11C\uB97C \uC791\uC131\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.") + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="nav-item" type="button" hidden', found && !state.canEdit ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"').replace('id="history" class="nav-item" type="button" hidden', 'id="history" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="upload" class="nav-item" type="button" hidden', 'id="upload" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
+  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "\uC774 \uBB38\uC11C\uB294 \uC544\uC9C1 \uC874\uC7AC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uC0C8 \uBB38\uC11C\uB97C \uC791\uC131\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.") + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="nav-item" type="button" hidden', found && !state.canEdit ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"').replace('id="history" class="nav-item" type="button" hidden', 'id="history" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="upload" class="nav-item" type="button" hidden', 'id="upload" class="nav-item" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
   if (!state.canEdit) {
     html = html.replace('id="heading-edit" class="title-button" type="button"', 'id="heading-edit" class="title-button" type="button" hidden');
   }
@@ -2157,6 +2197,9 @@ var index_default = {
           return new Response("\uC815\uC801 \uB9AC\uC18C\uC2A4 \uC11C\uBC84\uC5D0 \uC77C\uC2DC\uC801\uC73C\uB85C \uC5F0\uACB0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.", { status: 503, headers });
         }
       }
+      if (["GET", "HEAD"].includes(request.method) && ["/", "/index.html"].includes(url.pathname)) {
+        return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + url.search, url.origin), 302);
+      }
       if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/w/")) {
         let title = "";
         try {
@@ -2166,6 +2209,8 @@ var index_default = {
         }
         title = cleanTitle(title);
         if (!title) return new Response("\uC798\uBABB\uB41C \uBB38\uC11C \uC8FC\uC18C\uC785\uB2C8\uB2E4.", { status: 400 });
+        if (wikiShortcuts.has(title)) return Response.redirect(new URL(wikiShortcuts.get(title), url.origin), 302);
+        if (title === "\uB300\uBB38") return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE), url.origin), 302);
         if (await authRateLimited(request, env, "document-ssr", 180, 60 * 1e3)) {
           return new Response("\uBB38\uC11C \uC694\uCCAD\uC774 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.", {
             status: 429,
@@ -2214,19 +2259,6 @@ var index_default = {
           }
         });
       }
-      if (["GET", "HEAD"].includes(request.method) && url.pathname === "/") {
-        const { shell } = await loadFrontendShell(env);
-        return new Response(request.method === "HEAD" ? null : await renderWikiHome(shell, env), {
-          status: 200,
-          headers: {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "strict-origin-when-cross-origin",
-            "X-AonWiki-Render": "home-shell"
-          }
-        });
-      }
       if (url.pathname === "/api/logout" && request.method === "POST") {
         const token = readCookie(request, SESSION_COOKIE_NAME);
         if (/^[a-f0-9]{64}$/i.test(token)) {
@@ -2272,39 +2304,13 @@ var index_default = {
         return response({ ok: true, token, message: "\uC0C8 \uAD00\uB9AC\uC790 \uD1A0\uD070\uC774 \uBC1C\uAE09\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC774 \uAC12\uC740 \uB2E4\uC2DC \uD45C\uC2DC\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." }, 200, cors);
       }
       if (url.pathname === "/api/home" && request.method === "GET") {
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS wiki_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL, editor TEXT NOT NULL DEFAULT '')").run();
-        const result = await env.DB.prepare("SELECT key, value FROM wiki_settings WHERE key IN ('home_title','home_tagline','home_notice','home_content','home_search_hint','home_list_title','home_bottom_title','home_bottom_text')").all();
-        const settings = Object.fromEntries((result.results || []).map((row) => [row.key, row.value]));
-        return response({ settings: {
-          title: settings.home_title || "AonWiki",
-          tagline: settings.home_tagline || "\uD568\uAED8 \uB9CC\uB4DC\uB294 \uC9C0\uC2DD \uBC31\uACFC\uC0AC\uC804",
-          notice: settings.home_notice || "",
-          content: settings.home_content || "",
-          searchHint: settings.home_search_hint || "\uAC80\uC0C9\uCC3D\uC5D0\uC11C \uBB38\uC11C\uB97C \uCC3E\uAC70\uB098 \uC544\uB798 \uBAA9\uB85D\uC5D0\uC11C \uC6D0\uD558\uB294 \uBB38\uC11C\uB97C \uC120\uD0DD\uD558\uC138\uC694.",
-          listTitle: settings.home_list_title || "\uCD5C\uADFC \uC218\uC815\uB41C \uBB38\uC11C",
-          bottomTitle: settings.home_bottom_title || "\uBB38\uC11C\uAC00 \uC5C6\uB098\uC694?",
-          bottomText: settings.home_bottom_text || "\uB85C\uADF8\uC778\uD55C \uB4A4 \uC0C8 \uBB38\uC11C\uB97C \uB9CC\uB4E4\uC5B4 \uC9C0\uC2DD\uC744 \uACF5\uC720\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
-        } }, 200, cors);
+        const page = await findWikiPage(env, FRONT_PAGE);
+        return response({ settings: { title: "AonWiki", content: page.content } }, 200, cors);
       }
       if (url.pathname === "/api/home" && request.method === "PUT") {
         const user = await currentUser(request, env);
         if (!user?.isAdmin) return response({ error: "\uB300\uBB38\uC744 \uC218\uC815\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
-        const body = await readJsonBody(request);
-        const settings = {
-          home_title: String(body.title || "AonWiki").trim().slice(0, 80),
-          home_tagline: String(body.tagline || "").trim().slice(0, 200),
-          home_notice: String(body.notice || "").trim().slice(0, 2e3),
-          home_content: String(body.content || "").slice(0, 2e5),
-          home_search_hint: String(body.searchHint || "").trim().slice(0, 300),
-          home_list_title: String(body.listTitle || "").trim().slice(0, 80),
-          home_bottom_title: String(body.bottomTitle || "").trim().slice(0, 80),
-          home_bottom_text: String(body.bottomText || "").trim().slice(0, 500)
-        };
-        const now = (/* @__PURE__ */ new Date()).toISOString();
-        for (const [key, value] of Object.entries(settings)) {
-          await env.DB.prepare("INSERT INTO wiki_settings (key, value, updated_at, editor) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, editor = excluded.editor").bind(key, value, now, user.username).run();
-        }
-        return response({ ok: true, updated_at: now }, 200, cors);
+        return response({ error: "\uB300\uBB38\uC774 \uC77C\uBC18 \uBB38\uC11C\uB85C \uC804\uD658\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD55C \uB4A4 \uC544\uC628\uC704\uD0A4:\uB300\uBB38 \uBB38\uC11C\uC5D0\uC11C \uD3B8\uC9D1\uD574 \uC8FC\uC138\uC694." }, 409, cors);
       }
       if (url.pathname === "/api/page/protection" && request.method === "PUT") {
         const user = await currentUser(request, env);
@@ -2313,7 +2319,7 @@ var index_default = {
         const title = cleanTitle(body.title);
         const level = String(body.level || "none");
         const reason = String(body.reason || "").trim().slice(0, 300);
-        if (!title || title === "\uB300\uBB38") return response({ error: "\uBCF4\uD638\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+        if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uBCF4\uD638\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
         if (!["none", "registered", "admin"].includes(level)) return response({ error: "\uC62C\uBC14\uB978 \uBCF4\uD638 \uC218\uC900\uC744 \uC120\uD0DD\uD558\uC138\uC694." }, 400, cors);
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "\uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
@@ -2332,7 +2338,7 @@ var index_default = {
         const body = await readJsonBody(request);
         const title = cleanTitle(body.title);
         const official = Boolean(body.official);
-        if (!title || title === "\uB300\uBB38") return response({ error: "\uACF5\uC2DD \uBB38\uC11C\uB85C \uC9C0\uC815\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+        if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uACF5\uC2DD \uBB38\uC11C\uB85C \uC9C0\uC815\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "\uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         await ensureOfficialDocumentSchema(env);
@@ -2348,7 +2354,7 @@ var index_default = {
         const user = await currentUser(request, env);
         if (!user?.isAdmin) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
-        if (!title || title === "\uB300\uBB38") return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+        if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
         await env.DB.prepare("DELETE FROM pages WHERE title = ?").bind(title).run();
         await ensurePageLinkColorsSchema(env);
         await env.DB.prepare("DELETE FROM page_link_colors WHERE title = ?").bind(title).run();
@@ -2611,7 +2617,7 @@ var index_default = {
         for (const page of pages) {
           for (const match of page.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
             const target = String(match[1] || "").split("|")[0].split("#")[0].trim();
-            if (!target) continue;
+            if (!target || wikiShortcuts.has(target)) continue;
             const key = target.toLocaleLowerCase();
             inbound.set(key, (inbound.get(key) || 0) + 1);
             if (/^(?:분류|category):/i.test(target)) {
@@ -2882,6 +2888,11 @@ var index_default = {
             "SELECT p.title, p.content, p.created_at, p.updated_at, pp.level AS protectionLevel, pp.reason AS protectionReason, pp.protected_by AS protectedBy, pp.updated_at AS protectionUpdatedAt FROM pages p LEFT JOIN page_protections pp ON pp.title = p.title WHERE p.title = ?"
           ).bind(pageTitle).first();
           let page = await selectPage(title);
+          if (!page && title === FRONT_PAGE) {
+            await createFrontPageIfMissing(env);
+            invalidateNamuServerIndexes();
+            page = await selectPage(title);
+          }
           if (!page) {
             await ensurePageAliasSchema(env);
             const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
@@ -3006,12 +3017,7 @@ var index_default = {
       if (url.pathname === "/api/page" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
-        let page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
-        if (!page) {
-          await ensurePageAliasSchema(env);
-          const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
-          if (alias) page = await env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(alias.title).first();
-        }
+        const page = await findWikiPage(env, title);
         await ensurePageProtectionSchema(env);
         await ensureOfficialDocumentSchema(env);
         const protection = page ? await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first() : null;
@@ -3083,6 +3089,9 @@ var index_default = {
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         if (user.isAnonymous && originalTitle && originalTitle !== title) {
           return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD3B8\uC9D1\uC5D0\uC11C\uB294 \uBB38\uC11C \uC81C\uBAA9\uC744 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 403, cors);
+        }
+        if (originalTitle && originalTitle !== title && (originalTitle === FRONT_PAGE || title === FRONT_PAGE)) {
+          return response({ error: "\uB300\uBB38\uC740 \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
         }
         const protectionTitle = cleanTitle(body.originalTitle || title);
         const editPermission = await checkPageEditPermission(env, user, title, protectionTitle);

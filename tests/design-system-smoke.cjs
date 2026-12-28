@@ -29,8 +29,7 @@ assert.ok(html.includes('id="search-create-page"') && html.includes('class="sear
   "the create-page action must live with the search result summary");
 assert.ok(html.indexOf('href="design-system.css?') > html.indexOf('href="namumark-interactions-aon.css?'),
   "the editorial design system must be loaded after the existing wiki skins");
-assert.ok(css.includes(".home-quick-nav .home-shortcut {"),
-  "homepage quick actions must style the actual button markup");
+assert.doesNotMatch(html, /id="home-view"|class="home-hero"/, "the front page must use the article rather than a separate layout");
 assert.ok(css.includes(".searchbar.has-search-suggestions .search-suggestions") &&
           css.includes(".search-page-form") && css.includes(".search-result-row"),
   "the existing search entry point, search form, and result rows must receive the redesign");
@@ -97,7 +96,6 @@ assert.ok(app.includes('counts.push("문서 "+pageTotal.toLocaleString("ko-KR")+
 // The Worker substitutes these exact slots before it serves a reader page.
 const readerSlots = [
   '<body>',
-  '<section id="home-view" class="home-view">',
   '<section id="document-view" class="document-view" hidden>',
   '<article id="article" class="namumark-content-host"></article>',
   '<h1 id="title"></h1>',
@@ -107,6 +105,10 @@ for (const slot of readerSlots) {
   assert.equal(html.split(slot).length, 2, "exactly one Worker slot is required: " + slot);
   assert.ok(worker.includes(slot), "keep the template and Worker in sync: " + slot);
 }
+assert.ok(app.includes('return loadPage(FRONT_PAGE, push)') && !app.includes('api("/api/home"'),
+  "use the standard page rendering pipeline for the front page");
+assert.match(html, /id="editor-summary"[\s\S]*id="editor-cancel"[\s\S]*id="editor-save"/,
+  "summary and form actions should follow the source editor");
 const loadPageSource = app.slice(app.indexOf("async function loadPage("));
 assert.ok(loadPageSource.includes('setWorkspace("");'),
   "regular documents must clear the workspace theme");

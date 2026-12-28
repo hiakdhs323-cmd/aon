@@ -52,15 +52,16 @@ assert.match(html, ssrBundleScriptPattern, "document SSR must recognize the bund
 const sourceSlash = String.fromCharCode(92); assert.ok(worker.includes("app" + sourceSlash + ".bundle" + sourceSlash + ".js|app" + sourceSlash + ".js"), "document SSR must inject its state before either bundled or legacy app entrypoint");
 
 assert.match(app, /wiki-external-image-link/, "external links containing file images must be marked for badge suppression");
-assert.match(read("index.html"), /id="home-login-action"/, "homepage must expose the login quick action");
-assert.match(read("index.html"), /id="home-create-action"/, "homepage must expose the add-document quick action");
+assert.match(html, /id="login"/, "the front page must expose sign-in through the normal document header");
+const frontPage = read("worker/src/front-page.js");
+assert.ok(frontPage.includes("[[특수:새 문서|새 문서 작성]]") && app.includes('shortcut === "/#/new"'), "the editable front page must offer document creation");
 assert.doesNotMatch(read("index.html"), /id="home-search-form"|id="home-search-query"|home-hero-logo/, "homepage must not repeat search UI or the header logo");
 assert.match(read("index.html"), /id="search" class="searchbar"/, "the header search field must remain the primary site-wide search entry");
 assert.match(read("index.html"), /id="search-page-form"/, "the dedicated search results page must retain its own search form");
 assert.match(read("index.html"), /id="search-page-query"/, "the search page must retain its query input");
-assert.match(read("index.html"), /id="home-categories-action"/, "homepage must expose the category-grid quick action");
+assert.ok(frontPage.includes("[[특수:분류|주제별 분류]]") && frontPage.includes('["특수:분류", "/#/categories"]'), "the front page must link to categories in the markup");
 assert.doesNotMatch(app, /homeSearchForm\.addEventListener\("submit"/, "there must not be a second homepage search handler");
-assert.match(app, /home-categories-action.*loadCategoryIndex/s, "homepage category quick action must open the category index");
+assert.match(app, /hash==="#\/categories".*loadCategoryIndex/, "the category shortcut must open the category index");
 assert.ok(read("namumark-aon.css").includes(".wiki-link-external:has(img)::before"), "external image links must suppress the automatic external-link badge");
 
 
@@ -155,7 +156,7 @@ assert.match(read("app.js"), /\$\("upload"\)\.hidden=false/, "anonymous users mu
 assert.match(read("app.js"), /\$\("editor-image"\)\.onclick=\(\)=>\{\$\("file"\)\.click\(\)\}/, "anonymous users must be able to upload images from the editor");
 assert.match(read("worker/src/index.js"), /image-upload/, "all image uploads must be rate limited");
 assert.match(read("worker/src/index.js"), /const user = authenticatedUser \|\| anonymousEditorIdentity\(request\)/, "anonymous upload ownership must use the visitor IP identity");
-assert.match(read("app.js"), /else if\(currentTitle==="대문"\)canEdit=Boolean\(isWikiAdmin\)/, "the main page must remain administrator-only for editing");
+assert.match(app, /if\(currentTitle===FRONT_PAGE\)canEdit=Boolean\(isWikiAdmin\)/, "the main page must remain administrator-only for direct edits");
 
 
 assert.match(worker, /SELECT id, filename FROM images/, "image resolver must load image IDs");
@@ -331,7 +332,8 @@ assert.match(app, /renderDocumentMetadata\(preview, metadata, title, \$\("editor
 assert.match(app, /renderDocumentMetadata\(\$\("article"\),initialSsrState\?\.metadata,currentTitle,initialSsrState\?\.content\|\|""\)/, "initial SSR pages must filter categories using the original page source");
 
 assert.match(read("index.html"), /id="wiki-categories" class="wiki-categories-host"/, "document category host must sit below the article tools");
-assert.match(app, /const host=document\.getElementById\("wiki-categories"\)/, "document categories must render into the dedicated host");
+assert.ok(app.includes('const host = article === $("editor-preview") ? $("editor-preview-categories") : $("wiki-categories");') &&
+  html.includes('id="editor-preview-categories"'), "the editor preview and reader must use separate category hosts");
 assert.match(app, /host\.replaceChildren\(\)/, "document categories must be cleared before rerendering");
 assert.doesNotMatch(app, /shell\.prepend\(footer\)/, "document categories must not be prepended above the title");
 assert.match(read("style.css"), /\.wiki-categories-host\{margin:8px 0 12px\}/, "document category host spacing must remain stable");

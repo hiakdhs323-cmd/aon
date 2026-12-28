@@ -18,13 +18,10 @@ function Icon({ name }) {
 function EditorHeading() {
   return (
     <header className="editor-page-heading">
-      <div className="editor-title-line">
-        <span className="writing-symbol" aria-hidden="true"><Icon name="file-pen-line" /></span>
-        <div>
-          <span id="editor-breadcrumb" className="editor-breadcrumb-state">문서 편집</span>
-          <h1 id="editor-heading" className="editor-mode-label">새 문서 작성</h1>
-        </div>
-      </div>
+      <h1 className="editor-title-line">
+        <span id="editor-heading" className="editor-mode-label">새 문서 작성</span>{" "}
+        <span id="editor-breadcrumb" className="editor-breadcrumb-state" hidden>(편집)</span>
+      </h1>
       <div className="editor-heading-actions">
         <button id="editor-help-toggle" className="button" type="button"
           aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false">
@@ -38,7 +35,6 @@ function EditorHeading() {
             <button id="editor-delete-action" type="button"><Icon name="trash-2" />문서 삭제</button>
           </div>
         </details>
-        <button id="editor-cancel" className="button" type="button">취소</button>
         <button id="editor-jump" type="button" aria-controls="editor-publish">저장으로 이동</button>
       </div>
     </header>
@@ -58,7 +54,7 @@ function Toolbar() {
             tabIndex={index === 0 ? 0 : -1}
             aria-controls={mode === "preview" ? "editor-preview-pane" : "editor-code-pane"}
           >
-            {["편집", "RAW", "미리보기"][index]}
+            {["편집", "RAW 편집", "미리보기"][index]}
           </button>
         ))}
       </div>
@@ -72,7 +68,7 @@ function Toolbar() {
               aria-label={label}
               aria-keyshortcuts={shortcut ? `Control+${shortcut} Meta+${shortcut}` : undefined}
               title={shortcut ? `${label} (Ctrl+${shortcut})` : label}>
-              <Icon name={icon} />
+              <Icon name={icon} /><span className="editor-tool-label">{label}</span>
             </button>
           );
         })}
@@ -86,13 +82,13 @@ function PublishPanel() {
     <section id="editor-publish" aria-labelledby="editor-publish-title">
       <h2 id="editor-publish-title">저장하기</h2>
       <div className="editor-field editor-summary-field">
-        <label htmlFor="editor-summary">편집 요약 <span>선택</span></label>
-        <input id="editor-summary" maxLength={200} placeholder="어떤 내용을 바꿨나요?" />
+        <label htmlFor="editor-summary">요약 <span>(선택)</span></label>
+        <input id="editor-summary" maxLength={200} placeholder="수정한 내용을 간단히 적어 주세요." />
       </div>
       <div className="editor-terms-block">
         <label className="editor-public-ack">
           <input id="editor-public-ack" type="checkbox" required aria-describedby="editor-terms" />
-          <strong>CC0 기여 조건에 동의해요</strong>
+          <strong>CC0 기여 조건에 동의합니다.</strong>
         </label>
         <p id="editor-terms">
           문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한
@@ -104,11 +100,12 @@ function PublishPanel() {
       </div>
       <p id="editor-status" className="editor-status" role="status"></p>
       <div className="editor-actions">
+        <p id="editor-save-note">저장하려면 기여 조건에 동의해 주세요.</p>
+        <button id="editor-cancel" className="button" type="button">취소</button>
         <button id="editor-save" className="button button-primary" type="submit"
           disabled aria-describedby="editor-save-note">
           저장
         </button>
-        <p id="editor-save-note">기여 조건에 동의하면 저장할 수 있어요.</p>
       </div>
     </section>
   );
@@ -222,6 +219,7 @@ export default function EditorPage() {
                         <span className="tool-spacer"></span>
                         <span className="article-language">한국어</span>
                       </div>
+                      <div id="editor-preview-categories" className="wiki-categories-host" aria-label="미리보기 분류" hidden />
                       <article
                         id="editor-preview"
                         className="namumark-content-host editor-preview"

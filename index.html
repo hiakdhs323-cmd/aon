@@ -23,12 +23,12 @@
 <link rel="stylesheet" href="icons.css?v=20261203-wiki-polish-v2">
 <link rel="stylesheet" href="style.css?v=20261129-lucide-icons-link-restore">
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
-<link rel="stylesheet" href="namumark-aon.css?v=20261129-lucide-icons-link-restore">
+<link rel="stylesheet" href="namumark-aon.css?v=20261228-blue-links">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
 <link rel="stylesheet" href="design-system.css?v=20261130-home-refresh">
 <style id="aonwiki-shell-styles">
 /* The reader has no data-workspace. Dialogs get their own tokens when opened from a document. */
-:where(body[data-workspace], #home-view, #search-view, #dialog[open]) {
+:where(body[data-workspace], #search-view, #dialog[open]) {
   --ui-width: 1120px;
   --ui-edge: clamp(12px, 3.1vw, 32px);
   --ui-top: clamp(18px, 2.5vw, 32px);
@@ -64,12 +64,12 @@ html[data-theme] body[data-workspace] {
   --aon-focus: var(--ui-blue);
   font: 400 1rem/1.5 var(--ui-font);
   letter-spacing: -.02em;
-  & :is(.site-header, .global-rail, #search-view, #home-view, #discussion-view, .live-notice) { font-family: var(--ui-font); }
-  & :is(.top-nav-link, .button, .header-actions button, .home-actions button, .search-page-submit, .primary-button, .editor-markup-toolbar button) {
+  & :is(.site-header, .global-rail, #search-view, #discussion-view, .live-notice) { font-family: var(--ui-font); }
+  & :is(.top-nav-link, .button, .header-actions button, .search-page-submit, .primary-button, .editor-markup-toolbar button) {
     transition: background-color .16s, color .16s, scale .16s;
   }
-  & :is(.button, .home-actions button, .search-page-submit, .primary-button, .editor-markup-toolbar button):enabled:active { scale: .97; }
-  & :is(.site-header, .global-rail, #home-view, #search-view, #discussion-view) :is(button,a,summary):focus-visible {
+  & :is(.button, .search-page-submit, .primary-button, .editor-markup-toolbar button):enabled:active { scale: .97; }
+  & :is(.site-header, .global-rail, #search-view, #discussion-view) :is(button,a,summary):focus-visible {
     outline: 2px solid var(--ui-blue) !important;
     outline-offset: -2px;
   }
@@ -174,13 +174,9 @@ html[data-theme] body[data-workspace] {
   & .live-notice :is(.button,.live-notice-close) { min-height: 42px; border: 0; border-radius: 12px; background: var(--ui-fill); color: var(--ui-ink); }
   & .live-notice .button-primary { background: var(--ui-primary); color: white; }
 }
-html[data-theme] body:is([data-workspace=home], [data-workspace=search]) .layout { grid-template-columns: minmax(0,1fr); }
-html[data-theme] body[data-workspace=search] .layout { max-width: 820px; }
-body:is([data-workspace=home], [data-workspace=search]) .site-header #search,
-body[data-workspace=search] .global-rail,
-body[data-workspace=home] .global-rail > :not(.rail-scroll-tools) { display: none !important; }
-body[data-workspace=home] .global-rail { display: block; position: static; }
-body[data-workspace=home] .global-rail .rail-scroll-tools { width: fit-content; margin-inline: auto; }
+html[data-theme] body[data-workspace=search] .layout { grid-template-columns: minmax(0,1fr); max-width: 820px; }
+body[data-workspace=search] .site-header #search,
+body[data-workspace=search] .global-rail { display: none !important; }
 
 /* Only the index, recent changes and backlinks reuse this element in directory mode. */
 html[data-theme] body[data-workspace=directory] #document-view {
@@ -252,27 +248,27 @@ html[data-theme] body[data-workspace=directory] #document-view {
   }
 }
 @media (max-width: 1000px) {
-  html[data-theme] body[data-workspace] .layout { grid-template-columns: minmax(0,1fr); }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .layout { grid-template-columns: minmax(0,1fr); }
   html[data-theme] body:is([data-workspace=discussion],[data-workspace=directory]) .global-rail {
     display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-column: 1; position: static;
   }
-  html[data-theme] body[data-workspace] .rail-scroll-tools { grid-column: 1/-1; justify-self: center; }
-  html[data-theme] body[data-workspace] .topbar-inner { gap: 8px; }
-  html[data-theme] body[data-workspace] .site-header .top-nav-link { padding-inline: 8px !important; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .rail-scroll-tools { grid-column: 1/-1; justify-self: center; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .topbar-inner { gap: 8px; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .site-header .top-nav-link { padding-inline: 8px !important; }
 }
 .workspace-search-link { display: none; }
 @media (max-width: 1100px) {
-  html[data-theme] body[data-workspace] .header-actions :is(#role-label,.account-name) { display: none !important; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .header-actions :is(#role-label,.account-name) { display: none !important; }
 }
 @media (max-width: 1000px) {
-  html[data-theme] body[data-workspace] .site-header #search { display: none !important; }
-  html[data-theme] body[data-workspace]:not([data-workspace=home],[data-workspace=search]) .workspace-search-link {
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .site-header #search { display: none !important; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]) .workspace-search-link {
     display: inline-grid; place-items: center; min-width: 38px; min-height: 44px; margin-left: auto; color: var(--ui-muted);
   }
-  html[data-theme] body[data-workspace]:not([data-workspace=home],[data-workspace=search]) .header-actions { margin-left: 0; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]) .header-actions { margin-left: 0; }
 }
 @media (max-width: 760px) {
-  html[data-theme] body[data-workspace] {
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) {
     padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px));
     & .site-header { padding-inline: 12px; transform: none; filter: none; backdrop-filter: none; }
     & .topbar-inner { min-height: 58px; flex-wrap: nowrap; gap: 2px; padding: 2px 0; }
@@ -284,7 +280,7 @@ html[data-theme] body[data-workspace=directory] #document-view {
     & .site-header .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; flex: none; width: clamp(38px, 11vw, 44px); min-width: 0; padding: 0 !important; justify-content: center; }
     & .site-header .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
     & #login .aon-icon-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    &:not([data-workspace=home],[data-workspace=search]) .workspace-search-link {
+    &:not([data-workspace=search]) .workspace-search-link {
       flex: none; order: 1; width: clamp(38px, 11vw, 44px); border-radius: 10px;
     }
     & .site-header .top-nav {
@@ -317,40 +313,40 @@ html[data-theme] body[data-workspace=directory] #document-view {
     &:is([data-workspace=directory], [data-workspace=discussion], [data-workspace=editor]) .global-rail .rail-panel { display: none; }
   }
   @media (max-width: 395px) {
-    html[data-theme] body[data-workspace]:not([data-workspace=home],[data-workspace=search]):has(#change-password:not([hidden])) .site-header .brand-name { display: none; }
+    html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]):has(#change-password:not([hidden])) .site-header .brand-name { display: none; }
   }
   @media (max-width: 360px) {
-    html[data-theme] body[data-workspace]:has(#change-password:not([hidden])) .site-header .brand-name,
-    html[data-theme] body[data-workspace]:not([data-workspace=home],[data-workspace=search]) .site-header .brand-name { display: none; }
+    html[data-theme] body[data-workspace]:not([data-workspace=editor]):has(#change-password:not([hidden])) .site-header .brand-name,
+    html[data-theme] body[data-workspace]:not([data-workspace=editor]):not([data-workspace=search]) .site-header .brand-name { display: none; }
   }
 }
 @media (min-width: 901px) {
-  html[data-theme] body[data-workspace] {
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) {
     & .top-nav, & .top-nav-link { flex: none; }
     & .header-actions #login { max-width: 11rem; }
     & #login .aon-icon-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     & .site-header #search { flex: 1 1 185px; min-width: 100px; }
-    &:not([data-workspace=home],[data-workspace=search]) .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; padding: 0 !important; }
-    &:not([data-workspace=home],[data-workspace=search]) .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
+    &:not([data-workspace=search]) .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; padding: 0 !important; }
+    &:not([data-workspace=search]) .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
   }
 }
 @media (min-width: 901px) and (max-width: 1100px) {
-  html[data-theme] body[data-workspace] .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; padding: 0 !important; }
-  html[data-theme] body[data-workspace] .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; padding: 0 !important; }
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
 }
 @media (min-width: 761px) and (max-width: 900px) {
-  html[data-theme] body[data-workspace] {
+  html[data-theme] body[data-workspace]:not([data-workspace=editor]) {
     & .topbar-inner { flex-wrap: nowrap; gap: 6px; padding: 0; }
     & .top-nav { order: 0; flex: 0 1 auto; flex-wrap: nowrap; }
     & .site-header .top-nav-link { padding-inline: 8px !important; }
     & .header-actions { order: 2; flex-wrap: nowrap; }
     & .header-actions :is(#settings,#labs,#change-password:not([hidden])) { display: inline-flex; justify-content: center; width: 44px; min-width: 0; padding: 0 !important; }
     & .header-actions :is(#settings,#labs,#change-password) .aon-icon-label { display: none; }
-    &:not([data-workspace=home],[data-workspace=search]) .workspace-search-link { flex: none; order: 1; width: 44px; }
+    &:not([data-workspace=search]) .workspace-search-link { flex: none; order: 1; width: 44px; }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  body[data-workspace] :is(.top-nav-link, .home-actions button, button, .button) { transition: none !important; }
+  body[data-workspace] :is(.top-nav-link, button, .button) { transition: none !important; }
 }
 /* Keep overlay controls separate from the reader underneath them. */
 :is(#dialog, #editor-help)[open] {
@@ -372,7 +368,7 @@ html[data-theme] body[data-workspace=directory] #document-view {
   letter-spacing: -.02em;
 }
 :is(#dialog,#editor-help)[open]::backdrop { background: rgb(6 15 30 / 48%); }
-#dialog[open]:has(:is(.history-version-list, .revision-preview-actions, .edit-request-list, .file-manager-list, #home-edit-title)) {
+#dialog[open]:has(:is(.history-version-list, .revision-preview-actions, .edit-request-list, .file-manager-list)) {
   width: min(720px, calc(100vw - 32px));
 }
 #dialog[open]:has(.revision-compare-panel) { width: min(960px, calc(100vw - 32px)); }
@@ -467,210 +463,6 @@ html[data-theme] body[data-workspace=directory] #document-view {
   #dialog[open] .file-manager-row { display: grid; grid-template-columns: 56px minmax(0,1fr); }
   #dialog[open] .file-manager-actions { grid-column: 1 / -1; }
   #dialog[open] .dialog-actions { padding-bottom: 16px; }
-}
-</style>
-<style id="aonwiki-home-styles">
-#home-view {
-  --home-pad: var(--ui-pad);
-  --home-gap: var(--ui-gap);
-  --home-mint: var(--ui-green);
-  padding: 0;
-}
-#home-view [hidden] { display: none !important; }
-#home-view .home-portal-grid {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, .5fr);
-  align-items: start; gap: var(--home-gap);
-}
-#home-view :is(.home-primary-column, .home-sidebar) {
-  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--home-gap); min-width: 0;
-}
-#home-view .home-hero {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) 32%;
-  align-items: center;
-  gap: 18px 4%;
-  min-height: 0;
-  margin: 0 0 var(--home-gap);
-  padding: 28px clamp(26px, 4vw, 54px) 24px;
-  overflow: visible;
-  border: 0;
-  border-radius: var(--ui-radius);
-  background: var(--ui-card) !important;
-  box-shadow: var(--ui-shadow);
-}
-#home-view .home-hero::after, #home-view .home-hero::before { content: none; }
-#home-view .home-hero-copy { min-width: 0; }
-#home-view #home-title {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px;
-  margin: 0; color: var(--ui-ink); font: 780 clamp(1.8rem, 3.1vw, 2.375rem)/1.25 var(--ui-font);
-  letter-spacing: -.045em; overflow-wrap: anywhere;
-}
-#home-view .home-korean-name { color: var(--ui-muted); font-size: 1.125rem; font-weight: 650; letter-spacing: -.04em; }
-#home-view #home-tagline { margin: 5px 0 0; color: var(--ui-sub); font-size: 1.0625rem; font-weight: 480; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
-#home-view .home-book { grid-area: 1 / 2 / 4; justify-self: center; width: 100%; max-width: 330px; height: auto; pointer-events: none; }
-#home-search-slot { grid-column: 1; position: relative; z-index: 4; min-width: 0; }
-#home-view .home-find-documents {
-  display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px; border-radius: 16px;
-  background: var(--ui-fill); color: var(--ui-blue); font-weight: 650;
-}
-#home-view .home-actions { display: flex; flex-wrap: wrap; gap: 0 10px; margin: -6px 0 -4px -10px; }
-#home-view .home-actions button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px;
-  padding: 6px 12px; border: 0; border-radius: 14px; background: transparent;
-  color: var(--ui-sub); font: 650 .975rem/1.4 var(--ui-font); cursor: pointer;
-}
-#home-view .home-actions button:is(:hover,:focus-visible) { background: var(--ui-fill); }
-#home-view .home-actions .aon-ui-icon {
-  display: grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px;
-  border-radius: 11px; background: var(--ui-soft-blue); color: var(--ui-blue); mask: none;
-}
-#home-view .home-actions .aon-ui-icon::before {
-  content: ""; width: 19px; height: 19px; background: currentColor; mask: var(--aon-icon) center / contain no-repeat;
-}
-#home-view #home-categories-action .aon-ui-icon { background: var(--ui-soft-warning); color: light-dark(#cf7200,#ffc263); }
-#home-view #home-random-action .aon-ui-icon { background: var(--ui-soft-green); color: var(--ui-green); }
-#home-action-status { grid-column: 1/-1; margin: 0; color: var(--ui-muted); font-size: .9375rem; }
-#home-view .home-panel, #home-discussions-slot .rail-panel {
-  min-width: 0; margin: 0; padding: 0; overflow: hidden; border: 0;
-  border-radius: var(--ui-radius); background: var(--ui-card); color: var(--ui-ink); box-shadow: var(--ui-shadow);
-}
-#home-view .home-intro-panel { overflow: visible; }
-#home-view .home-panel-heading, #home-discussions-slot .rail-panel-heading {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: 0; padding: 22px var(--home-pad) 12px; border: 0; border-radius: inherit; background: transparent !important;
-}
-#home-view :is(.home-panel-heading h2, .home-contribute-panel h2), #home-discussions-slot .rail-panel-heading h2 {
-  margin: 0; color: var(--ui-ink); font-size: 1.25rem; font-weight: 740; line-height: 1.4; letter-spacing: -.035em;
-}
-#home-view .home-panel-more {
-  display: inline-flex; align-items: center; justify-content: center; gap: 1px; flex: none;
-  min-height: 44px; margin-block: -10px; color: var(--ui-muted); font-size: .8125rem; font-weight: 550; text-decoration: none;
-}
-#home-view .home-panel-more .aon-ui-icon { flex: none; width: 14px; height: 14px; }
-#home-view .home-panel-more:is(:hover, :focus-visible) { color: var(--ui-blue); }
-#home-view .home-feed-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px var(--home-pad) 0; border-bottom: 1px solid var(--ui-line); }
-#home-view .home-feed-tabs { display: flex; align-items: stretch; gap: clamp(10px, 2vw, 19px); min-width: 0; }
-#home-view .home-feed-tabs button {
-  min-width: 0; min-height: 58px; margin: 0; padding: 2px 0 0; overflow-wrap: anywhere;
-  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent;
-  color: var(--ui-muted); font: inherit; font-size: 1.0625rem; font-weight: 650; text-align: start; cursor: pointer;
-}
-#home-view .home-feed-tabs button[aria-selected=true] { border-color: var(--ui-blue); color: var(--ui-blue); font-weight: 730; }
-#home-view .home-feed-tabs button:last-child { flex: none; }
-#home-view .home-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#home-view [role=tabpanel]:focus-visible { outline-offset: -3px; }
-#home-view .home-notice { margin: 0; padding: 12px var(--home-pad); border: 0; border-radius: 12px; background: var(--ui-soft-blue); }
-#home-view .home-content { min-height: 0; padding: 0 var(--home-pad) 14px; }
-#home-view :is(.page-list, .home-recent-changes) { padding: 8px calc(var(--home-pad) - 12px) 14px; }
-#home-view :is(.page-row, .home-change-row) {
-  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  min-height: 60px; padding: 9px 12px; border: 0; border-radius: 14px; background: transparent;
-}
-#home-view :is(.page-row, .home-change-row):last-child { border-bottom: 0; }
-#home-view .page-row a { display: flex; align-items: center; gap: 11px; min-width: 0; }
-#home-view :is(.page-row a, .home-change-main > a, .home-guide-link strong) { color: var(--ui-ink); font-size: 1rem; font-weight: 630; line-height: 1.45; text-decoration: none; }
-#home-view :is(.page-row a, .home-change-main > a)::after { position: absolute; inset: 0; content: ""; }
-#home-view :is(.page-row, .home-change-row, .home-guide-link):is(:hover,:focus-within) a,
-#home-view .home-guide-link:is(:hover,:focus-visible) strong { color: var(--ui-blue); }
-#home-view .page-row .home-row-icon, #home-view .home-guide-icon {
-  display: inline-grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 13px; background: var(--ui-soft-blue); color: var(--ui-blue);
-}
-#home-view .home-row-icon .aon-ui-icon, #home-view .home-guide-icon .aon-ui-icon { flex: none; width: 19px; height: 19px; }
-#home-view .page-row a .home-row-title, #home-view .home-change-main > a {
-  display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
-}
-#home-view :is(.page-row time, .home-change-meta) { color: var(--ui-muted); font: inherit; font-size: .8125rem; font-variant-numeric: tabular-nums; }
-#home-view .page-row time { font-family: var(--ui-font); }
-#home-view .home-change-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; max-width: 10rem; overflow-wrap: anywhere; }
-#home-view :is(.home-help, .home-change-summary, .home-guide-link small, .loading, .empty-list) { color: var(--ui-muted); font-size: .875rem; overflow-wrap: anywhere; }
-#home-view .home-change-summary { margin: 2px 0 0; }
-#home-view .home-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 6px var(--home-pad) 16px; }
-#home-view .home-numbers > div { min-width: 0; padding: 0; background: none; }
-#home-view .home-numbers dt { display: flex; align-items: center; gap: 5px; color: var(--ui-muted); font-size: .8125rem; font-weight: 550; }
-#home-view .home-numbers dt .aon-ui-icon { width: 15px; height: 15px; flex: none; color: var(--ui-blue); }
-#home-view .home-numbers > div:last-child dt .aon-ui-icon { color: var(--home-mint); }
-#home-view .home-numbers dd { margin: 5px 0 0; color: var(--ui-ink); font-size: 1.8rem; font-weight: 740; font-variant-numeric: tabular-nums; line-height: 1.2; letter-spacing: -.04em; overflow-wrap: anywhere; }
-#home-view .home-last-change { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; margin: 0 var(--home-pad); padding: 14px 0 20px; border-top: 1px solid var(--ui-line); color: var(--ui-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
-#home-view .home-numbers > div + div { padding-left: 22px; border-left: 1px solid var(--ui-line); }
-#home-view .home-guide-panel { padding-bottom: 12px; }
-#home-view .home-guide-link {
-  display: flex; align-items: center; gap: 12px; min-height: 66px; margin: 0 calc(var(--home-pad) - 10px);
-  padding: 9px 10px; border: 0; border-radius: 14px; background: transparent; text-decoration: none;
-}
-#home-view .home-guide-icon { background: var(--ui-soft-blue); color: var(--ui-blue); }
-#home-view .home-guide-link:nth-of-type(2) .home-guide-icon { background: var(--ui-soft-green); color: var(--ui-green); }
-#home-view .home-guide-link:nth-of-type(3) .home-guide-icon { background: var(--ui-soft-warning); color: var(--ui-warning); }
-#home-view .home-link-arrow { color: var(--ui-muted); }
-#home-view :is(.page-row,.home-change-row,.home-guide-link):hover { background: var(--ui-fill); }
-#home-view .home-category-list { display: flex; flex-wrap: wrap; gap: 9px; padding: 6px var(--home-pad) var(--home-pad); }
-#home-view .home-category-row {
-  position: relative; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px;
-  padding: 6px 14px; border: 0; border-radius: 14px; background: var(--ui-fill);
-}
-#home-view .home-category-row:hover { background: var(--ui-soft-blue); }
-#home-view .home-category-row a { color: var(--ui-sub); font-size: .9375rem; font-weight: 650; overflow-wrap: anywhere; text-decoration: none; }
-#home-view .home-category-row a::after { position: absolute; inset: 0; border-radius: inherit; content: ""; }
-#home-view .home-category-count { color: var(--ui-muted); font-size: .8125rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#home-view .home-contribute-panel { grid-column: 1/-1; padding: var(--home-pad); word-break: keep-all; overflow-wrap: anywhere; }
-#home-view .home-help { margin: 8px 0 18px; line-height: 1.6; }
-#home-view :is(.home-join-actions, .home-admin-tools) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#home-view :is(.home-join-actions, .home-admin-tools) .button {
-  display: inline-flex; flex: 1 0 auto; width: auto; justify-content: center; align-items: center; gap: 6px;
-  min-height: 46px; padding: 0 12px; border: 0; border-radius: 13px; background: var(--ui-fill);
-  color: var(--ui-sub); font: 650 .9375rem/1.4 var(--ui-font); box-shadow: none;
-}
-#home-view .home-join-actions strong { font-weight: inherit; }
-#home-view .home-join-actions .button-primary { background: var(--ui-primary); color: white; }
-#home-view .home-join-actions .button-primary:hover { background: var(--ui-pressed); }
-#home-view .home-admin-tools { margin-top: var(--home-gap); padding: var(--ui-pad); background: var(--ui-card); border: 0; border-radius: var(--ui-radius); }
-#home-view .home-admin-tools .admin-label { font-size: 1.0625rem; color: var(--ui-ink); }
-#home-view #admin-token-rotate { color: var(--ui-danger); background: var(--ui-soft-danger); }
-#home-discussions-slot .rail-panel-heading > a { display: grid; place-items: center; width: 44px; min-height: 44px; margin: -10px -10px -10px auto; }
-#home-view .home-intro-panel summary { display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 0 var(--home-pad); cursor: pointer; font-weight: 650; }
-#home-view .home-intro-panel summary::-webkit-details-marker { display: none; }
-#home-view .home-intro-panel[open] summary .aon-ui-icon { transform: rotate(180deg); }
-#home-view :is(.loading,.empty-list) { margin: 0; padding: 22px 12px; text-align: center; }
-@media (min-width: 761px) {
-  #home-view .home-contribute-panel { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: var(--home-pad); align-items: center; }
-  #home-view .home-contribute-panel .home-help { grid-column: 1; margin: 6px 0 0; }
-  #home-view .home-join-actions { grid-area: 1/2/3; }
-  #home-view .home-join-actions .button { padding-inline: 22px; }
-}
-@media (max-width: 850px) {
-  #home-view .home-portal-grid { grid-template-columns: minmax(0,1fr); }
-  #home-view .home-sidebar { grid-template-columns: repeat(2,minmax(0,1fr)); }
-}
-@media (max-width: 760px) {
-  #home-view .home-hero { grid-template-columns: minmax(0,1fr) 25%; gap: 14px 8px; padding: 18px var(--home-pad) 16px; }
-  #home-view .home-book { grid-area: 1/2; max-width: 144px; justify-self: end; }
-  #home-view .home-actions, #home-search-slot { grid-column: 1/-1; }
-  #home-view #home-title { gap: 2px 8px; }
-  #home-view .home-korean-name { font-size: .9375rem; }
-  #home-view #home-tagline { margin-top: 4px; font-size: .9375rem; }
-  #home-view .home-actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 0; }
-  #home-view .home-actions button { flex-direction: column; gap: 7px; padding: 3px; font-size: .875rem; }
-  #home-view .home-actions .aon-ui-icon { width: 40px; height: 40px; border-radius: 14px; }
-  #home-view .home-actions .aon-ui-icon::before { width: 22px; height: 22px; }
-  #home-view .home-feed-tabs button { min-height: 48px; font-size: .9375rem; }
-  #home-view .home-feed-heading { padding-top: 4px; }
-}
-@media (max-width: 600px) {
-  #home-view .home-sidebar { grid-template-columns: minmax(0,1fr); }
-  #home-view :is(.page-row, .home-change-row) { gap: 8px; min-height: 56px; }
-  #home-view .page-row a { gap: 10px; }
-  #home-view .page-row .home-row-icon { flex-basis: 32px; width: 32px; height: 32px; border-radius: 11px; }
-  #home-view .page-row .home-row-icon .aon-ui-icon { width: 17px; height: 17px; }
-  #home-view .home-change-meta { max-width: 6.25rem; }
-  #home-view .home-book { width: 120%; max-width: none; margin-right: -8px; }
-}
-@media (max-width: 370px) {
-  #home-view #home-title { font-size: 1.5rem; }
-  #home-view .home-korean-name { font-size: .8125rem; }
-  #home-view #home-tagline { font-size: .8125rem; }
-  #home-view .home-feed-tabs button { font-size: .875rem; }
-  #home-view .home-feed-heading { gap: 4px; }
-  #home-view .home-panel-more { font-size: .75rem; }
-  #home-view :is(.page-row time,.home-change-meta) { font-size: .75rem; }
 }
 </style>
 <style id="aonwiki-workspace-styles">
@@ -991,7 +783,6 @@ html[data-theme] body[data-workspace=directory] #document-view {
   display: inline-grid; grid-template-columns: repeat(3,minmax(0,1fr)); justify-self: start;
   gap: 2px; max-width: 100%; min-width: 0; margin: 0; padding: 3px; border: 0; border-radius: 13px; background: var(--ui-fill);
 }
-#home-search-slot #search-page-scope { display: none; }
 #search-page-form :is(.search-scope-legend, #search-page-scope input) {
   position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
@@ -1097,7 +888,7 @@ body[data-workspace] #search .search-suggestions {
 <body>
 <header class="site-header">
   <div class="topbar-inner">
-    <a class="brand" href="#/" aria-label="AonWiki 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261115-private-assets-v1" alt=""><span class="brand-name">AonWiki</span></a>
+    <a class="brand" href="/" aria-label="AonWiki 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261115-private-assets-v1" alt=""><span class="brand-name">AonWiki</span></a>
     <nav class="top-nav" aria-label="주요 메뉴">
       <button id="home" class="top-nav-link active" type="button">대문</button>
       <button id="recent-changes" class="top-nav-link" type="button"><span class="aon-ui-icon top-nav-icon" data-aon-icon="clock" aria-hidden="true"></span> 최근 변경</button>
@@ -1119,6 +910,8 @@ body[data-workspace] #search .search-suggestions {
           <button type="button" role="menuitem" data-special-type="long"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>내용이 긴 문서</span></button>
           <button type="button" role="menuitem" data-special-type="blocked"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shield-check" aria-hidden="true"></span><span>차단 내역</span></button>
           <button type="button" role="menuitem" data-special-action="random"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shuffle" aria-hidden="true"></span><span>Random Page</span></button>
+          <button type="button" role="menuitem" data-special-action="settings" hidden><span class="aon-ui-icon special-menu-icon" data-aon-icon="settings" aria-hidden="true"></span><span>설정</span></button>
+          <button type="button" role="menuitem" data-special-action="labs" hidden><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-code" aria-hidden="true"></span><span>엔진 정보</span></button>
           <button type="button" role="menuitem" data-special-action="license"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-badge" aria-hidden="true"></span><span>라이선스</span></button>
         </div>
       </div>
@@ -1142,158 +935,6 @@ body[data-workspace] #search .search-suggestions {
 <div class="layout">
 
   <main class="main">
-    <section id="home-view" class="home-view">
-      <header class="home-hero">
-        <div class="home-hero-copy">
-          <h1 id="home-title"><span id="home-display-name">AonWiki</span> <span class="home-korean-name">아온위키</span></h1>
-          <p id="home-tagline">누구나 문서를 읽고 편집하며 지식을 나누는 한국어 위키입니다.</p>
-        </div>
-        <svg class="home-book" viewBox="0 0 338 222" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="aw-spine" x2="0.24" y2="1">
-              <stop stop-color="#80beff"/><stop offset=".62" stop-color="#3385ff"/><stop offset="1" stop-color="#1559d0"/>
-            </linearGradient>
-            <linearGradient id="aw-edge">
-              <stop stop-color="#aecbf4"/><stop offset=".17" stop-color="#ecf4ff"/><stop offset=".49" stop-color="#a1bce4"/>
-              <stop offset=".52" stop-color="#8bafe6"/><stop offset=".78" stop-color="#d4e6ff"/><stop offset="1" stop-color="#a3c4f9"/>
-            </linearGradient>
-            <linearGradient id="aw-left" x1=".2" y1=".2" x2="1" y2=".45">
-              <stop stop-color="#fcfdff"/><stop offset=".58" stop-color="#f6faff"/><stop offset="1" stop-color="#d8e7ff"/>
-            </linearGradient>
-            <linearGradient id="aw-right" x2=".9" y2=".45">
-              <stop stop-color="#ccdfff"/><stop offset=".45" stop-color="#fff"/><stop offset="1" stop-color="#e3eeff"/>
-            </linearGradient>
-            <linearGradient id="aw-mint" x1=".28" y1="0" x2=".55" y2="1">
-              <stop stop-color="#87f5d1"/><stop offset=".5" stop-color="#2dd7ab"/><stop offset="1" stop-color="#00a38c"/>
-            </linearGradient>
-            <linearGradient id="aw-gold" x2=".35" y2="1">
-              <stop stop-color="#ffe685"/><stop offset=".6" stop-color="#ffbf32"/><stop offset="1" stop-color="#ff9127"/>
-            </linearGradient>
-            <radialGradient id="aw-dot" cx=".26" cy=".18" r=".87">
-              <stop stop-color="#a1daff"/><stop offset=".75" stop-color="#4695ff"/><stop offset="1" stop-color="#3278eb"/>
-            </radialGradient>
-            <radialGradient id="aw-shadow">
-              <stop stop-color="#2474ed" stop-opacity=".22"/><stop offset="1" stop-color="#2474ed" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <ellipse cx="169" cy="199" rx="121" ry="18" fill="url(#aw-shadow)" />
-          <g transform="rotate(-7 170 122)">
-            <path fill="#155ed8" d="M72 80Q77 69 88 72L170 94 256 72Q267 70 270 81L290 157Q293 168 282 170C239 170 210 177 184 191Q170 199 156 191C128 177 91 170 58 170Q46 169 50 156Z"/>
-            <path fill="url(#aw-spine)" d="M72 78Q76 67 87 70L170 88 255 69Q266 67 270 78L289 152Q293 163 280 164C237 164 206 173 181 186Q170 191 159 186C132 172 95 165 59 164Q47 164 51 152Z"/>
-            <path fill="url(#aw-edge)" d="M86 65Q128 63 170 91Q220 60 254 65L276 139V150Q276 155 270 155C233 155 200 164 174 178Q170 180 166 178C134 161 103 156 70 155Q64 155 64 150V139Z"/>
-            <path d="M66 146Q116 145 170 172Q219 146 274 146" fill="none" stroke="#8fafe5" stroke-width="1.8" opacity=".5"/>
-            <path fill="url(#aw-left)" stroke="#d7e7ff" d="M79 68Q81 60 89 60Q140 56 170 88V167Q126 140 71 140Q63 140 65 132Z"/>
-            <path fill="url(#aw-right)" stroke="#d7e7ff" d="M261 68Q259 60 251 60Q201 56 170 88V167Q215 140 269 140Q277 140 275 132Z"/>
-            <g stroke="#bfdbff" stroke-width="5" stroke-linecap="round" fill="none">
-              <path d="M98 87Q121 87 143 99M95 102Q119 102 143 114M92 117Q108 117 122 121"/>
-              <path d="M198 99Q219 87 242 87M198 114Q221 102 245 102M198 129Q214 121 229 119"/>
-            </g>
-            <path fill="url(#aw-gold)" d="M227 145Q235 140 248 139L258 179Q258 183 254 181L244 175 235 185Q232 187 232 182Z"/>
-            <ellipse cx="170" cy="100" rx="39" ry="11" fill="url(#aw-shadow)"/>
-            <path d="M170 101Q170 65 181 49M171 81Q165 62 147 55" stroke="#04a58b" stroke-width="8" fill="none" stroke-linecap="round"/>
-            <path fill="url(#aw-mint)" d="M174 58C167 26 196 9 220 14Q225 15 224 22C220 49 201 64 174 58Z"/>
-            <path fill="#008e85" opacity=".32" d="M174 58Q205 51 224 19C221 48 201 64 174 58Z"/>
-            <path fill="url(#aw-mint)" d="M160 66C132 68 117 55 115 33Q115 27 122 27C149 26 163 40 160 66Z"/>
-            <path fill="#079982" opacity=".3" d="M115 31Q130 59 160 66C132 69 117 54 115 31Z"/>
-          </g>
-          <path fill="url(#aw-gold)" d="M61 32Q63 25 66 32Q69 44 80 46Q87 48 80 51Q69 54 66 65Q63 72 61 65Q58 54 47 51Q40 48 47 46Q58 44 61 32Z"/>
-          <circle cx="292" cy="98" r="8" fill="url(#aw-dot)"/>
-          <circle cx="44" cy="119" r="5" fill="url(#aw-dot)"/>
-          <path transform="translate(239 9) scale(.62)" fill="url(#aw-mint)" d="M61 32Q63 25 66 32Q69 44 80 46Q87 48 80 51Q69 54 66 65Q63 72 61 65Q58 54 47 51Q40 48 47 46Q58 44 61 32Z"/>
-        </svg>
-        <div id="home-search-slot">
-          <a id="home-find-documents" class="home-find-documents" href="/Search">
-            <span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span>
-            문서 검색
-          </a>
-        </div>
-        <nav class="home-actions" aria-label="대문 바로가기">
-          <button id="home-create-action" type="button"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span>새 문서</button>
-          <button id="home-categories-action" type="button"><span class="aon-ui-icon" data-aon-icon="folder" aria-hidden="true"></span>분류 찾기</button>
-          <button id="home-random-action" type="button"><span class="aon-ui-icon" data-aon-icon="shuffle" aria-hidden="true"></span>임의 문서</button>
-        </nav>
-        <p id="home-action-status" role="status" hidden></p>
-      </header>
-      <div class="home-portal-grid">
-        <div class="home-primary-column">
-          <div id="home-notice" class="home-notice" hidden></div>
-          <section class="home-panel home-list-panel" aria-label="최근 활동">
-            <div class="home-feed-heading">
-              <div class="home-feed-tabs" role="tablist" aria-label="최근 활동">
-                <button id="home-documents-tab" type="button" role="tab" aria-controls="home-documents-pane" aria-selected="true"><span id="home-list-title">최근 수정된 문서</span></button>
-                <button id="home-changes-tab" type="button" role="tab" aria-controls="home-changes-pane" aria-selected="false" tabindex="-1">편집 기록</button>
-              </div>
-              <a href="#/recent" class="home-panel-more">전체 기록<span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a>
-            </div>
-            <div id="home-documents-pane" role="tabpanel" aria-labelledby="home-documents-tab" tabindex="0">
-              <span id="page-count" class="home-sr-only"></span>
-              <div id="page-list" class="page-list"><p class="loading">문서 목록을 불러오는 중입니다…</p></div>
-            </div>
-            <div id="home-changes-pane" role="tabpanel" aria-labelledby="home-changes-tab" tabindex="0" hidden>
-              <div id="home-recent-changes" class="home-recent-changes"><p class="loading">최근 변경을 불러오는 중입니다…</p></div>
-            </div>
-          </section>
-          <details id="home-intro-panel" class="home-panel home-intro-panel" hidden>
-            <summary>대문 안내<span class="aon-ui-icon" data-aon-icon="chevron-down" aria-hidden="true"></span></summary>
-            <article id="home-content" class="wiki-content home-content"></article>
-          </details>
-          <section class="home-panel home-category-panel">
-            <div class="home-panel-heading">
-              <h2>주제별 분류</h2>
-              <a class="home-panel-more" href="#/categories">모두 보기<span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a>
-            </div>
-            <div id="home-category-list" class="home-category-list">
-              <p class="loading">분류를 불러오는 중입니다…</p>
-            </div>
-          </section>
-        </div>
-        <aside class="home-sidebar">
-          <section class="home-panel home-overview" aria-labelledby="home-overview-title">
-            <div class="home-panel-heading"><h2 id="home-overview-title">위키 현황</h2></div>
-            <dl class="home-numbers">
-              <div><dt><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span>등록 문서</dt><dd id="home-doc-count">—</dd></div>
-              <div><dt><span class="aon-ui-icon" data-aon-icon="folder" aria-hidden="true"></span>분류</dt><dd id="home-category-count">—</dd></div>
-            </dl>
-            <p class="home-last-change"><span>최근 수정</span> <time id="home-latest-updated">—</time></p>
-          </section>
-          <section class="home-panel home-guide-panel">
-            <div class="home-panel-heading">
-              <h2>이용 안내</h2>
-            </div>
-            <a class="home-guide-link" href="/w/AonWiki%3A%EB%AC%B8%EB%B2%95">
-              <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="case-sensitive" aria-hidden="true"></span></span>
-              <span><strong>AonWiki 문법</strong><small>문서 작성과 서식 사용법</small></span>
-              <span class="aon-ui-icon home-link-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
-            </a>
-            <a class="home-guide-link" href="/w/AonWiki%3A%ED%8E%B8%EC%A7%91%EC%A7%80%EC%B9%A8">
-              <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="clipboard-list" aria-hidden="true"></span></span>
-              <span><strong>편집지침</strong><small>문서 작성의 기본 원칙</small></span>
-              <span class="aon-ui-icon home-link-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
-            </a>
-            <a class="home-guide-link" href="/w/AonWiki">
-              <span class="home-guide-icon"><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span></span>
-              <span><strong>AonWiki 소개</strong><small>위키의 목적과 안내</small></span>
-              <span class="aon-ui-icon home-link-arrow" data-aon-icon="chevron-right" aria-hidden="true"></span>
-            </a>
-          </section>
-          <div id="home-discussions-slot"></div>
-        </aside>
-        <section class="home-panel home-contribute-panel">
-          <h2 id="home-bottom-title">AonWiki에 함께 참여해 보세요</h2>
-          <p id="home-bottom-text" class="home-help">새 문서를 만들거나 기존 문서를 보완해 지식을 함께 쌓을 수 있습니다.</p>
-          <div class="home-join-actions">
-            <button id="home-new" class="button button-primary" type="button">새 문서 작성</button>
-            <button id="home-login-action" class="button" type="button"><span class="aon-ui-icon" data-aon-icon="user" aria-hidden="true"></span><strong>로그인</strong></button>
-          </div>
-        </section>
-      </div>
-
-      <div id="home-admin-tools" class="home-admin-tools" hidden>
-        <span class="admin-label">관리자 도구</span>
-        <button id="home-edit" class="button" type="button">대문 편집</button>
-        <button id="admin-token-rotate" class="button" type="button">초기 키 폐기 · 랜덤 토큰 발급</button>
-      </div>
-    </section>
     <section id="search-view" class="search-view" aria-labelledby="search-heading" hidden>
       <div class="search-page">
         <header class="search-page-heading">
@@ -1366,269 +1007,302 @@ body[data-workspace] #search .search-suggestions {
     <!-- editor:start -->
     <section id="editor-view" class="editor-view" hidden="">
 <style id="aonwiki-editor-styles">
-/* The source, highlighting and gutter must share line metrics at every width. */
+/* Compact wiki navigation and activity rail while editing. */
 html[data-theme] body[data-workspace=editor] {
+  --wiki-accent: light-dark(#008678, #56d3bd);
+  --wiki-bar: light-dark(#008f80, #09665f);
+  --wiki-tint: light-dark(#edf9f6, #173a38);
+  --wiki-link-ink: light-dark(#0275d8, #ec9f19);
+  --wiki-edge: light-dark(#cdd3d9, #475055);
+  --wiki-rule: light-dark(#dee2e6, #394045);
+  --wiki-surface: light-dark(#fff, #202427);
+  --wiki-inset: light-dark(#f7f8f9, #282e32);
+  --wiki-quiet: light-dark(#5f6871, #adb7c0);
+  --wiki-ink: light-dark(#202428, #ecf0f2);
+  --wiki-width: 1320px;
+  --wiki-pad: clamp(18px, 2vw, 28px);
+  padding-bottom: 0;
+  font: 400 15px/1.6 var(--ui-font);
+  letter-spacing: -.015em;
+  background: light-dark(#f2f3f4, #15191c) !important;
+  color: var(--wiki-ink) !important;
+
+  & .site-header {
+    padding-inline: 20px;
+    background: var(--wiki-bar) !important;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  & .topbar-inner {
+    display: flex; align-items: center; flex-wrap: nowrap; width: min(100%, var(--wiki-width));
+    gap: 12px; min-height: 54px; padding: 0; margin-inline: auto;
+  }
+  & .site-header .brand { flex: none; min-width: 0; padding: 0 6px 0 0; gap: 6px; }
+  & .site-header .brand-name { font-size: 1.3rem; letter-spacing: -.04em; color: white !important; }
+  & .site-header .brand-symbol { width: 28px; height: 28px; flex-basis: 28px; filter: brightness(0) invert(1); }
+  & .site-header .top-nav { position: static; order: 0; flex: none; display: flex; flex-wrap: nowrap; align-items: center; width: auto; gap: 0; padding: 0; margin: 0; border: 0; background: none; }
+  & .site-header .top-nav .top-nav-link, & .site-header .header-actions :is(#settings,#login,#labs,#change-password):not([hidden]) {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 54px !important; min-width: 0;
+    padding: 0 12px !important; gap: 6px; border: 0 !important; border-radius: 0 !important;
+    background: transparent !important; color: white !important; box-shadow: none;
+    font: 550 .9375rem/1.25 var(--ui-font); white-space: nowrap; text-decoration: none;
+  }
+  & .site-header .top-nav .top-nav-link:is(:hover,:focus-visible,[aria-current],[aria-expanded=true]),
+  & .site-header .header-actions :is(#settings,#login,#labs,#change-password):is(:hover,:focus-visible) {
+    background: #002a2a30 !important;
+  }
+  & .site-header :is(.brand,.top-nav-link,.header-actions button):focus-visible { outline: 2px solid white !important; }
+  & .site-header .top-nav-icon { display: block; width: 17px; height: 17px; color: inherit !important; }
+  & .site-header .special-chevron { width: 14px; height: 14px; }
+  & #special-menu { padding: 5px; border-radius: 5px; border: 1px solid var(--wiki-rule); }
+  & #special-menu button { padding-inline: 10px; min-height: 36px; font-size: .875rem; border-radius: 3px; }
+  & .special-menu-icon { color: var(--wiki-accent); }
+  & .header-actions { flex: none; flex-wrap: nowrap; gap: 0; margin-left: 0; }
+  & .site-header .header-actions :is(#settings,#labs,#change-password):not([hidden]) { width: 38px; padding: 0 !important; }
+  & .header-actions :is(#settings,#labs,#change-password) .aon-icon-label,
+  & .site-header :is(#role-label, .workspace-search-link) { display: none !important; }
+  & .header-actions #login .aon-icon-label { max-width: 145px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  & .site-header #search {
+    display: flex !important; flex: 1 1 245px; min-width: 120px; max-width: 310px; order: 0;
+    margin: 0 0 0 auto; padding: 0; border: 0; background: transparent;
+  }
+  & .site-header #search :is(#query, button[type=submit]) {
+    height: 34px; min-height: 34px; border: 0 !important; background: var(--wiki-surface) !important; color: var(--wiki-ink) !important;
+  }
+  & .site-header #search #query { flex: 1; width: 0; min-width: 0; border-radius: 4px 0 0 4px !important; font: 400 .9rem/1.4 var(--ui-font); padding-inline: 12px; }
+  & .site-header #search #query:focus { outline: 2px solid var(--wiki-accent); outline-offset: -3px; }
+  & .site-header #search > button { width: 38px; border-radius: 0 4px 4px 0 !important; color: var(--wiki-quiet) !important; }
+
   & .layout {
-    grid-template-columns: minmax(0,1fr) !important;
-    width: min(var(--ui-width), calc(100% - 2 * var(--ui-edge))) !important;
-    margin: var(--ui-top) auto 40px !important;
-    gap: var(--ui-gap) !important;
+    display: grid !important; grid-template-columns: minmax(0,1fr) 264px !important;
+    width: min(calc(100% - 40px), var(--wiki-width)) !important; max-width: none !important;
+    margin: 18px auto 48px !important; gap: 18px !important; align-items: start;
+  }
+  & .main { width: 100%; min-width: 0; margin: 0; padding: 0; }
+  & #editor-view:not([hidden]) {
+    display: block !important; margin: 0; width: 100%; min-width: 0; padding: var(--wiki-pad) !important;
+    border: 1px solid var(--wiki-rule) !important; border-radius: 5px; background: var(--wiki-surface) !important;
+    color: var(--wiki-ink); box-shadow: none;
   }
   & .global-rail {
-    grid-column: 1 !important;
-    position: static;
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0,1fr)) !important;
-    gap: var(--ui-gap) !important;
+    position: static; display: grid !important; grid-column: 2 !important; grid-template-columns: minmax(0,1fr) !important;
+    gap: 14px; width: 100%; min-width: 0; margin: 0; align-self: start;
   }
-  & .global-rail .rail-list { max-height: 12rem; }
-  & .rail-scroll-tools { grid-column: 1 / -1; justify-self: center; }
+  & .global-rail .rail-panel { border: 1px solid var(--wiki-rule); border-radius: 5px; padding: 0; background: var(--wiki-surface); box-shadow: none; }
+  & .global-rail .rail-panel-heading {
+    display: flex; align-items: center; gap: 8px; padding: 0 6px 0 15px;
+    min-height: 46px; border-bottom: 1px solid var(--wiki-rule); background: var(--wiki-inset);
+  }
+  & .global-rail .rail-panel-heading h2 { font-size: 1rem; color: var(--wiki-ink); }
+  & .global-rail .rail-panel-heading > a { width: 34px; height: 36px; border-radius: 3px; color: var(--wiki-quiet); }
+  & .global-rail .rail-heading-icon { width: 17px; height: 17px; color: var(--wiki-accent); }
+  & .global-rail .rail-list {
+    list-style: decimal; margin: 0; padding: 8px 14px 10px 36px; max-height: none; overflow: visible;
+  }
+  & .global-rail .rail-list li { display: list-item; line-height: 1.45; margin: 0; padding: 0; color: var(--wiki-quiet); font-size: .8125rem; }
+  & .global-rail .rail-list li.rail-muted { list-style: none; margin-left: -20px; }
+  & .global-rail .rail-list li > a {
+    display: block; padding: 4px 0; min-height: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--wiki-link-ink) !important; font: 400 .875rem/1.45 var(--ui-font); border-radius: 0;
+  }
+  & .global-rail .rail-list li > a:hover { background: transparent; text-decoration: underline; }
+  & .global-rail .rail-scroll-tools { display: flex; width: 100%; gap: 0; grid-column: 1/-1; }
+  & .global-rail .rail-scroll-tools button { flex: 1 !important; color: var(--wiki-quiet) !important; border-radius: 0 !important; }
+  & .global-rail .rail-scroll-tools button:hover { background: var(--wiki-inset); }
 }
+@media (max-width: 1120px) {
+  html[data-theme] body[data-workspace=editor] {
+    & .site-header .topbar-inner { gap: 6px; }
+    & .site-header .top-nav .top-nav-link { padding-inline: 8px !important; font-size: .875rem; }
+    & .site-header .header-actions #login .account-name { display: none; }
+    & .layout { grid-template-columns: minmax(0,1fr) 228px !important; width: calc(100% - 28px) !important; gap: 14px !important; }
+  }
+}
+@media (max-width: 960px) {
+  html[data-theme] body[data-workspace=editor] {
+    & .layout { grid-template-columns: minmax(0,1fr) !important; margin-top: 12px !important; }
+    & .global-rail { grid-column: 1 !important; grid-template-columns: repeat(2,minmax(0,1fr)) !important; align-items: start; }
+    & .global-rail .rail-list { max-height: 13rem; overflow-y: auto; }
+    & .site-header { padding-inline: 12px; }
+    & .site-header .topbar-inner { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 0 8px; }
+    & .site-header .top-nav { grid-column: 1/-1; grid-row: 2; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid #ffffff33; }
+    & .site-header .top-nav .top-nav-link { width: 100%; gap: 5px; min-height: 42px !important; padding: 0 4px !important; }
+    & .site-header #special-menu { inset: 100% 0 auto auto; max-height: calc(100dvh - 110px); }
+    & .site-header #search { width: 100%; max-width: none; min-width: 0; }
+    & .site-header .header-actions { order: 0; width: auto !important; justify-content: end; }
+    & .site-header .topbar-inner { grid-template-columns: auto minmax(0,1fr) max-content; }
+    & .site-header .header-actions :is(#login,#settings,#labs,#change-password):not([hidden]) { min-height: 50px !important; }
+  }
+}
+@media (max-width: 640px) {
+  html[data-theme] body[data-workspace=editor] {
+    --wiki-pad: 16px;
+    & .site-header { position: relative; padding-inline: 8px; }
+    & .site-header .brand { padding: 0; gap: 3px; }
+    & .site-header .brand-name { font-size: 1.05rem; }
+    & .site-header .brand-symbol { width: 24px; height: 24px; flex-basis: 24px; }
+    & .site-header .header-actions :is(#login,#labs,#settings,#change-password):not([hidden]) { width: 36px; padding: 0 !important; }
+    & .site-header .header-actions #login .aon-icon-label { display: none; }
+    & .site-header #search #query { padding-inline: 9px; font-size: 1rem; }
+    & .site-header #search > button { width: 32px; padding: 0; }
+    & .site-header .top-nav .top-nav-link { font-size: .8125rem; gap: 4px; }
+    & .site-header .special-chevron { display: none; }
+    & .layout { width: 100% !important; gap: 10px !important; margin: 0 0 24px !important; }
+    & #editor-view:not([hidden]) { border: 0 !important; border-bottom: 1px solid var(--wiki-rule) !important; border-radius: 0; }
+    & .global-rail { padding-inline: 10px; gap: 10px; grid-template-columns: minmax(0,1fr) !important; }
+    & .global-rail .rail-list li > a { padding-block: 8px; }
+  }
+}
+@media (max-width: 425px) {
+  html[data-theme] body[data-workspace=editor] {
+    --wiki-pad: 13px;
+    & .site-header .brand { min-width: 30px; }
+    & .site-header .brand-name { display: none; }
+    & .site-header .brand-symbol { width: 28px; height: 28px; flex-basis: 28px; }
+    & .site-header .top-nav-icon { display: none; }
+    & .site-header .special-chevron { display: block; }
+  }
+}
+@media (max-width: 360px) {
+  html[data-theme] body[data-workspace=editor] .site-header .topbar-inner { gap: 0 4px; }
+}
+
+/* The editor uses ordinary document flow. The source grows with the highlight layer. */
 #editor-view {
-  --gutter-min: 50px;
-  --code-padding: 18px;
-  --line-height: 26px;
-  --paper-height: clamp(400px, 54dvh, 640px);
-  --side-width: 330px;
+  --gutter-min: 42px;
+  --code-padding: 12px;
+  --line-height: 24px;
+  --paper-height: clamp(320px, 43dvh, 520px);
+  --ui-ink: var(--wiki-ink);
+  --ui-card: var(--wiki-surface);
+  --ui-paper-edge: var(--wiki-inset);
+  --ui-line: var(--wiki-rule);
+  --ui-muted: var(--wiki-quiet);
+  --ui-blue: var(--wiki-accent);
+  --ui-soft-blue: var(--wiki-tint);
 }
 #editor-view .editor-card {
-  border: 0 !important;
-  background: transparent !important;
-  color: var(--ui-ink) !important;
-  font: 400 1rem/1.5 var(--ui-font);
-  letter-spacing: -.02em;
+  border: 0 !important; border-radius: 0 !important; background: transparent !important;
+  color: var(--wiki-ink) !important; font: 400 .9375rem/1.5 var(--ui-font); letter-spacing: -.015em;
 }
-#editor-form {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) var(--side-width);
-  align-items: start;
-  gap: var(--ui-gap);
-}
+#editor-view #editor-form { display: block !important; padding: 0; margin: 0; }
 #editor-view .editor-page-heading {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center !important;
-  justify-content: space-between;
-  gap: 16px !important;
-  min-height: 0 !important;
-  margin: 0;
-  padding: 0 2px 4px !important;
-  border: 0 !important;
-  background: transparent !important;
+  display: flex; flex-wrap: wrap; align-items: center !important; justify-content: space-between;
+  gap: 12px !important; min-height: 0 !important; margin: 0 0 18px; padding: 0 !important;
+  border: 0 !important; background: transparent !important;
 }
 #editor-view .editor-title-line {
-  display: flex !important;
-  flex-flow: row nowrap !important;
-  align-items: center !important;
-  gap: 15px !important;
-  min-width: 0 !important;
-  white-space: normal !important;
-  overflow: visible;
-}
-#editor-view .writing-symbol {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 54px;
-  height: 54px;
-  border-radius: 18px;
-  color: #fff;
-  background: linear-gradient(150deg, #65afff, #3182f6 56%, #1164e6);
-  box-shadow: inset 0 2px 2px #ffffff38, 0 5px 10px #1769e51a;
-}
-#editor-view .writing-symbol .aon-ui-icon { width: 29px; height: 29px; }
-#editor-view #editor-breadcrumb:not([hidden]) {
-  display: block !important;
-  margin-bottom: 2px;
-  color: var(--ui-blue);
-  font-size: .875rem;
-  font-weight: 700;
+  display: block !important; min-width: 0 !important; margin: 0; padding: 0; border: 0;
+  color: var(--wiki-ink); font: 750 clamp(1.65rem, 2.2vw, 2rem)/1.25 var(--ui-font);
+  letter-spacing: -.035em; white-space: normal !important; overflow-wrap: anywhere; overflow: visible;
 }
 #editor-view #editor-heading {
-  color: var(--ui-ink) !important;
-  font: 750 clamp(1.45rem, 2.3vw, 1.875rem)/1.3 var(--ui-font) !important;
-  letter-spacing: -.04em;
-  overflow-wrap: anywhere;
+  display: inline !important; color: inherit !important; font: inherit !important; overflow-wrap: anywhere; white-space: normal !important;
+}
+#editor-view #editor-breadcrumb:not([hidden]) {
+  display: inline !important; color: var(--wiki-quiet); font: 400 .77em/1.4 var(--ui-font); letter-spacing: -.02em; white-space: nowrap;
 }
 #editor-view .editor-heading-actions {
-  display: flex !important;
-  flex-flow: row wrap;
-  align-items: center !important;
-  justify-content: flex-end;
-  gap: 8px !important;
-  width: auto !important;
+  display: flex !important; flex-flow: row wrap; align-items: center !important; justify-content: flex-end;
+  gap: 6px !important; width: auto !important;
 }
-#editor-view .editor-heading-actions :is(button,summary) {
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 44px !important;
-  padding: 0 15px !important;
-  border: 0 !important;
-  border-radius: 13px !important;
-  background: var(--ui-card) !important;
-  color: var(--ui-sub) !important;
-  box-shadow: none;
-  font: 650 .9rem/1.3 var(--ui-font) !important;
-  text-align: center;
-  cursor: pointer;
+#editor-view .editor-heading-actions :is(button,summary),
+#editor-view .editor-actions .button {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px !important; min-width: 0; padding: 0 12px !important;
+  border: 1px solid var(--wiki-edge) !important; border-radius: 4px !important;
+  background: var(--wiki-surface) !important; color: var(--wiki-ink) !important; box-shadow: none;
+  font: 500 .875rem/1.3 var(--ui-font) !important; text-align: center; cursor: pointer;
 }
 #editor-view .editor-heading-actions :is(button,summary):hover,
-#editor-view .editor-context-actions[open] summary {
-  color: var(--ui-blue) !important;
-  background: var(--ui-soft-blue) !important;
-}
-#editor-view #editor-jump { display: none !important; }
-#editor-view .editor-context-actions {
-  position: relative;
-  display: block !important;
-  width: auto !important;
-}
-#editor-view .editor-context-actions:not(:has(button:not([hidden]))),
-#editor-view .editor-context-actions button[hidden] { display: none !important; }
-#editor-view .editor-context-actions summary { width: 44px; list-style: none; }
+#editor-view .editor-context-actions[open] summary,
+#editor-view .editor-actions #editor-cancel:hover { background: var(--wiki-inset) !important; }
+#editor-view .editor-heading-actions .aon-ui-icon { width: 16px; height: 16px; }
+#editor-view #editor-jump { color: var(--wiki-accent) !important; }
+#editor-view .editor-context-actions { position: relative; display: block !important; width: auto !important; }
+#editor-view .editor-context-actions[hidden], #editor-view .editor-context-actions button[hidden] { display: none !important; }
+#editor-view .editor-context-actions summary { width: 38px; list-style: none; }
 #editor-view summary::-webkit-details-marker { display: none; }
 #editor-view .editor-context-actions summary span {
   width: 4px; height: 4px; border-radius: 50%; background: currentColor;
   box-shadow: -7px 0 currentColor, 7px 0 currentColor;
 }
 #editor-view .editor-context-actions > div {
-  position: absolute;
-  z-index: 30;
-  inset: calc(100% + 8px) 0 auto auto;
-  width: 164px;
-  padding: 6px;
-  border-radius: 16px;
-  background: var(--ui-card);
-  box-shadow: var(--ui-float);
+  position: absolute; z-index: 30; inset: calc(100% + 5px) 0 auto auto; width: 160px;
+  padding: 5px; border: 1px solid var(--wiki-edge); border-radius: 4px;
+  background: var(--wiki-surface); box-shadow: var(--ui-float);
 }
-#editor-view .editor-context-actions button { width: 100%; justify-content: flex-start; gap: 10px; }
+#editor-view .editor-context-actions button {
+  width: 100%; justify-content: flex-start; gap: 10px; border: 0 !important;
+}
 #editor-view #editor-delete-action { color: var(--ui-danger) !important; }
-
-#editor-view :is(#editor-fields, #editor-publish) {
-  box-sizing: border-box;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ui-radius);
-  background: var(--ui-card);
-  box-shadow: var(--ui-shadow);
+#editor-view :is(#editor-fields,#editor-publish) {
+  box-sizing: border-box; display: block; position: static; width: 100%; min-width: 0; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
-#editor-view .editor-title-field {
-  margin: 0 !important;
-  padding: 24px 24px 0 !important;
-  border: 0;
-}
+#editor-view .editor-title-field { margin: 0 0 16px !important; padding: 0 !important; border: 0; }
 #editor-view .editor-title-inline { display: block !important; width: 100% !important; max-width: none !important; }
 #editor-view .editor-title-inline > label,
 #editor-view .editor-summary-field > label {
-  display: block;
-  position: static !important;
-  width: auto;
-  height: auto;
-  margin: 0 0 9px;
-  padding: 0;
-  clip: auto;
-  color: var(--ui-ink) !important;
-  font-size: .9375rem !important;
-  font-weight: 650;
+  display: block; position: static !important; width: auto; height: auto; margin: 0 0 5px; padding: 0; clip: auto;
+  color: var(--wiki-ink) !important; font: 650 .9375rem/1.5 var(--ui-font) !important;
 }
 #editor-view #editor-title, #editor-view #editor-summary {
-  width: 100% !important;
-  min-height: 50px !important;
-  padding: 10px 15px !important;
-  border: 0 !important;
-  border-radius: 13px !important;
-  background: var(--ui-fill) !important;
-  color: var(--ui-ink) !important;
-  -webkit-text-fill-color: currentColor !important;
-  font: 500 1rem/1.5 var(--ui-font) !important;
-  letter-spacing: -.02em;
+  width: 100% !important; min-height: 39px !important; padding: 6px 10px !important;
+  border: 1px solid var(--wiki-edge) !important; border-radius: 4px !important;
+  background: var(--wiki-surface) !important; color: var(--wiki-ink) !important;
+  -webkit-text-fill-color: currentColor !important; font: 400 .9375rem/1.5 var(--ui-font) !important;
 }
-#editor-view #editor-title { font-size: 1.125rem !important; }
+#editor-view #editor-title { font-size: 1rem !important; }
 #editor-view :is(#editor-title,#editor-summary,#editor-content)::placeholder {
-  color: var(--ui-muted) !important;
-  -webkit-text-fill-color: currentColor !important;
-  opacity: 1;
+  color: var(--wiki-quiet) !important; -webkit-text-fill-color: currentColor !important; opacity: 1;
 }
-#editor-view #editor-title-help:not([hidden]) {
-  display: block !important;
-  margin: 8px 0 0;
-  font-size: .875rem;
-  color: var(--ui-blue);
-}
+#editor-view #editor-title-help:not([hidden]) { display: block !important; margin: 5px 0 0; font-size: .875rem; color: var(--wiki-accent); }
 #editor-view .editor-main-field { margin: 0 !important; padding: 0 !important; border: 0; }
 #editor-view .editor-toolbar-line {
-  display: flex !important;
-  flex-direction: row !important;
-  align-items: center !important;
-  justify-content: space-between;
-  gap: 10px !important;
-  padding: 14px 18px;
-  border: 0;
-  border-bottom: 1px solid var(--ui-line) !important;
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
-  background: var(--ui-card) !important;
+  display: block !important; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--wiki-surface) !important;
 }
-@media (min-height: 620px) {
+@media (min-height: 620px) and (min-width: 961px) {
   body[data-workspace=editor]:not(.workspace-typing) #editor-view .editor-toolbar-line {
-    position: sticky;
-    top: 68px;
-    z-index: 10;
-  }
-  @media (max-width: 760px) {
-    body[data-workspace=editor]:not(.workspace-typing) #editor-view .editor-toolbar-line { top: 58px; }
+    position: sticky; top: 54px; z-index: 10;
   }
 }
 #editor-view .editor-tabs {
-  display: grid !important;
-  grid-template-columns: repeat(3, minmax(0,1fr));
-  min-width: 236px;
-  min-height: 0 !important;
-  padding: 4px !important;
-  gap: 2px !important;
-  border: 0 !important;
-  border-radius: 14px;
-  background: var(--ui-fill) !important;
-  overflow: visible !important;
+  display: flex !important; flex-wrap: nowrap; min-height: 0 !important; min-width: 0; gap: 0 !important;
+  padding: 0 !important; border: 0 !important; border-bottom: 1px solid var(--wiki-edge) !important;
+  border-radius: 0; background: transparent !important; overflow: visible !important;
 }
-#editor-view :is(.editor-tabs,.editor-markup-toolbar) button {
-  min-width: 0 !important;
-  min-height: 40px !important;
-  padding: 0 9px !important;
-  border: 0 !important;
-  border-radius: 10px !important;
-  background: transparent !important;
-  color: var(--ui-muted) !important;
-  font: 600 .875rem/1.25 var(--ui-font) !important;
-  white-space: nowrap !important;
-  cursor: pointer;
+#editor-view .editor-tabs button {
+  position: relative; min-width: 0 !important; min-height: 40px !important; margin: 0 0 -1px;
+  padding: 0 19px !important; border: 1px solid transparent !important; border-radius: 4px 4px 0 0 !important;
+  background: transparent !important; color: var(--wiki-link-ink) !important; box-shadow: none;
+  font: 500 .9375rem/1.25 var(--ui-font) !important; white-space: nowrap !important; cursor: pointer;
 }
 #editor-view .editor-tabs button.active {
-  background: var(--ui-card) !important;
-  color: var(--ui-blue) !important;
-  box-shadow: 0 1px 4px #182d4920;
-  font-weight: 700 !important;
+  border: 1px solid var(--wiki-edge) !important; border-top: 3px solid var(--wiki-bar) !important;
+  border-bottom-color: var(--wiki-inset) !important; background: var(--wiki-inset) !important;
+  color: var(--wiki-ink) !important; font-weight: 700 !important;
 }
+#editor-view .editor-tabs button:hover { color: var(--wiki-accent) !important; }
 #editor-view .editor-markup-toolbar {
-  display: grid !important;
-  flex: 0 1 360px;
-  grid-template-columns: repeat(8, minmax(0,1fr));
-  width: auto !important;
-  padding: 0 !important;
-  gap: 2px !important;
-  border: 0 !important;
-  overflow: visible !important;
+  display: flex !important; justify-content: flex-start !important; flex-wrap: wrap; gap: 2px; min-width: 0;
+  padding: 5px 6px !important; background: var(--wiki-inset) !important;
+  border: 1px solid var(--wiki-edge) !important; border-block: 0 !important; border-radius: 0; overflow: visible !important;
 }
 #editor-view .editor-main-field:has([data-mode=preview]) .editor-markup-toolbar { display: none !important; }
-#editor-view .editor-markup-toolbar button { position: relative; color: var(--ui-sub) !important; padding: 0 !important; }
-#editor-view .editor-markup-toolbar .aon-ui-icon { width: 19px; height: 19px; }
-#editor-view .editor-markup-toolbar button:is(:hover,:focus-visible) {
-  background: var(--ui-soft-blue) !important; color: var(--ui-blue) !important;
+#editor-view .editor-markup-toolbar button {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: 5px; min-width: 32px !important;
+  min-height: 32px !important; padding: 0 8px !important; margin: 0; border: 0 !important; border-radius: 3px !important;
+  background: transparent !important; color: var(--wiki-ink) !important; font: 500 .8125rem/1.25 var(--ui-font) !important;
+  white-space: nowrap !important; cursor: pointer;
 }
-#editor-view .editor-tabs button:hover { color: var(--ui-blue) !important; }
+#editor-view .editor-markup-toolbar .aon-ui-icon { width: 17px; height: 17px; }
+#editor-view .editor-markup-toolbar button:nth-child(-n+3) .editor-tool-label { display: none; }
+#editor-view .editor-markup-toolbar button:nth-child(4) { margin-left: 8px; }
+#editor-view .editor-markup-toolbar button:is(:hover,:focus-visible) {
+  background: var(--wiki-tint) !important; color: var(--wiki-accent) !important;
+}
+/* Keep source, highlighting and line numbers aligned, including wrapped lines and RAW mode. */
 #editor-view :is(.editor-workspace,.editor-code-pane,.editor-code-wrap,#editor-highlight) {
   background: var(--ui-card) !important; border: 0 !important;
 }
@@ -1669,129 +1343,56 @@ html[data-theme] body[data-workspace=editor] {
 }
 #editor-view #editor-content { caret-color: var(--ui-blue) !important; }
 #editor-view .raw-mode #editor-content { -webkit-text-fill-color: currentColor !important; }
+#editor-view #editor-workspace {
+  border: 1px solid var(--wiki-edge) !important; border-radius: 0; box-shadow: none;
+}
+#editor-view #editor-workspace:focus-within { border-color: var(--wiki-accent) !important; }
 #editor-view .editor-counterbar {
-  display: flex !important;
-  flex-wrap: wrap;
-  min-height: 48px;
-  gap: 4px 10px;
-  padding: 10px 20px !important;
-  border-top: 1px solid var(--ui-line) !important;
-  background: transparent !important;
+  display: flex !important; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  min-height: 0; gap: 4px 10px; padding: 5px 0 !important; border: 0 !important; background: transparent !important;
 }
 #editor-view .editor-counterbar > span {
-  margin: 0 !important; padding: 0; background: none !important; color: var(--ui-muted) !important;
-  font: 500 .8125rem/1.5 var(--ui-font) !important; font-variant-numeric: tabular-nums !important;
+  margin: 0 !important; padding: 0; background: none !important; color: var(--wiki-quiet) !important;
+  font: 400 .8125rem/1.5 var(--ui-font) !important; font-variant-numeric: tabular-nums !important;
 }
-#editor-view #editor-draft-indicator { display: inline-flex; align-items: center; gap: 6px; }
-#editor-draft-indicator::before {
-  content: ""; width: 16px; height: 16px;
-  background: var(--ui-green); mask: var(--aon-icon-badge-check) center / contain no-repeat;
+#editor-view #editor-publish { margin-top: 10px; }
+#editor-view #editor-publish-title {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-
-/* Publishing stays in normal flow on short or narrow screens. */
-#editor-view #editor-publish { padding: 24px; scroll-margin-block: 92px; }
-#editor-publish h2 {
-  margin: 0 0 20px;
-  padding: 0;
-  border: 0;
-  color: var(--ui-ink);
-  font-size: 1.3125rem;
-  line-height: 1.4;
-  letter-spacing: -.035em;
-}
-#editor-view .editor-summary-field { margin: 0 !important; padding: 0 !important; border: 0; }
-#editor-view .editor-summary-field label span { margin-left: 4px; color: var(--ui-muted); font-size: .8125rem; font-weight: 500; }
-#editor-view .editor-terms-block {
-  gap: 0 !important;
-  margin: 22px 0 0 !important;
-  padding: 20px 0 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  border-top: 1px solid var(--ui-line) !important;
-  background: none !important;
-}
+#editor-view .editor-summary-field { display: block; padding: 0 !important; margin: 0 0 12px !important; border: 0; }
+#editor-view .editor-summary-field label span { color: var(--wiki-quiet); font-size: .8125rem; font-weight: 400; }
+#editor-view .editor-terms-block { display: block; margin: 0 !important; padding: 0 !important; background: transparent !important; border: 0 !important; }
 #editor-view .editor-public-ack {
-  display: flex !important;
-  align-items: center !important;
-  gap: 9px !important;
-  min-height: 44px;
-  margin: -8px 0 0;
-  cursor: pointer;
+  display: inline-flex !important; align-items: center; gap: 7px; width: auto !important; min-height: 30px;
+  margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; cursor: pointer;
 }
-#editor-view .editor-public-ack strong { color: var(--ui-ink); font: 700 .975rem/1.5 var(--ui-font); }
+#editor-view .editor-public-ack strong { color: var(--wiki-ink); font: 600 .9375rem/1.45 var(--ui-font); }
 #editor-view .editor-public-ack input {
-  flex: 0 0 auto;
-  width: 22px !important;
-  height: 22px !important;
-  margin: 0 !important;
-  appearance: none;
-  cursor: pointer;
-  border: 2px solid var(--ui-muted);
-  border-radius: 50%;
-  background: transparent;
+  flex: none; width: 17px !important; height: 17px !important; margin: 0 !important; appearance: auto;
+  accent-color: var(--wiki-bar); cursor: pointer;
 }
-#editor-view .editor-public-ack input:checked { border-color: var(--ui-primary); background: var(--ui-primary); }
-#editor-view .editor-public-ack input:checked::before {
-  display: block; content: ""; width: 9px; height: 4px; margin: 5px auto 0;
-  border: solid white; border-width: 0 0 2px 2px; transform: rotate(-45deg);
+#editor-view :is(#editor-terms,#editor-ip-warning,#editor-login-note,#editor-status,#editor-save-note) {
+  margin: 4px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important;
+  color: var(--wiki-quiet) !important; font: 400 .84375rem/1.6 var(--ui-font) !important; overflow-wrap: anywhere;
 }
-@media (forced-colors: active) {
-  #editor-view .editor-public-ack input { appearance: auto; }
+#editor-view #editor-ip-warning {
+  margin-top: 10px !important; padding: 8px 12px !important; border-radius: 3px;
+  background: var(--ui-soft-warning) !important; color: var(--ui-warning) !important;
 }
-#editor-view #editor-terms, #editor-view #editor-login-note, #editor-view #editor-ip-warning,
-#editor-view #editor-status, #editor-view #editor-save-note {
-  margin: 6px 0 0 !important;
-  color: var(--ui-muted) !important;
-  font: 450 .875rem/1.65 var(--ui-font) !important;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-#editor-view #editor-ip-warning, #editor-view #editor-login-note {
-  margin-top: 16px !important;
-  padding: 13px 15px !important;
-  border: 0 !important;
-  border-radius: 14px;
-  background: var(--ui-fill) !important;
-  color: var(--ui-sub) !important;
-}
-#editor-view #editor-ip-warning { color: var(--ui-warning) !important; background: var(--ui-soft-warning) !important; }
 #editor-view #editor-status:empty { display: none; }
 #editor-view #editor-status { color: var(--ui-danger) !important; }
 #editor-view .editor-actions {
-  position: static !important;
-  display: block !important;
-  margin: 20px 0 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  background: none !important;
-  backdrop-filter: none !important;
+  position: static !important; display: flex !important; flex-flow: row wrap; align-items: center; justify-content: end; gap: 8px;
+  margin: 14px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; backdrop-filter: none !important;
 }
-#editor-view #editor-save {
-  width: 100% !important;
-  min-height: 54px !important;
-  padding: 0 16px !important;
-  border: 0 !important;
-  border-radius: 15px !important;
-  background: var(--ui-primary) !important;
-  color: white !important;
-  font: 700 1.0625rem/1.4 var(--ui-font) !important;
-  box-shadow: none;
+#editor-view .editor-actions :is(#editor-save,#editor-cancel) {
+  width: auto !important; min-width: 76px; min-height: 40px !important; padding: 0 20px !important; font-size: .9375rem !important;
 }
-#editor-view #editor-save:disabled {
-  background: var(--ui-soft-blue) !important;
-  color: var(--ui-blue) !important;
-  opacity: 1;
-  cursor: not-allowed;
-}
-#editor-view #editor-save:enabled:hover { background: var(--ui-pressed) !important; filter: none; }
-#editor-view #editor-save-note { margin-top: 10px !important; text-align: center; font-size: .8125rem !important; }
-#editor-view :is(button,summary,input,a):focus-visible {
-  outline: 2px solid var(--ui-blue) !important;
-  outline-offset: 2px !important;
-}
-@media (min-width: 1001px) and (min-height: 780px) {
-  #editor-view #editor-publish { position: sticky; top: 84px; }
-}
+#editor-view .editor-actions #editor-save { background: #007e71 !important; border-color: #007e71 !important; color: white !important; }
+#editor-view #editor-save:disabled { opacity: .55; cursor: not-allowed; }
+#editor-view #editor-save:enabled:hover { background: #00675c !important; filter: none; }
+#editor-view #editor-save-note { margin: 0 auto 0 0 !important; }
+#editor-view :is(button,summary,input,a):focus-visible { outline: 2px solid var(--wiki-accent) !important; outline-offset: -2px !important; }
 
 /* Style the preview controls, leaving the preview document to the reader. */
 #editor-view #editor-preview-pane {
@@ -1812,11 +1413,11 @@ html[data-theme] body[data-workspace=editor] {
 #editor-view .editor-preview-head strong { color: inherit !important; font-size: .9375rem; }
 #editor-view #editor-preview-status { overflow: visible; white-space: normal; color: var(--ui-muted) !important; font-size: .8125rem !important; }
 #editor-view #editor-preview-refresh {
-  flex: none; min-height: 40px; padding: 0 12px; border: 0; border-radius: 11px;
+  flex: none; min-height: 40px; padding: 0 12px; border: 0; border-radius: 4px;
   background: var(--ui-soft-blue); color: var(--ui-blue); font-size: .875rem;
 }
 #editor-view #editor-help:not([open]) { display: none !important; }
-#editor-view #editor-help[open] { width: min(680px, calc(100% - 32px)); }
+#editor-view #editor-help[open] { width: min(680px, calc(100% - 32px)); border-radius: 6px; }
 #editor-help .syntax-body { padding: 4px var(--ui-pad) var(--ui-pad); overflow: auto; }
 #editor-view #editor-help h3 {
   margin: 26px 0 10px; padding: 0; border: 0; font-size: 1.0625rem; color: var(--ui-ink);
@@ -1832,40 +1433,40 @@ html[data-theme] body[data-workspace=editor] {
 #editor-view #editor-help th { font-weight: 650; background: var(--ui-fill); }
 #editor-view #editor-help code { background: none; color: var(--ui-blue); white-space: pre-wrap; overflow-wrap: anywhere; }
 #editor-view #editor-help .editor-guide-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ui-blue); font-weight: 650; }
-@media (max-width: 1000px) {
-  #editor-form { grid-template-columns: minmax(0,1fr); }
-  #editor-view #editor-jump { display: inline-flex !important; background: var(--ui-primary) !important; color: #fff !important; }
+
+@media (max-width: 1060px) {
+  #editor-view .editor-markup-toolbar .editor-tool-label { display: none; }
+  #editor-view .editor-markup-toolbar button { min-width: 38px !important; min-height: 36px !important; }
 }
 @media (max-width: 760px) {
-  #editor-view { --gutter-min: 34px; --code-padding: 12px; --paper-height: clamp(300px, 48dvh, 450px); }
-  #editor-view .editor-page-heading { flex-direction: column !important; align-items: stretch !important; gap: 12px !important; }
-  #editor-view .editor-title-line { gap: 12px !important; }
-  #editor-view .writing-symbol { width: 44px; height: 44px; border-radius: 14px; }
-  #editor-view .writing-symbol .aon-ui-icon { width: 24px; height: 24px; }
-  #editor-view .editor-heading-actions { justify-content: flex-start !important; gap: 6px !important; }
-  #editor-view .editor-heading-actions :is(button,summary) { padding: 0 11px !important; font-size: .875rem !important; }
+  #editor-view { --gutter-min: 34px; --code-padding: 10px; --paper-height: clamp(280px, 42dvh, 420px); }
+  #editor-view .editor-page-heading { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; margin-bottom: 14px; }
+  #editor-view .editor-heading-actions { justify-content: flex-start !important; }
+  #editor-view .editor-heading-actions :is(button,summary) { min-height: 40px !important; padding-inline: 10px !important; }
   #editor-view .editor-context-actions { order: 0; }
   #editor-view .editor-context-actions > div { right: auto; left: -60px; }
   #editor-view #editor-jump { margin-left: auto; }
-  #editor-view .editor-toolbar-line { flex-direction: column !important; align-items: stretch !important; gap: 5px !important; padding: 12px 10px 5px; }
-  #editor-view .editor-tabs { min-width: 0; width: 100%; }
-  #editor-view .editor-markup-toolbar { flex: none; }
-  #editor-view .editor-markup-toolbar button { min-height: 44px !important; }
-  #editor-view :is(#editor-content,#editor-highlight) { font-size: 1rem !important; }
+  #editor-view .editor-tabs button { flex: 1; padding-inline: 5px !important; font-size: .875rem !important; }
+  #editor-view .editor-markup-toolbar { display: grid !important; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 0; padding: 1px 0 !important; }
+  #editor-view .editor-markup-toolbar button { min-width: 0 !important; min-height: 42px !important; margin: 0 !important; padding: 0 !important; }
+  #editor-view :is(#editor-summary,#editor-content,#editor-highlight) { font-size: 1rem !important; }
   #editor-view #editor-line-numbers { padding-right: 7px !important; font-size: .75rem !important; }
-  #editor-view .editor-counterbar { padding: 8px 14px !important; }
-  #editor-view .editor-title-field { padding: 16px 14px 0 !important; }
-  #editor-view #editor-publish { padding: 20px; }
   #editor-view .editor-preview-head > strong { display: none; }
   #editor-view .editor-preview-controls { justify-content: space-between !important; }
+  #editor-view .editor-preview-head { padding: 8px !important; }
+  #editor-view .editor-actions #editor-save-note { width: 100%; }
+  #editor-view .editor-actions { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #editor-view .editor-actions #editor-save-note { grid-column: 1/-1; }
+  #editor-view .editor-actions :is(#editor-save,#editor-cancel) { width: 100% !important; min-height: 44px !important; }
+  #editor-view .editor-public-ack { min-height: 40px; }
 }
 @media (max-width: 380px) {
-  #editor-view .editor-heading-actions :is(button,summary) { padding-inline: 9px !important; font-size: .8125rem !important; }
+  #editor-view .editor-heading-actions :is(button,summary) { padding-inline: 8px !important; font-size: .8125rem !important; }
   #editor-view #editor-help-toggle .aon-ui-icon { display: none; }
   #editor-view .editor-counterbar > span { font-size: .75rem !important; }
 }
 </style>
-<section class="editor-card"><form id="editor-form" noValidate=""><header class="editor-page-heading"><div class="editor-title-line"><span class="writing-symbol" aria-hidden="true"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span></span><div><span id="editor-breadcrumb" class="editor-breadcrumb-state">문서 편집</span><h1 id="editor-heading" class="editor-mode-label">새 문서 작성</h1></div></div><div class="editor-heading-actions"><button id="editor-help-toggle" class="button" type="button" aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false"><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span>문법 도움말</button><details class="editor-context-actions"><summary aria-label="문서 작업" title="문서 작업"><span aria-hidden="true"></span></summary><div><button id="editor-backlinks-action" type="button"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span>역링크</button><button id="editor-move-action" type="button"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span>문서 이동</button><button id="editor-delete-action" type="button"><span class="aon-ui-icon" data-aon-icon="trash-2" aria-hidden="true"></span>문서 삭제</button></div></details><button id="editor-cancel" class="button" type="button">취소</button><button id="editor-jump" type="button" aria-controls="editor-publish">저장으로 이동</button></div></header><fieldset id="editor-fields" class="editor-fields"><div class="editor-field editor-title-field" hidden=""><div id="editor-title-wrap" class="editor-title-inline"><label for="editor-title">문서 제목</label><input id="editor-title" maxLength="120" placeholder="제목을 입력해 주세요" autoComplete="off"/></div><p id="editor-title-help" class="editor-field-help" hidden="">제목을 바꾸면 기존 제목으로 접속해도 새 문서로 연결됩니다.</p></div><div class="editor-field editor-main-field"><div class="editor-toolbar-line"><div class="editor-tabs" role="tablist" aria-label="편집 화면"><button type="button" role="tab" id="editor-tab-write" class="active" aria-selected="true" tabindex="0" aria-controls="editor-code-pane">편집</button><button type="button" role="tab" id="editor-tab-raw" aria-selected="false" tabindex="-1" aria-controls="editor-code-pane">RAW</button><button type="button" role="tab" id="editor-tab-preview" aria-selected="false" tabindex="-1" aria-controls="editor-preview-pane">미리보기</button></div><div class="editor-markup-toolbar" role="group" aria-label="나무마크 빠른 삽입"><button type="button" data-markup="bold" aria-label="굵게" aria-keyshortcuts="Control+B Meta+B" title="굵게 (Ctrl+B)"><span class="aon-ui-icon" data-aon-icon="bold" aria-hidden="true"></span></button><button type="button" data-markup="italic" aria-label="기울임" aria-keyshortcuts="Control+I Meta+I" title="기울임 (Ctrl+I)"><span class="aon-ui-icon" data-aon-icon="italic" aria-hidden="true"></span></button><button type="button" data-markup="strike" aria-label="취소선" title="취소선"><span class="aon-ui-icon" data-aon-icon="strikethrough" aria-hidden="true"></span></button><button type="button" data-markup="link" aria-label="문서 링크" aria-keyshortcuts="Control+K Meta+K" title="문서 링크 (Ctrl+K)"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span></button><button type="button" id="editor-image" aria-label="파일 올리기" title="파일 올리기"><span class="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true"></span></button><button type="button" data-markup="footnote" aria-label="각주" title="각주"><span class="aon-ui-icon" data-aon-icon="superscript" aria-hidden="true"></span></button><button type="button" data-markup="template" aria-label="틀 삽입" title="틀 삽입"><span class="aon-ui-icon" data-aon-icon="braces" aria-hidden="true"></span></button><button type="button" id="editor-autocorrect" aria-label="오타 수정" title="오타 수정"><span class="aon-ui-icon" data-aon-icon="spell-check" aria-hidden="true"></span></button></div></div><div id="editor-workspace" class="editor-workspace" data-mode="write"><section id="editor-code-pane" class="editor-code-pane" role="tabpanel" aria-label="나무마크 편집"><div id="editor-code-wrap" class="editor-code-wrap"><pre id="editor-line-numbers" class="editor-line-numbers" aria-hidden="true"></pre><pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre><textarea id="editor-content" spellCheck="false" placeholder="나무마크로 내용을 작성해 주세요." aria-label="문서 원문" aria-keyshortcuts="Escape Control+S Meta+S" aria-describedby="editor-keyboard-help"></textarea></div></section><section id="editor-preview-pane" class="editor-preview-pane" role="tabpanel" aria-label="문서 미리보기" hidden=""><div class="editor-preview-head"><strong>미리보기</strong><div class="editor-preview-controls"><span id="editor-preview-status" role="status" aria-live="polite">미리보기를 준비하고 있어요.</span><button id="editor-preview-refresh" type="button" title="미리보기 새로고침">새로고침</button></div></div><div class="editor-preview-page"><div class="breadcrumbs editor-preview-breadcrumbs"><span>AonWiki</span><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span><span id="editor-preview-crumb"></span></div><section class="article editor-preview-document"><div class="article-titlebar"><h1 id="editor-preview-title"></h1><div class="title-actions"><span class="optional-label">미리보기</span></div></div><div class="article-tools"><span class="current-tab"><span class="aon-ui-icon article-tab-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>문서</span></span><span class="tool-spacer"></span><span class="article-language">한국어</span></div><article id="editor-preview" class="namumark-content-host editor-preview" hidden=""></article><footer class="article-footer"><span>AonWiki</span><span>저장 전 문서 렌더링 미리보기입니다.</span></footer></section></div></section></div><div class="editor-counterbar"><span id="editor-draft-indicator" class="editor-draft-indicator" aria-live="polite">초안 자동 저장</span><span id="editor-counter" class="editor-counter">0 / 200,000자</span></div></div></fieldset><section id="editor-publish" aria-labelledby="editor-publish-title"><h2 id="editor-publish-title">저장하기</h2><div class="editor-field editor-summary-field"><label for="editor-summary">편집 요약 <span>선택</span></label><input id="editor-summary" maxLength="200" placeholder="어떤 내용을 바꿨나요?"/></div><div class="editor-terms-block"><label class="editor-public-ack"><input id="editor-public-ack" type="checkbox" required="" aria-describedby="editor-terms"/><strong>CC0 기여 조건에 동의해요</strong></label><p id="editor-terms">문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한 하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는 데 동의하는 것입니다. 이 동의는 철회할 수 없습니다.</p><p id="editor-ip-warning" class="editor-ip-warning" hidden=""></p><p id="editor-login-note" class="editor-login-note" hidden=""></p></div><p id="editor-status" class="editor-status" role="status"></p><div class="editor-actions"><button id="editor-save" class="button button-primary" type="submit" disabled="" aria-describedby="editor-save-note">저장</button><p id="editor-save-note">기여 조건에 동의하면 저장할 수 있어요.</p></div></section><dialog id="editor-help" class="editor-help" aria-labelledby="syntax-title"><div class="dialog-head"><h2 id="syntax-title">나무마크 문법 도움말</h2><button type="button" id="editor-help-close" aria-label="도움말 닫기"><span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span></button></div><div class="syntax-body"><p class="syntax-intro">자주 사용하는 문법을 종류별로 정리했습니다. 입력 예시를 그대로 복사해 사용할 수 있으며, 저장 전에 미리보기로 결과를 확인하세요.</p><p id="editor-keyboard-help">원문에서 Tab을 누르면 들여쓰고, Esc를 누르면 편집 요약으로 이동해요. 저장 단축키는 Ctrl+S이며 Mac에서는 ⌘+S예요.</p><section><h3>문단과 제목</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>== 제목 ==</code></td><td>문단 제목</td></tr><tr><td><code>=== 제목 ===</code></td><td>하위 문단 제목</td></tr><tr><td><code>==== 제목 ====</code></td><td>세부 문단 제목</td></tr><tr><td><code>----</code></td><td>가로 구분선</td></tr><tr><td><code>[br]</code></td><td>줄바꿈</td></tr><tr><td><code>[clearfix]</code></td><td>좌우 정렬 요소 아래로 흐름 정리</td></tr></tbody></table></section><section><h3>글자 꾸미기</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>&#x27;&#x27;&#x27;굵게&#x27;&#x27;&#x27;</code></td><td><strong>굵은 글씨</strong></td></tr><tr><td><code>&#x27;&#x27;기울임&#x27;&#x27;</code></td><td><em>기울임</em></td></tr><tr><td><code>__밑줄__</code></td><td><u>밑줄</u></td></tr><tr><td><code>~~취소선~~</code></td><td><s>취소선</s></td></tr><tr><td><code>^^위첨자^^</code></td><td>위첨자</td></tr><tr><td><code>,,아래첨자,,</code></td><td>아래첨자</td></tr><tr><td><code>{{{+1 큰 글씨}}}</code></td><td>글자 크기 조절</td></tr><tr><td><code>{{{#red 빨간 글씨}}}</code></td><td>글자 색상 지정</td></tr></tbody></table></section><section><h3>링크와 각주</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[문서명]]</code></td><td>위키 문서 링크</td></tr><tr><td><code>[[문서명|표시할 글자]]</code></td><td>링크에 표시할 문구 지정</td></tr><tr><td><code>[[문서명#s-1]]</code></td><td>문서의 특정 문단으로 이동</td></tr><tr><td><code>[https://example.com 링크]</code></td><td>외부 링크</td></tr><tr><td><code>[* 각주 내용]</code></td><td>각주 추가</td></tr><tr><td><code>[anchor(이름)]</code></td><td>문서 내 이동 지점 생성</td></tr><tr><td><code>[[분류:분류명]]</code></td><td>문서를 분류에 등록</td></tr></tbody></table></section><section><h3>목록과 표</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>* 항목</code></td><td>글머리 목록</td></tr><tr><td><code>1. 항목</code></td><td>번호 목록</td></tr><tr><td><code>|| 항목 || 항목 ||</code></td><td>표의 한 행</td></tr><tr><td><code>||&lt;tablewidth=500&gt; 내용 ||</code></td><td>표 너비 지정 예시</td></tr><tr><td><code>||&lt;:&gt; 가운데 ||</code></td><td>셀 내용 가운데 정렬</td></tr><tr><td><code>||&lt;-2&gt; 내용 ||</code></td><td>셀을 가로로 합치기</td></tr></tbody></table></section><section><h3>이미지와 특수 기능</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[파일:이름.png]]</code></td><td>이미지 삽입</td></tr><tr><td><code>[[파일:이름.png|width=300]]</code></td><td>이미지 너비 지정</td></tr><tr><td><code>[[파일:이름.png|align=right]]</code></td><td>이미지 오른쪽 정렬</td></tr><tr><td><code>[목차]</code></td><td>문서 목차 표시</td></tr><tr><td><code>[목차(hide)]</code></td><td>접힌 목차 표시</td></tr><tr><td><code>[date] · [datetime]</code></td><td>날짜 또는 날짜와 시간</td></tr><tr><td><code>[ruby(漢字,ruby=かんじ)]</code></td><td>루비 문자 표시</td></tr></tbody></table></section><section><h3>고급 문법</h3><table class="syntax-reference"><thead><tr><th>입력 시작</th><th>설명</th></tr></thead><tbody><tr><td><code>{{{#!folding 제목</code></td><td>접을 수 있는 영역</td></tr><tr><td><code>{{{#!wiki style=&quot;...&quot;</code></td><td>스타일 영역</td></tr><tr><td><code>{{{#!latex</code></td><td>LaTeX 수식 영역</td></tr><tr><td><code>{{{#!syntax python</code></td><td>코드 구문 강조</td></tr><tr><td><code>{{{#!if docName == &quot;문서명&quot;</code></td><td>문서 조건에 따른 내용 표시</td></tr></tbody></table></section><p id="editor-linkcolor-help" hidden="">관리자 전용 문서별 링크 색상 설정입니다.</p><pre id="editor-linkcolor-example" hidden=""><code>{{{#!linkcolor
+<section class="editor-card"><form id="editor-form" noValidate=""><header class="editor-page-heading"><h1 class="editor-title-line"><span id="editor-heading" class="editor-mode-label">새 문서 작성</span> <span id="editor-breadcrumb" class="editor-breadcrumb-state" hidden="">(편집)</span></h1><div class="editor-heading-actions"><button id="editor-help-toggle" class="button" type="button" aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false"><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span>문법 도움말</button><details class="editor-context-actions"><summary aria-label="문서 작업" title="문서 작업"><span aria-hidden="true"></span></summary><div><button id="editor-backlinks-action" type="button"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span>역링크</button><button id="editor-move-action" type="button"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span>문서 이동</button><button id="editor-delete-action" type="button"><span class="aon-ui-icon" data-aon-icon="trash-2" aria-hidden="true"></span>문서 삭제</button></div></details><button id="editor-jump" type="button" aria-controls="editor-publish">저장으로 이동</button></div></header><fieldset id="editor-fields" class="editor-fields"><div class="editor-field editor-title-field" hidden=""><div id="editor-title-wrap" class="editor-title-inline"><label for="editor-title">문서 제목</label><input id="editor-title" maxLength="120" placeholder="제목을 입력해 주세요" autoComplete="off"/></div><p id="editor-title-help" class="editor-field-help" hidden="">제목을 바꾸면 기존 제목으로 접속해도 새 문서로 연결됩니다.</p></div><div class="editor-field editor-main-field"><div class="editor-toolbar-line"><div class="editor-tabs" role="tablist" aria-label="편집 화면"><button type="button" role="tab" id="editor-tab-write" class="active" aria-selected="true" tabindex="0" aria-controls="editor-code-pane">편집</button><button type="button" role="tab" id="editor-tab-raw" aria-selected="false" tabindex="-1" aria-controls="editor-code-pane">RAW 편집</button><button type="button" role="tab" id="editor-tab-preview" aria-selected="false" tabindex="-1" aria-controls="editor-preview-pane">미리보기</button></div><div class="editor-markup-toolbar" role="group" aria-label="나무마크 빠른 삽입"><button type="button" data-markup="bold" aria-label="굵게" aria-keyshortcuts="Control+B Meta+B" title="굵게 (Ctrl+B)"><span class="aon-ui-icon" data-aon-icon="bold" aria-hidden="true"></span><span class="editor-tool-label">굵게</span></button><button type="button" data-markup="italic" aria-label="기울임" aria-keyshortcuts="Control+I Meta+I" title="기울임 (Ctrl+I)"><span class="aon-ui-icon" data-aon-icon="italic" aria-hidden="true"></span><span class="editor-tool-label">기울임</span></button><button type="button" data-markup="strike" aria-label="취소선" title="취소선"><span class="aon-ui-icon" data-aon-icon="strikethrough" aria-hidden="true"></span><span class="editor-tool-label">취소선</span></button><button type="button" data-markup="link" aria-label="문서 링크" aria-keyshortcuts="Control+K Meta+K" title="문서 링크 (Ctrl+K)"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span><span class="editor-tool-label">문서 링크</span></button><button type="button" id="editor-image" aria-label="파일 올리기" title="파일 올리기"><span class="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true"></span><span class="editor-tool-label">파일 올리기</span></button><button type="button" data-markup="footnote" aria-label="각주" title="각주"><span class="aon-ui-icon" data-aon-icon="superscript" aria-hidden="true"></span><span class="editor-tool-label">각주</span></button><button type="button" data-markup="template" aria-label="틀 삽입" title="틀 삽입"><span class="aon-ui-icon" data-aon-icon="braces" aria-hidden="true"></span><span class="editor-tool-label">틀 삽입</span></button><button type="button" id="editor-autocorrect" aria-label="오타 수정" title="오타 수정"><span class="aon-ui-icon" data-aon-icon="spell-check" aria-hidden="true"></span><span class="editor-tool-label">오타 수정</span></button></div></div><div id="editor-workspace" class="editor-workspace" data-mode="write"><section id="editor-code-pane" class="editor-code-pane" role="tabpanel" aria-label="나무마크 편집"><div id="editor-code-wrap" class="editor-code-wrap"><pre id="editor-line-numbers" class="editor-line-numbers" aria-hidden="true"></pre><pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre><textarea id="editor-content" spellCheck="false" placeholder="나무마크로 내용을 작성해 주세요." aria-label="문서 원문" aria-keyshortcuts="Escape Control+S Meta+S" aria-describedby="editor-keyboard-help"></textarea></div></section><section id="editor-preview-pane" class="editor-preview-pane" role="tabpanel" aria-label="문서 미리보기" hidden=""><div class="editor-preview-head"><strong>미리보기</strong><div class="editor-preview-controls"><span id="editor-preview-status" role="status" aria-live="polite">미리보기를 준비하고 있어요.</span><button id="editor-preview-refresh" type="button" title="미리보기 새로고침">새로고침</button></div></div><div class="editor-preview-page"><div class="breadcrumbs editor-preview-breadcrumbs"><span>AonWiki</span><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span><span id="editor-preview-crumb"></span></div><section class="article editor-preview-document"><div class="article-titlebar"><h1 id="editor-preview-title"></h1><div class="title-actions"><span class="optional-label">미리보기</span></div></div><div class="article-tools"><span class="current-tab"><span class="aon-ui-icon article-tab-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>문서</span></span><span class="tool-spacer"></span><span class="article-language">한국어</span></div><div id="editor-preview-categories" class="wiki-categories-host" aria-label="미리보기 분류" hidden=""></div><article id="editor-preview" class="namumark-content-host editor-preview" hidden=""></article><footer class="article-footer"><span>AonWiki</span><span>저장 전 문서 렌더링 미리보기입니다.</span></footer></section></div></section></div><div class="editor-counterbar"><span id="editor-draft-indicator" class="editor-draft-indicator" aria-live="polite">초안 자동 저장</span><span id="editor-counter" class="editor-counter">0 / 200,000자</span></div></div></fieldset><section id="editor-publish" aria-labelledby="editor-publish-title"><h2 id="editor-publish-title">저장하기</h2><div class="editor-field editor-summary-field"><label for="editor-summary">요약 <span>(선택)</span></label><input id="editor-summary" maxLength="200" placeholder="수정한 내용을 간단히 적어 주세요."/></div><div class="editor-terms-block"><label class="editor-public-ack"><input id="editor-public-ack" type="checkbox" required="" aria-describedby="editor-terms"/><strong>CC0 기여 조건에 동의합니다.</strong></label><p id="editor-terms">문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한 하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는 데 동의하는 것입니다. 이 동의는 철회할 수 없습니다.</p><p id="editor-ip-warning" class="editor-ip-warning" hidden=""></p><p id="editor-login-note" class="editor-login-note" hidden=""></p></div><p id="editor-status" class="editor-status" role="status"></p><div class="editor-actions"><p id="editor-save-note">저장하려면 기여 조건에 동의해 주세요.</p><button id="editor-cancel" class="button" type="button">취소</button><button id="editor-save" class="button button-primary" type="submit" disabled="" aria-describedby="editor-save-note">저장</button></div></section><dialog id="editor-help" class="editor-help" aria-labelledby="syntax-title"><div class="dialog-head"><h2 id="syntax-title">나무마크 문법 도움말</h2><button type="button" id="editor-help-close" aria-label="도움말 닫기"><span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span></button></div><div class="syntax-body"><p class="syntax-intro">자주 사용하는 문법을 종류별로 정리했습니다. 입력 예시를 그대로 복사해 사용할 수 있으며, 저장 전에 미리보기로 결과를 확인하세요.</p><p id="editor-keyboard-help">원문에서 Tab을 누르면 들여쓰고, Esc를 누르면 편집 요약으로 이동해요. 저장 단축키는 Ctrl+S이며 Mac에서는 ⌘+S예요.</p><section><h3>문단과 제목</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>== 제목 ==</code></td><td>문단 제목</td></tr><tr><td><code>=== 제목 ===</code></td><td>하위 문단 제목</td></tr><tr><td><code>==== 제목 ====</code></td><td>세부 문단 제목</td></tr><tr><td><code>----</code></td><td>가로 구분선</td></tr><tr><td><code>[br]</code></td><td>줄바꿈</td></tr><tr><td><code>[clearfix]</code></td><td>좌우 정렬 요소 아래로 흐름 정리</td></tr></tbody></table></section><section><h3>글자 꾸미기</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>&#x27;&#x27;&#x27;굵게&#x27;&#x27;&#x27;</code></td><td><strong>굵은 글씨</strong></td></tr><tr><td><code>&#x27;&#x27;기울임&#x27;&#x27;</code></td><td><em>기울임</em></td></tr><tr><td><code>__밑줄__</code></td><td><u>밑줄</u></td></tr><tr><td><code>~~취소선~~</code></td><td><s>취소선</s></td></tr><tr><td><code>^^위첨자^^</code></td><td>위첨자</td></tr><tr><td><code>,,아래첨자,,</code></td><td>아래첨자</td></tr><tr><td><code>{{{+1 큰 글씨}}}</code></td><td>글자 크기 조절</td></tr><tr><td><code>{{{#red 빨간 글씨}}}</code></td><td>글자 색상 지정</td></tr></tbody></table></section><section><h3>링크와 각주</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[문서명]]</code></td><td>위키 문서 링크</td></tr><tr><td><code>[[문서명|표시할 글자]]</code></td><td>링크에 표시할 문구 지정</td></tr><tr><td><code>[[문서명#s-1]]</code></td><td>문서의 특정 문단으로 이동</td></tr><tr><td><code>[https://example.com 링크]</code></td><td>외부 링크</td></tr><tr><td><code>[* 각주 내용]</code></td><td>각주 추가</td></tr><tr><td><code>[anchor(이름)]</code></td><td>문서 내 이동 지점 생성</td></tr><tr><td><code>[[분류:분류명]]</code></td><td>문서를 분류에 등록</td></tr></tbody></table></section><section><h3>목록과 표</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>* 항목</code></td><td>글머리 목록</td></tr><tr><td><code>1. 항목</code></td><td>번호 목록</td></tr><tr><td><code>|| 항목 || 항목 ||</code></td><td>표의 한 행</td></tr><tr><td><code>||&lt;tablewidth=500&gt; 내용 ||</code></td><td>표 너비 지정 예시</td></tr><tr><td><code>||&lt;:&gt; 가운데 ||</code></td><td>셀 내용 가운데 정렬</td></tr><tr><td><code>||&lt;-2&gt; 내용 ||</code></td><td>셀을 가로로 합치기</td></tr></tbody></table></section><section><h3>이미지와 특수 기능</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[파일:이름.png]]</code></td><td>이미지 삽입</td></tr><tr><td><code>[[파일:이름.png|width=300]]</code></td><td>이미지 너비 지정</td></tr><tr><td><code>[[파일:이름.png|align=right]]</code></td><td>이미지 오른쪽 정렬</td></tr><tr><td><code>[목차]</code></td><td>문서 목차 표시</td></tr><tr><td><code>[목차(hide)]</code></td><td>접힌 목차 표시</td></tr><tr><td><code>[date] · [datetime]</code></td><td>날짜 또는 날짜와 시간</td></tr><tr><td><code>[ruby(漢字,ruby=かんじ)]</code></td><td>루비 문자 표시</td></tr></tbody></table></section><section><h3>고급 문법</h3><table class="syntax-reference"><thead><tr><th>입력 시작</th><th>설명</th></tr></thead><tbody><tr><td><code>{{{#!folding 제목</code></td><td>접을 수 있는 영역</td></tr><tr><td><code>{{{#!wiki style=&quot;...&quot;</code></td><td>스타일 영역</td></tr><tr><td><code>{{{#!latex</code></td><td>LaTeX 수식 영역</td></tr><tr><td><code>{{{#!syntax python</code></td><td>코드 구문 강조</td></tr><tr><td><code>{{{#!if docName == &quot;문서명&quot;</code></td><td>문서 조건에 따른 내용 표시</td></tr></tbody></table></section><p id="editor-linkcolor-help" hidden="">관리자 전용 문서별 링크 색상 설정입니다.</p><pre id="editor-linkcolor-example" hidden=""><code>{{{#!linkcolor
 light: #0969da
 dark: #79c0ff
 visited-light: #8250df
@@ -1897,5 +1498,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261227-workspaces"></script>
+<script type="module" src="app.bundle.js?v=20261228-wiki"></script>
 </body></html>

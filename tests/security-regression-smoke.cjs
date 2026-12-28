@@ -5,7 +5,8 @@ const worker = fs.readFileSync("worker/src/index.js", "utf8");
 const app = fs.readFileSync("app.js", "utf8");
 const html = fs.readFileSync("index.html", "utf8");
 
-assert.ok(worker.includes('if ((title === "대문" || protectionTitle === "대문")'),
+assert.ok(worker.includes('if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin)') &&
+          worker.includes('if ((title === "대문" || protectionTitle === "대문")'),
   "renames must protect both the old and new title if either is the main page");
 assert.ok(worker.includes("|style\\s*=|"),
   "style attributes must not skip server HTML sanitization");
@@ -74,5 +75,5 @@ assert.ok(app.includes('ADMIN_TOKEN_SETTING="aonwiki-admin-token"'),
   "the admin key must have separate browser storage from account sessions");
 assert.ok(!app.includes('sessionStorage.setItem(TOKEN_SETTING'),
   "the frontend must never store an account session credential in JavaScript storage");
-assert.ok(html.includes('app.bundle.js?v=20261227-workspaces'),
+assert.ok(html.includes('app.bundle.js?v=20261228-wiki'),
   "the updated cookie-auth client must have a new cache key");

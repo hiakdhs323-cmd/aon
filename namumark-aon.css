@@ -8,11 +8,11 @@
 
 .namumark-wasm-content a.wiki-fn-content,
 .namumark-wasm-content a.wiki-fn-content:visited {
-  color: #ec9f19 !important;
+  color: light-dark(#0275d8, #ec9f19) !important;
 }
 .namumark-wasm-content a.wiki-fn-content:hover,
 .namumark-wasm-content a.wiki-fn-content:focus-visible {
-  color: #ffbd4c !important;
+  color: light-dark(#0056a8, #ffbd4c) !important;
 }
 
 /* Worker-injected automatic contrast must switch with the active color scheme. */
@@ -81,13 +81,19 @@ html[data-theme="dark"] .namumark-wasm-content .wiki-table th[style*="--aonwiki-
 .namumark-wasm-content .wiki-self-link:hover {
   color: var(--wiki-body-link-hover, #0056a8);
 }
+html[data-theme="light"] .wiki-categories-host .wiki-categories a {
+  color: #0275d8;
+}
+html[data-theme="light"] .wiki-categories-host .wiki-categories a:is(:hover, :focus-visible) {
+  color: #0056a8;
+}
 .namumark-wasm-content a.wiki-link-internal,
 .namumark-wasm-content a.wiki-link-internal:visited {
-  color: #ec9f19 !important;
+  color: light-dark(#0275d8, #ec9f19) !important;
 }
 .namumark-wasm-content a.wiki-link-internal:hover,
 .namumark-wasm-content a.wiki-link-internal:focus-visible {
-  color: #ffbd4c !important;
+  color: light-dark(#0056a8, #ffbd4c) !important;
 }
 .namumark-wasm-content a.wiki-link-internal.not-exist,
 .namumark-wasm-content a.wiki-link-internal.not-exist:visited {
