@@ -112,6 +112,7 @@ assert.ok(app.includes('counts.push("문서 "+pageTotal.toLocaleString("ko-KR")+
 
 // The Worker substitutes these exact slots before it serves a reader page.
 const readerSlots = [
+  '<html lang="ko">',
   '<body>',
   '<section id="document-view" class="document-view" hidden>',
   '<article id="article" class="namumark-content-host"></article>',
@@ -127,6 +128,33 @@ assert.ok(app.includes('return loadPage(FRONT_PAGE, push)') && !app.includes('ap
 assert.match(html, /id="editor-summary"[\s\S]*id="editor-cancel"[\s\S]*id="editor-save"/,
   "summary and form actions should follow the source editor");
 const loadPageSource = app.slice(app.indexOf("async function loadPage("));
+// A normal article must reach the original style.css on the first response
+// and after a client-side navigation, even though the front page uses the same slots.
+const start = app.indexOf("function applyWorkspaceTheme(");
+const end = app.indexOf("function setWorkspace(", start);
+assert.ok(start >= 0 && end > start);
+const applyTheme = new Function("document", "currentTitle", "FRONT_PAGE", "view",
+  app.slice(start, end) + "\napplyWorkspaceTheme(view);");
+const mockDocument = {
+  documentElement: { toggleAttribute(key, enabled) { this[key] = enabled; } },
+  body: { dataset: {}, classList: { toggle() {} } }
+};
+const front = "아온위키:대문";
+for (const [title, workspace, reader] of [
+  ["한강", "", true], ["한강", "editor", false], ["한강", "member", false],
+  ["한강", undefined, true], [front, "", false], ["한강", "search", false],
+  ["최근 변경", "directory", false], ["한강", "discussion", false]
+]) {
+  applyTheme(mockDocument, title, front, workspace);
+  assert.equal(mockDocument.documentElement["data-reader"], reader);
+  assert.equal(mockDocument.body.dataset.workspace, workspace || undefined);
+}
+assert.match(worker, /actualTitle !== FRONT_PAGE[^\n]*<html lang="ko" data-reader>/);
+assert.ok(css.includes(":where(:root:not([data-reader])) .layout") &&
+          css.replace(/\r\n/g, "\n").includes(":where(:root:not([data-reader])) {\n  .document-view {"),
+  "the shared layout and article styles should leave the original reader alone");
+assert.ok(app.includes("applyWorkspaceTheme(previous.workspace)"),
+  "the previous reader style should return when the account page closes");
 assert.ok(loadPageSource.includes('setWorkspace("");'),
   "regular documents must clear the workspace theme");
 assert.match(app, /else delete document\.body\.dataset\.workspace;/,

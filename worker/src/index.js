@@ -1754,6 +1754,8 @@ async function renderFullWikiDocument(request, env, title) {
   } else {
     html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
+  // Choose the same reader skin before first paint as loadPage does on navigation.
+  if (actualTitle !== FRONT_PAGE) html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
   html = html
     .replace("<body>", '<body data-ssr-page="true">')
     .replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">')

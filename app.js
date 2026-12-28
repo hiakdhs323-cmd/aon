@@ -333,6 +333,14 @@ function syncAccountButton() {
   $("account-name").textContent = loggedInName || "비로그인";
   setAonIconLabel($("login"), loggedInName ? "log-out" : "log-in", loggedInName ? "로그아웃" : "로그인");
 }
+// Regular documents use the original reader skin. Keep this in sync with the
+// first HTML response and re-evaluate it when returning from the account page.
+function applyWorkspaceTheme(name) {
+  if (name) document.body.dataset.workspace = name;
+  else delete document.body.dataset.workspace;
+  document.documentElement.toggleAttribute("data-reader", !name && !!currentTitle && currentTitle !== FRONT_PAGE);
+  document.body.classList.toggle("editor-active", name === "editor");
+}
 function setWorkspace(name, currentNav = null) {
   if (name !== "member" && memberReturn) clearMemberView();
   for (const link of document.querySelectorAll(".top-nav-link")) {
@@ -342,9 +350,7 @@ function setWorkspace(name, currentNav = null) {
   closeHeaderMenu();
   closePageSuggestions();
   closeNavSuggestions();
-  if (name) document.body.dataset.workspace = name;
-  else delete document.body.dataset.workspace;
-  document.body.classList.toggle("editor-active", name === "editor");
+  applyWorkspaceTheme(name);
   if (name === "directory") {
     // The directory reuses the article slot. Drop the previous page's markup skin.
     $("article").className = "namumark-content-host";
@@ -2489,9 +2495,10 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
 async function loadPage(title,pushRoute=true,anchor=""){
  currentDiscussionView=false;
  title=String(title||"").trim();if(!title||title==="대문"){showHome(pushRoute);return}
- setWorkspace("");
  // The site name is already the link to the front page in the trail.
  if (title === FRONT_PAGE || currentTitle === FRONT_PAGE) breadcrumbTrail = [];
+ currentTitle = title;
+ setWorkspace("");
  const requestId=++pageNavigationSequence;
  if(pushRoute){
   const existing=breadcrumbTrail.lastIndexOf(title);
@@ -2504,7 +2511,7 @@ async function loadPage(title,pushRoute=true,anchor=""){
   else breadcrumbTrail=[title];
  }
  renderBreadcrumbTrail();
- currentTitle=title;$("search-view").hidden=true; $("document-view").hidden=false;$("discussion-view").hidden=true;$("editor-view").hidden=true;document.body.classList.remove("editor-active");$("home").classList.remove("active");$("new").classList.remove("active");$("edit").hidden=false;$("history").hidden=false;$("upload").hidden=false;$("delete-page").hidden=!isWikiAdmin;$("file-manager").hidden=!loggedInName;$("backlinks-tab").hidden=false;$("discussion-tab").hidden=true;
+ $("search-view").hidden=true; $("document-view").hidden=false;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("home").classList.remove("active");$("new").classList.remove("active");$("edit").hidden=false;$("history").hidden=false;$("upload").hidden=false;$("delete-page").hidden=!isWikiAdmin;$("file-manager").hidden=!loggedInName;$("backlinks-tab").hidden=false;$("discussion-tab").hidden=true;
  const displayTitle=/^(?:category|분류):/i.test(title)?"분류:"+title.replace(/^(?:category|분류):/i,""):title;
  document.title=displayTitle+" - AonWiki";
  const targets=ensureDocumentViewTargets();
@@ -2728,9 +2735,7 @@ function returnFromMember() {
 }
 function restoreMemberContext() {
   const previous = clearMemberView();
-  if (previous.workspace) document.body.dataset.workspace = previous.workspace;
-  else delete document.body.dataset.workspace;
-  document.body.classList.toggle("editor-active", previous.workspace === "editor");
+  applyWorkspaceTheme(previous.workspace);
   if (previous.nav) previous.nav.setAttribute("aria-current", "page");
   document.title = previous.title;
   if (previous.refresh && previous.workspace === "discussion" && $("record-body")) {
