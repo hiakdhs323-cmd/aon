@@ -63,6 +63,25 @@ async function main() {
     assert.equal(result.files[0].id, "one");
     assert.equal(result.page_total, 0);
   }
-  console.log("Wiki search ranking, Korean spacing, scopes and offsets passed.");
+  assert.deepEqual((await search('"아온 위키"', "title")).pages.map(p => p.title), ["아온 위키", "나의 아온 위키"]);
+  assert.equal((await search("아온위키", "content")).page_total, 2);
+  assert.match((await search("안내", "raw")).pages[0].snippet, /\[\[분류:안내\]\]/);
+  for (const title of ["분류:실험", "틀:실험", "실험", "AonWiki:실험", "아온위키:실험", "실험:예시"]) {
+    insert.run(title, "", "2026-01-01", "2026-01-01");
+  }
+  assert.equal((await search("실험", "title", {namespace:"문서"})).page_total, 2);
+  assert.equal((await search("실험", "title", {namespace:"아온위키"})).page_total, 2);
+  assert.equal((await search("실험", "title", {namespace:"틀",resolve:"1"})).direct_title, "틀:실험");
+  assert.equal((await search("이전지도", "all", {namespace:"파일"})).file_total, 1);
+  assert.equal((await search("없는문서", "title", {resolve:"1"})).direct_title, null);
+  sqlite.prepare("INSERT INTO page_aliases(alias,title,created_at) VALUES(?,?,?)").run("옛이름","아온위키","2026-01-01");
+  assert.equal((await search("옛이름", "title", {resolve:"1"})).direct_title, "아온위키");
+  sqlite.prepare("INSERT INTO images(id, filename, content_type, created_at, data_base64) VALUES(?,?,?,?,?)").run("two", "실험.png", "image/png", "2026-01-01", "");
+  const first = await search("실험", "all", {page:"1"});
+  const second = await search("실험", "all", {page:"2"});
+  assert.deepEqual([first.pages.length,first.files.length,first.has_more], [5,0,true]);
+  assert.deepEqual([second.pages.length,second.files.length,second.has_more], [1,1,false]);
+  assert.equal(second.files[0].id, "two");
+  console.log("Wiki search ranking, phrases, aliases, namespaces, scopes and pagination passed.");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => sqlite.close());

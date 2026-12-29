@@ -21,12 +21,12 @@
 <title>아온위키 (AonWiki) | 함께 만드는 지식 백과사전</title>
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
 <link rel="mask-icon" href="aonwiki-mark.svg?v=20261115-private-assets-v1" color="#1764d6">
-<link rel="stylesheet" href="icons.css?v=20261229-wiki-actions-v1">
+<link rel="stylesheet" href="icons.css?v=20261229-aon-tools-v3">
 <link rel="stylesheet" href="style.css?v=20261129-lucide-icons-link-restore">
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261228-blue-links">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
-<link rel="stylesheet" href="design-system.css?v=20261229-aon-actions-v2">
+<link rel="stylesheet" href="design-system.css?v=20261229-aon-tools-v3">
 <style id="aonwiki-shell-styles">
 /* The reader has no data-workspace. Dialogs get their own tokens when opened from a document. */
 :where(body[data-workspace], #search-view, #dialog[open]) {
@@ -575,237 +575,184 @@ body[data-workspace=directory] #article {
 }
 </script>
 <style id="aonwiki-search-styles">
-/* Search uses the reader's page frame and activity rail. */
+/* The search page inherits its surface, colors and typography from the reader. */
 #search-view {
-  --search-link: light-dark(#0275d8, #ec9f19);
-  --search-line: var(--wiki-border);
-  --search-muted: light-dark(#56677d, #b5c2cd);
-  width: 100%; max-width: none; margin: 0; padding: 0;
-  color: var(--wiki-text); font: 400 .9375rem/1.5 var(--ui-font); letter-spacing: -.015em;
+  width: 100%; min-width: 0; margin: 0; padding: 0;
+  color: var(--wiki-text); font: 400 .9375rem/1.55 var(--ui-font);
 }
 #search-view [hidden] { display: none !important; }
 #search-view .search-page {
-  display: block; overflow: visible; min-width: 0; margin: 0; padding: 22px 24px 30px;
-  border: 1px solid var(--search-line); border-radius: 3px; background: var(--wiki-panel); box-shadow: none;
+  display: block; overflow: visible; min-width: 0; margin: 0; padding: 24px;
+  border: 1px solid var(--wiki-border); border-radius: 8px; background: var(--wiki-panel); box-shadow: none;
 }
 #search-view .search-page-heading {
   display: block; min-height: 0; margin: 0; padding: 0; overflow: visible; background: transparent;
-  border: 0; border-bottom: 1px solid var(--search-line); border-radius: 0; box-shadow: none;
+  border: 0; border-radius: 0; box-shadow: none;
 }
-#search-view .search-result-summary {
-  display: flex; flex-flow: row wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px;
-  margin: 0 0 16px; padding: 0; min-height: 0; border: 0; background: none;
+#search-view #search-heading {
+  margin: 0 0 27px; padding: 0; border: 0; color: var(--wiki-text); font: 700 1.8rem/1.5 var(--ui-font);
+  letter-spacing: -.045em; overflow-wrap: anywhere; outline: none;
 }
-#search-heading {
-  margin: 0; color: var(--wiki-text); font: 720 1.625rem/1.4 var(--ui-font);
-  letter-spacing: -.04em; overflow-wrap: anywhere; outline: none;
-}
-#search-heading span { color: var(--search-muted); font-size: .68em; font-weight: 500; white-space: nowrap; }
-#search-view #search-result-count {
-  margin: 0; color: var(--search-muted); font-size: .8125rem; font-variant-numeric: tabular-nums;
-}
-#search-view #search-result-count:empty { display: none; }
-#search-view :is(button,a):focus-visible { outline: 2px solid var(--ui-blue); outline-offset: -2px; }
+#search-view :is(button,a,select):focus-visible { outline: 2px solid var(--wiki-accent); outline-offset: -2px; }
+#search-view button { cursor: pointer; }
 #search-page-form {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  display: flex; align-items: center; width: min(100%, 598px); gap: 0; margin: 0 0 16px; padding: 0; border: 0;
+  border-radius: 0; background: transparent; box-shadow: none;
 }
-#search-page-form .search-input-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 0;
-  padding: 0;
-  border: 1px solid light-dark(#bfccdb, #465565);
-  border-radius: 5px;
-  background: var(--wiki-panel);
+#search-page-form :is(.search-input-row, select) {
+  position: relative; min-width: 0; min-height: 28px; height: 28px; margin: 0;
+  border: 1px solid var(--wiki-border-strong); border-radius: 0; box-shadow: none;
+  background: var(--wiki-panel); color: var(--wiki-text); font: inherit;
 }
-#search-page-form .search-input-row:focus-within {
-  border-color: var(--ui-blue);
-  box-shadow: 0 0 0 2px var(--ui-soft-blue);
+#search-page-form select { width: 125px; padding: 0 8px; cursor: pointer; }
+#search-page-form #search-page-scope { width: 100px; }
+#search-page-form .search-input-row { flex: 1; padding: 0; height: 31px; }
+#search-page-form :is(.search-input-row,select):focus-within {
+  z-index: 2; border-color: var(--wiki-accent); box-shadow: 0 0 0 2px var(--ui-soft-blue);
 }
-#search-page-form .search-input-box { display: flex; flex: 1; align-items: center; min-width: 0; padding-left: 14px; }
-#search-page-form .search-input-icon { flex: 0 0 19px; width: 19px; height: 19px; color: var(--ui-muted); }
+#search-page-form .search-input-box { display: flex; align-items: center; width: 100%; min-width: 0; height: 100%; padding: 0; }
 #search-page-form #search-page-query {
-  width: 100%;
-  min-width: 0;
-  height: 44px;
-  min-height: 44px;
-  margin: 0;
-  padding: 0 12px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ui-ink);
-  box-shadow: none;
-  font: 400 1rem/1.4 var(--ui-font);
+  flex: 1; width: 100%; min-width: 0; height: 29px; min-height: 0; margin: 0; padding: 3px 8px;
+  border: 0; outline: 0; box-shadow: none; background: transparent; color: var(--wiki-text); font: inherit;
 }
-#search-page-query::placeholder { color: var(--ui-muted); }
+#search-page-query::placeholder { color: var(--wiki-muted); }
 #search-page-query::-webkit-search-cancel-button { display: none; }
 #search-page-form #search-clear {
-  display: grid;
-  flex: 0 0 44px;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ui-muted);
+  display: grid; flex: none; place-items: center; width: 28px; height: 28px;
+  padding: 0; border: 0; border-radius: 0; background: none; color: var(--wiki-muted);
 }
-#search-page-form #search-clear:hover { background: var(--ui-fill); }
+#search-page-form .search-input-row:not(:focus-within) #search-clear { visibility: hidden; }
+#search-page-form #search-clear:hover { color: var(--wiki-text); }
 #search-page-form .search-page-submit {
-  flex: none;
-  width: auto;
-  min-width: 76px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 0 5px 5px 0;
-  margin: -1px;
-  min-height: 46px;
-  background: var(--ui-primary);
-  color: white;
-  font: 650 1rem/1.4 var(--ui-font);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: 53px; min-width: 0; height: 30px; min-height: 0; margin: 0; padding: 2px 9px; border: 1px solid var(--ui-primary);
+  border-radius: 0; background: var(--ui-primary); color: white; font: inherit; white-space: nowrap;
 }
+#search-page-form .search-page-submit .aon-ui-icon { display: none; }
 #search-page-form .search-page-submit:hover { background: var(--ui-pressed); }
-#search-page-scope {
-  display: inline-grid; grid-template-columns: repeat(3,minmax(0,1fr)); justify-self: start;
-  gap: 0; max-width: 100%; min-width: 0; margin: 0 0 -1px; padding: 0; border: 0; background: transparent;
-}
-#search-view #results-heading, #search-page-form :is(.search-scope-legend, #search-page-scope input) {
-  position: absolute; width: 1px; height: 1px; min-height: 0; margin: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
-}
-#search-page-scope label { display: block; min-width: 0; margin: 0; cursor: pointer; }
-#search-page-scope label > span { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 4px 12px; border-bottom: 2px solid transparent; color: var(--ui-muted); font-size: .875rem; font-weight: 600; }
-#search-page-scope label:hover > span { color: var(--ui-blue); }
-#search-page-scope input:checked + span { border-color: var(--ui-blue); color: var(--ui-blue); }
-#search-page-scope input:focus-visible + span { outline: 2px solid var(--ui-blue); outline-offset: -2px; }
-@media (max-width: 560px) { #search-page-scope { width: 100%; } }
-#search-page-form .search-shortcut { display: none; }
-@media (min-width: 761px) and (pointer: fine) {
-  #search-page-form .search-input-box:has(input:placeholder-shown):not(:focus-within) .search-shortcut {
-    display: grid; flex: 0 0 23px; place-items: center; height: 24px; margin-right: 8px;
-    border: 1px solid var(--ui-line); border-radius: 6px; color: var(--ui-muted); background: var(--ui-card); font: 500 .8125rem/1 system-ui;
-  }
-}
 #search-page-form .search-suggestions {
-  position: absolute;
-  z-index: 30;
-  inset: calc(100% + 6px) 0 auto;
-  max-height: min(18rem, 42dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 3px 0;
-  border: 1px solid var(--ui-line);
-  border-radius: 5px;
-  background: var(--ui-card);
-  box-shadow: var(--ui-float);
+  position: absolute; z-index: 30; inset: 100% -1px auto;
+  max-height: min(20rem, 42dvh); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0; border: 1px solid var(--wiki-border-strong); border-radius: 0 0 4px 4px;
+  background: var(--wiki-panel); box-shadow: 0 4px 10px rgb(0 0 0 / .1);
 }
 #search-page-form .search-suggestions [role=option] {
-  display: flex; align-items: center; justify-content: start; gap: 10px;
-  width: 100%; height: auto; min-height: 44px; padding: 7px 10px;
-  border: 0 !important; border-radius: 0 !important;
-  background: transparent !important; color: var(--ui-ink) !important;
-  font: inherit; font-size: .9375rem; text-align: left; text-decoration: none;
+  display: flex; align-items: center; justify-content: start; gap: 9px;
+  width: 100%; height: auto; min-height: 35px; padding: 5px 11px; border: 0; border-radius: 0;
+  background: transparent; color: var(--wiki-text); font: inherit; text-align: left; text-decoration: none;
 }
-#search-page-form .search-suggestions [role=option]:is(:hover,[aria-selected=true]) { background: var(--ui-fill) !important; }
-#search-page-form .search-suggestion-title { flex: 1; min-width: 0; color: var(--ui-ink); overflow-wrap: anywhere; white-space: normal; }
-#search-page-form .search-suggestions .search-suggestion-more { border-top: 1px solid var(--ui-line) !important; border-radius: 0 !important; color: var(--ui-blue) !important; }
-#search-page-form .search-suggestions .aon-ui-icon { flex-shrink: 0; color: var(--ui-muted); }
-#search-view .search-page-body { margin: 0; padding: 0; }
-#search-start ul { margin: 12px 0 0; padding-left: 1.5em; line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; }
-#search-start li + li { margin-top: 5px; }
-#search-view .search-result-groups { display: block; margin: 0; padding: 0; }
-#search-view .search-result-group {
-  display: block; margin: 21px 0 0; padding: 0; overflow: visible;
-  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+#search-page-form .search-suggestions [role=option]:is(:hover,[aria-selected=true]) { background: var(--wiki-subtle); }
+#search-page-form .search-suggestion-title { flex: 1; min-width: 0; color: inherit; overflow-wrap: anywhere; white-space: normal; }
+#search-page-form .search-suggestions .search-suggestion-more { border-top: 1px solid var(--wiki-border); color: var(--wiki-link); }
+#search-page-form .search-suggestions .aon-ui-icon { flex-shrink: 0; color: var(--wiki-muted); }
+#search-start { margin: 0; color: var(--wiki-muted); }
+#search-view .search-page-body, #search-view .search-result-groups { display: block; margin: 0; padding: 0; }
+#search-view #results-heading {
+  position: absolute; width: 1px; height: 1px; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
-#search-view .search-result-group-heading {
-  display: block; min-height: 0; margin: 0; padding: 0 0 6px;
-  border: 0; border-bottom: 1px solid var(--search-line);
-  background: transparent; color: var(--wiki-text); font-size: 1.125rem; font-weight: 680;
+#search-view .search-result-summary {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; min-height: 0; margin: 0 0 22px; padding: 8px 12px 12px;
+  border: 1px solid var(--wiki-border); border-radius: 4px; background: var(--wiki-panel-soft);
 }
-#search-view .search-result-list { margin: 0; padding: 0; }
+#search-view #search-direct {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--wiki-text); font: inherit; overflow-wrap: anywhere;
+}
+#search-view #search-direct .aon-ui-icon { flex: none; width: 8px; height: 11px; }
+#search-view #search-result-count {
+  margin: 0; padding: 0 0 15px; border-bottom: 1px solid var(--wiki-border);
+  color: var(--wiki-text); font: inherit; font-variant-numeric: tabular-nums;
+}
+#search-view .search-result-summary :is(.search-create-link,a) {
+  display: inline-flex; align-items: center; gap: 5px; width: auto; max-width: 100%; min-width: 0; min-height: 30px;
+  margin: 0 0 0 auto; padding: 3px 12px; border: 1px solid var(--wiki-border-strong); border-radius: 0;
+  background: var(--wiki-panel); color: var(--wiki-text); font: 400 .875rem/1.45 var(--ui-font);
+  text-align: start; text-decoration: none; overflow-wrap: anywhere; white-space: normal;
+}
+#search-view .search-result-summary :is(.search-create-link,a):hover {
+  background: var(--wiki-panel-soft); color: var(--wiki-link);
+}
 #search-view .search-result-row {
-  display: flex; align-items: center; gap: 12px; min-height: 0; margin: 0; padding: 12px 0;
-  border: 0; border-bottom: 1px solid var(--ui-line); border-radius: 0; background: transparent;
+  display: flex; align-items: start; gap: 12px; min-height: 0; margin: 0; padding: 24px 0 18px;
+  border: 0; border-bottom: 1px solid var(--wiki-border); border-radius: 0; background: transparent;
 }
-#search-view .search-result-row:last-child { border-bottom: 0; }
-#search-view .search-result-main {
-  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline;
-  flex: 1; gap: 3px 14px; min-width: 0;
-}
+#search-view .search-result-main { display: block; flex: 1; min-width: 0; }
 #search-view .search-result-title {
-  grid-column: 1; grid-row: 1; width: fit-content; max-width: 100%;
-  color: var(--search-link); font-size: 1.0625rem; font-weight: 560; line-height: 1.45;
+  display: flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%; color: var(--wiki-text);
+  font: 700 1.375rem/1.4 var(--ui-font); letter-spacing: -.03em;
   overflow-wrap: anywhere; white-space: normal; text-decoration: none;
 }
 #search-view .search-result-title:hover { text-decoration: underline; }
+#search-view .search-result-title .aon-ui-icon {
+  display: grid; flex: none; width: 31px; height: 31px; padding: 6px; border-radius: 50%; color: white;
+  background: light-dark(#555, #60646c); place-items: center;
+}
 #search-view .search-result-snippet {
-  display: -webkit-box; grid-column: 1/-1; max-width: none; margin: 0;
-  overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  color: var(--wiki-text); font-size: .9375rem; line-height: 1.65; overflow-wrap: anywhere;
+  display: -webkit-box; margin: 15px 0 0; max-width: none; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  color: var(--wiki-text); font-size: .9375rem; line-height: 1.55; overflow-wrap: anywhere;
 }
 #search-view .search-result-meta {
-  display: flex; grid-column: 2; grid-row: 1; flex-wrap: wrap; align-items: baseline;
-  gap: 1px 7px; margin: 0; color: var(--search-muted); font-size: .8125rem;
-  line-height: 1.5; overflow-wrap: anywhere;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px;
+  margin: 3px 0 0; color: var(--wiki-muted); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere;
 }
 #search-view .search-result-meta span + time::before { content: "·"; margin-right: 7px; }
 #search-view .search-result-meta time { font-variant-numeric: tabular-nums; }
-#search-view .search-exact .search-reason { color: var(--ui-blue); }
 #search-view .search-file-preview {
-  display: grid; place-items: center; position: relative; overflow: hidden; flex: 0 0 45px;
-  width: 45px; height: 40px; border: 1px solid var(--search-line); border-radius: 3px;
-  background: var(--ui-paper-edge); color: var(--search-muted);
+  display: grid; place-items: center; position: relative; overflow: hidden; flex: 0 0 64px;
+  width: 64px; height: 56px; border: 1px solid var(--wiki-border); border-radius: 3px;
+  background: var(--wiki-subtle); color: var(--wiki-muted);
 }
-#search-view .search-file-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-#search-view .search-file-aliases { display: block; grid-column: 1/-1; grid-row: auto; }
-#search-view .search-match { padding: 0; color: inherit; font-weight: 750; background: transparent; }
-#search-view .search-result-snippet .search-match { background: var(--ui-soft-blue); }
+#search-view .search-file-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#search-view .search-file-aliases { display: block; }
+#search-view .search-match { padding: 0; color: inherit; font-weight: inherit; background: none; }
 #search-view .search-empty-state {
-  display: block; margin: 0; padding: 30px 0 12px;
-  border: 0; border-radius: 0; background: none; text-align: left;
+  display: block; margin: 0; padding: 16px 0 0; border: 0; border-radius: 0; background: none; text-align: left;
 }
-#search-view .search-empty-state h3 { margin: 0 0 5px; color: var(--wiki-text); font-size: 1.0625rem; }
-#search-view :is(.search-empty-state p, .search-result-note) { margin: 0; color: var(--search-muted); font-size: .9rem; }
-#search-view :is(.search-create-link,.search-load-more,.search-retry) {
-  display: inline-flex; align-items: center; justify-content: center; width: auto; min-height: 40px;
-  margin: 10px 0 0; padding: 7px 15px; border: 1px solid var(--wiki-border-strong);
-  border-radius: 4px; background: var(--wiki-panel); color: var(--ui-blue); font-size: .9375rem;
+#search-view .search-empty-state h3 { margin: 0 0 4px; color: var(--wiki-text); font: 500 1rem/1.5 var(--ui-font); }
+#search-view .search-empty-state p { margin: 0; color: var(--wiki-muted); font-size: .9375rem; }
+#search-view .search-retry {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-height: 36px;
+  margin: 10px 0 0; padding: 5px 12px; border: 1px solid var(--wiki-border-strong);
+  border-radius: 4px; background: var(--wiki-panel); color: var(--wiki-text); font: inherit;
 }
-#search-view .search-create-link { border-color: var(--ui-primary); background: var(--ui-primary); color: white; }
-#search-view .search-load-more { display: flex; margin: 20px auto 0; }
-#search-view :is(.search-load-more,.search-retry):hover { background: var(--ui-fill); }
-#search-view .search-create-link:hover { background: var(--ui-pressed); }
-@media (max-width: 640px) {
-  #search-view .search-page { padding: 16px 13px 24px; }
-  #search-view .search-result-summary { margin-bottom: 13px; }
-  #search-heading { font-size: 1.375rem; }
-  #search-page-form .search-input-box { padding-left: 9px; }
-  #search-page-form #search-page-query { padding-inline: 8px; font-size: 1rem; }
-  #search-page-form .search-page-submit { min-width: 58px; padding-inline: 10px; }
-  #search-page-scope label > span { padding-inline: 4px; }
-  #search-view .search-result-group { margin-top: 16px; }
-  #search-view .search-result-row { gap: 10px; padding-block: 11px; }
-  #search-view .search-result-main { display: flex; flex-direction: column; gap: 3px; }
-  #search-view .search-result-title { font-size: 1rem; }
-  #search-view .search-result-snippet { -webkit-line-clamp: 3; font-size: .875rem; }
-  #search-view .search-result-meta { font-size: .78rem; }
+#search-pagination { display: flex; justify-content: center; flex-wrap: wrap; margin: 18px 0 0; }
+#search-pagination a {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; min-height: 36px;
+  padding: 4px 10px; margin-left: -1px; background: var(--wiki-panel); color: var(--wiki-link);
+  border: 1px solid var(--wiki-border-strong); text-decoration: none;
 }
-@media (max-width: 390px) {
-  #search-page-form #search-page-query::placeholder { font-size: .875rem; }
-  #search-page-form .search-input-box { padding-left: 6px; }
+#search-pagination a:first-child { margin-left: 0; border-radius: 4px 0 0 4px; }
+#search-pagination a:last-child { border-radius: 0 4px 4px 0; }
+#search-view .search-retry:hover, #search-pagination a:hover { background: var(--wiki-subtle); }
+#search-pagination a[aria-current=page] { background: var(--ui-primary); border-color: var(--ui-primary); color: white; position: relative; }
+@media (max-width: 760px) {
+  #search-view .search-page { padding: 16px 14px 24px; }
+  #search-view #search-heading { margin-bottom: 16px; font-size: 1.65rem; }
+  #search-view .search-result-row { gap: 10px; padding-block: 17px; }
+  #search-view .search-result-title { font-size: 1.15rem; }
+  #search-view .search-result-title .aon-ui-icon { width: 27px; height: 27px; }
+  #search-view .search-result-snippet { -webkit-line-clamp: 4; }
+  #search-page-form #search-page-query { font-size: 1rem; }
+  #search-page-form .search-suggestions [role=option] { min-height: 40px; }
+  #search-pagination a { min-width: 32px; min-height: 38px; padding: 4px 8px; }
+  #search-pagination a .aon-ui-icon { display: none; }
 }
+@media (max-width: 620px) {
+  #search-page-form {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+    grid-template-areas: "namespace target target" "query query submit"; gap: 7px 0;
+  }
+  #search-page-form #search-namespace { grid-area: namespace; }
+  #search-page-form #search-page-scope { grid-area: target; }
+  #search-page-form .search-input-row { grid-area: query; height: 38px; }
+  #search-page-form select:is(#search-page-scope,#search-namespace) { width: 100%; height: 36px; }
+  #search-page-form .search-page-submit { grid-area: submit; width: 62px; height: 38px; }
+  #search-page-form #search-clear { width: 34px; height: 34px; }
+  #search-view .search-result-summary { gap: 8px; padding: 10px; font-size: .875rem; }
+  #search-view .search-result-summary :is(.search-create-link,a) { min-height: 36px; }
+}
+#search-page-form select:disabled { color: var(--wiki-muted); cursor: default; background: var(--wiki-subtle); }
+#search-view .search-raw { font: .875rem/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -820,21 +767,20 @@ body[data-workspace=directory] #article {
           <span class="aon-ui-icon top-nav-icon" data-aon-icon="toolbox" aria-hidden="true"></span><span>특수 기능</span><span class="aon-ui-icon special-chevron" data-aon-icon="chevron-down" aria-hidden="true"></span>
         </button>
         <div id="special-menu" class="special-menu" role="menu" aria-label="특수 기능" hidden>
-          <button type="button" role="menuitem" data-special-action="board"><span class="aon-ui-icon special-menu-icon" data-aon-icon="messages-square" aria-hidden="true"></span><span>게시판</span></button>
-          <button id="new" type="button" role="menuitem"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span><span>새 문서</span></button>
-          <button id="categories" type="button" role="menuitem"><span class="aon-ui-icon special-menu-icon" data-aon-icon="folder" aria-hidden="true"></span><span>분류</span></button>
+          <button type="button" role="menuitem" data-special-action="board"><span class="aon-ui-icon special-menu-icon" data-aon-icon="board" aria-hidden="true"></span><span>게시판</span></button>
+          <div class="special-menu-divider" role="separator"></div>
           <button type="button" role="menuitem" data-special-action="upload"><span class="aon-ui-icon special-menu-icon" data-aon-icon="upload" aria-hidden="true"></span><span>파일 올리기</span></button>
           <div class="special-menu-divider" role="separator"></div>
-          <button type="button" role="menuitem" data-special-type="missing"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>작성이 필요한 문서</span></button>
-          <button type="button" role="menuitem" data-special-type="orphan"><span class="aon-ui-icon special-menu-icon" data-aon-icon="link-2" aria-hidden="true"></span><span>고립된 문서</span></button>
-          <button type="button" role="menuitem" data-special-type="orphan-categories"><span class="aon-ui-icon special-menu-icon" data-aon-icon="layout-grid" aria-hidden="true"></span><span>고립된 분류</span></button>
-          <button type="button" role="menuitem" data-special-type="uncategorized"><span class="aon-ui-icon special-menu-icon" data-aon-icon="archive" aria-hidden="true"></span><span>분류가 되지 않은 문서</span></button>
-          <button type="button" role="menuitem" data-special-type="old"><span class="aon-ui-icon special-menu-icon" data-aon-icon="clock" aria-hidden="true"></span><span>편집된 지 오래된 문서</span></button>
-          <button type="button" role="menuitem" data-special-type="short"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>내용이 짧은 문서</span></button>
-          <button type="button" role="menuitem" data-special-type="long"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>내용이 긴 문서</span></button>
-          <button type="button" role="menuitem" data-special-type="blocked"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shield-check" aria-hidden="true"></span><span>차단 내역</span></button>
-          <button type="button" role="menuitem" data-special-action="random"><span class="aon-ui-icon special-menu-icon" data-aon-icon="shuffle" aria-hidden="true"></span><span>임의 문서</span></button>
-          <button type="button" role="menuitem" data-special-action="license"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-badge" aria-hidden="true"></span><span>라이선스</span></button>
+          <button type="button" role="menuitem" data-special-type="missing"><span class="aon-ui-icon special-menu-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span><span>작성이 필요한 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="orphan"><span class="aon-ui-icon special-menu-icon" data-aon-icon="face-frown" aria-hidden="true"></span><span>고립된 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="orphan-categories"><span class="aon-ui-icon special-menu-icon" data-aon-icon="face-tired" aria-hidden="true"></span><span>고립된 분류</span></button>
+          <button type="button" role="menuitem" data-special-type="uncategorized"><span class="aon-ui-icon special-menu-icon" data-aon-icon="filter-slash" aria-hidden="true"></span><span>분류가 되지 않은 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="old"><span class="aon-ui-icon special-menu-icon" data-aon-icon="person-cane" aria-hidden="true"></span><span>편집된 지 오래된 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="short"><span class="aon-ui-icon special-menu-icon" data-aon-icon="seedling" aria-hidden="true"></span><span>내용이 짧은 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="long"><span class="aon-ui-icon special-menu-icon" data-aon-icon="tree" aria-hidden="true"></span><span>내용이 긴 문서</span></button>
+          <button type="button" role="menuitem" data-special-type="blocked"><span class="aon-ui-icon special-menu-icon" data-aon-icon="user-slash" aria-hidden="true"></span><span>차단 내역</span></button>
+          <button type="button" role="menuitem" data-special-type="random"><span class="aon-ui-icon special-menu-icon" data-aon-icon="random" aria-hidden="true"></span><span>RandomPage</span></button>
+          <button type="button" role="menuitem" data-special-type="license"><span class="aon-ui-icon special-menu-icon" data-aon-icon="tag" aria-hidden="true"></span><span>라이선스</span></button>
         </div>
       </div>
     </nav>
@@ -851,6 +797,8 @@ body[data-workspace=directory] #article {
       <div id="account-menu" hidden>
         <div class="account-info"><strong id="account-name">비로그인</strong><span id="role-label" hidden></span></div>
         <div role="menu" aria-label="계정 및 설정">
+          <button id="new" type="button" role="menuitem"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span><span>새 문서</span></button>
+          <button id="categories" type="button" role="menuitem"><span class="aon-ui-icon" data-aon-icon="archive" aria-hidden="true"></span><span>분류</span></button>
           <button id="saved-pages" role="menuitem" type="button"><span class="aon-ui-icon" data-aon-icon="star" aria-hidden="true"></span>내 문서함</button>
           <button id="settings" role="menuitem" type="button">설정</button>
           <button id="labs" role="menuitem" type="button">엔진 정보</button>
@@ -867,44 +815,45 @@ body[data-workspace=directory] #article {
     <section id="search-view" class="search-view" aria-labelledby="search-heading" hidden>
       <div class="search-page">
         <header class="search-page-heading">
-          <div class="search-result-summary">
-            <h1 id="search-heading" tabindex="-1">검색</h1>
-            <p id="search-result-count" role="status"></p>
-          </div>
+          <h1 id="search-heading" tabindex="-1">검색</h1>
           <form id="search-page-form" class="search-page-form" action="/Search" role="search" aria-label="위키 검색">
+            <select id="search-namespace" name="namespace" aria-label="이름공간">
+              <option value="">전체</option>
+              <option>문서</option>
+              <option>아온위키</option>
+              <option>틀</option>
+              <option>분류</option>
+              <option>도움말</option>
+              <option>사용자</option>
+              <option>파일</option>
+            </select>
+            <select id="search-page-scope" name="scope" aria-label="검색 대상">
+              <option value="all">제목/내용</option>
+              <option value="title">제목</option>
+              <option value="content">내용</option>
+              <option value="raw">원문</option>
+            </select>
             <div class="search-input-row">
               <div class="search-input-box">
-                <span class="aon-ui-icon search-input-icon" data-aon-icon="search" aria-hidden="true"></span>
-                <input id="search-page-query" name="q" type="search" aria-label="검색어" aria-keyshortcuts="/" maxlength="100" placeholder="문서나 파일 찾기" autocomplete="off" enterkeyhint="search">
-                <kbd class="search-shortcut" aria-hidden="true">/</kbd>
+                <input id="search-page-query" name="q" type="search" aria-label="검색어" aria-keyshortcuts="/" maxlength="100" placeholder="검색어" autocomplete="off" enterkeyhint="search">
                 <button id="search-clear" type="button" aria-label="검색어 지우기" hidden>
                   <span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span>
                 </button>
               </div>
-              <button type="submit" class="search-page-submit"><span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span>검색</button>
             </div>
-            <fieldset id="search-page-scope">
-              <legend class="search-scope-legend">검색 범위</legend>
-              <label><input type="radio" name="scope" value="all" checked><span>전체</span></label>
-              <label><input type="radio" name="scope" value="title"><span>문서 제목</span></label>
-              <label><input type="radio" name="scope" value="files"><span>파일</span></label>
-            </fieldset>
+            <button type="submit" class="search-page-submit"><span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span>검색</button>
           </form>
         </header>
-        <section id="search-start" class="search-result-group" hidden>
-          <h2 class="search-result-group-heading">검색 방법</h2>
-          <ul>
-            <li><strong>전체</strong>에서 문서 제목과 본문, 파일 이름을 함께 검색합니다.</li>
-            <li><strong>문서 제목</strong>에서는 띄어쓰기를 다르게 입력해도 같은 제목을 찾을 수 있습니다.</li>
-            <li><strong>파일</strong>에서는 현재 이름과 이전 이름으로 파일을 찾을 수 있습니다.</li>
-          </ul>
-        </section>
+        <p id="search-start" hidden>검색어를 입력해 주세요.</p>
         <div id="search-results" class="search-page-body" hidden>
           <h2 id="results-heading">검색 결과</h2>
+          <div class="search-result-summary">
+            <p id="search-direct"><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span><span id="search-direct-text"></span></p>
+            <button id="search-create-page" type="button" class="search-create-link" hidden><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span>새 문서 만들기</button>
+          </div>
+          <p id="search-result-count" role="status"></p>
           <div id="search-result-groups" class="search-result-groups"></div>
-          <button id="search-create-page" type="button" class="search-create-link" hidden><span class="aon-ui-icon" data-aon-icon="plus" aria-hidden="true"></span>새 문서 만들기</button>
-          <p id="search-more-status" class="search-result-note" role="status" hidden></p>
-          <button id="search-more-results" type="button" class="search-load-more" hidden>결과 더 보기</button>
+          <nav id="search-pagination" aria-label="검색 결과 페이지" hidden></nav>
         </div>
       </div>
       <template id="search-state-template">
@@ -956,7 +905,7 @@ body[data-workspace=directory] #article {
     <!-- editor:start -->
     <section id="editor-view" class="editor-view" hidden="">
 <style id="aonwiki-editor-styles">
-/* The editor uses ordinary document flow. The source grows with the highlight layer. */
+/* The source and highlight layer grow together inside the scrollable editing pane. */
 #editor-view {
   --wiki-bar: var(--wiki-accent);
   --wiki-tint: color-mix(in srgb, var(--wiki-accent) 12%, var(--wiki-panel));
@@ -969,7 +918,7 @@ body[data-workspace=directory] #article {
   --gutter-min: 42px;
   --code-padding: 12px;
   --line-height: 24px;
-  --paper-height: clamp(320px, 43dvh, 520px);
+  --paper-height: 480px;
   --ui-ink: var(--wiki-ink);
   --ui-card: var(--wiki-surface);
   --ui-paper-edge: var(--wiki-inset);
@@ -990,52 +939,51 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 }
 #editor-view #editor-form { container: edit-form / inline-size; display: block !important; padding: 0; margin: 0; }
 #editor-view .editor-page-heading {
-  display: flex; flex-wrap: wrap; align-items: center !important; justify-content: space-between;
-  gap: 12px !important; min-height: 0 !important; margin: 0 0 18px; padding: 0 !important;
+  display: flex; flex-flow: row wrap; align-items: center !important; justify-content: space-between;
+  gap: 12px !important; min-height: 40px !important; margin: 0 0 30px; padding: 0 !important;
   border: 0 !important; background: transparent !important;
 }
 #editor-view .editor-title-line {
   display: block !important; min-width: 0 !important; margin: 0; padding: 0; border: 0;
-  color: var(--wiki-ink) !important; font: 700 clamp(1.5rem, 2.2vw, 2rem)/1.3 var(--ui-font) !important;
+  color: var(--wiki-text) !important; font: 700 1.8rem/1.4 var(--ui-font) !important;
   letter-spacing: -.035em; white-space: normal !important; overflow-wrap: anywhere; overflow: visible;
 }
-#editor-view #editor-heading {
-  display: inline !important; color: inherit !important; font: inherit !important; overflow-wrap: anywhere; white-space: normal !important;
+#editor-view #editor-heading, #editor-view #editor-heading a {
+  display: inline !important; color: inherit !important; font: inherit !important;
+  background: none !important; overflow-wrap: anywhere; white-space: normal !important;
 }
+#editor-view #editor-heading a:hover { text-decoration: underline; }
 #editor-view #editor-breadcrumb:not([hidden]) {
-  display: inline !important; color: inherit; font: 400 .8em/1.4 var(--ui-font); letter-spacing: -.02em; white-space: nowrap;
+  display: inline !important; color: inherit; font: 400 1.125rem/1.4 var(--ui-font); white-space: nowrap;
 }
 #editor-view .editor-heading-actions {
-  display: flex !important; flex-flow: row wrap; align-items: center !important; justify-content: flex-end;
-  gap: 0 !important; width: auto !important;
+  display: flex !important; align-items: center !important; justify-content: flex-end;
+  flex-flow: row nowrap; gap: 0 !important; width: auto !important; margin: 0 0 0 auto;
 }
-#editor-view .editor-heading-actions :is(button,summary),
-#editor-view .editor-actions .button {
-  display: inline-flex !important; align-items: center; justify-content: center; gap: 6px;
-  min-height: 34px !important; min-width: 0; padding: 0 12px !important;
-  border: 1px solid var(--wiki-edge) !important; border-radius: 4px !important;
-  background: var(--wiki-surface) !important; color: var(--wiki-ink) !important; box-shadow: none;
-  font: 500 .875rem/1.3 var(--ui-font) !important; text-align: center; cursor: pointer;
+#editor-view .editor-heading-actions[hidden], #editor-view #editor-request-notice[hidden] { display: none !important; }
+#editor-view .editor-heading-actions button, #editor-view .editor-actions .button {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: 5px;
+  min-height: 36px !important; min-width: 0; padding: 0 12px !important;
+  border: 1px solid var(--wiki-border-strong) !important; border-radius: 0 !important;
+  background: var(--wiki-panel-soft) !important; color: var(--wiki-text) !important; box-shadow: none;
+  font: 400 .875rem/1.3 var(--ui-font) !important; text-align: center; cursor: pointer;
 }
-#editor-view .editor-heading-actions :is(button,summary):hover,
-#editor-view .editor-context-actions[open] summary,
-#editor-view .editor-actions #editor-cancel:hover { background: var(--wiki-inset) !important; }
-#editor-view .editor-heading-actions .aon-ui-icon { width: 16px; height: 16px; }
-#editor-view #editor-help-toggle { border-radius: 4px 0 0 4px !important; }
-#editor-view #editor-jump { margin-left: -1px; border-radius: 0 4px 4px 0 !important; }
-#editor-view .editor-context-actions { position: relative; display: block !important; width: auto !important; }
-#editor-view .editor-context-actions[hidden], #editor-view .editor-context-actions button[hidden] { display: none !important; }
-#editor-view .editor-context-actions summary { width: 38px; margin-left: -1px; border-radius: 0 !important; list-style: none; }
-#editor-view summary::-webkit-details-marker { display: none; }
-#editor-view .editor-context-actions > div {
-  position: absolute; z-index: 30; inset: calc(100% + 5px) 0 auto auto; width: 160px;
-  padding: 5px; border: 1px solid var(--wiki-edge); border-radius: 4px;
-  background: var(--wiki-surface); box-shadow: var(--ui-float);
+#editor-view .editor-heading-actions button + button { margin-left: -1px; }
+#editor-view .editor-heading-actions button:first-child { border-radius: 6px 0 0 6px !important; }
+#editor-view .editor-heading-actions button:last-child { border-radius: 0 6px 6px 0 !important; }
+#editor-view .editor-heading-actions button:enabled:hover, #editor-view #editor-cancel:hover { filter: brightness(.92); }
+#editor-view .editor-heading-actions button:disabled { cursor: not-allowed; color: var(--wiki-muted) !important; }
+#editor-view .editor-heading-actions .aon-ui-icon { width: 15px; height: 15px; }
+#editor-view #editor-delete-action { background: #aa3434 !important; color: #fff !important; }
+#editor-view #editor-request-notice {
+  margin: 0 0 24px;
+  padding: 8px 12px;
+  border: 1px solid var(--wiki-border);
+  border-radius: 4px;
+  background: var(--wiki-panel-soft);
+  color: var(--wiki-text);
+  font: 400 .9rem/1.55 var(--ui-font);
 }
-#editor-view .editor-context-actions button {
-  width: 100%; justify-content: flex-start; gap: 10px; border: 0 !important;
-}
-#editor-view #editor-delete-action { color: var(--ui-danger) !important; }
 #editor-view :is(#editor-fields,#editor-publish) {
   box-sizing: border-box; display: block; position: static; width: 100%; min-width: 0; margin: 0; padding: 0;
   border: 0; border-radius: 0; background: transparent; box-shadow: none;
@@ -1060,54 +1008,40 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-title-help:not([hidden]) { display: block !important; margin: 5px 0 0; font-size: .875rem; color: var(--wiki-accent); }
 #editor-view .editor-main-field { margin: 0 !important; padding: 0 !important; border: 0; }
 #editor-view .editor-toolbar-line {
-  display: block !important; min-width: 0; padding: 0; border: 0; border-radius: 0; background: var(--wiki-surface) !important;
+  display: flex !important; align-items: end !important; flex-flow: row wrap; justify-content: space-between;
+  gap: 0 !important; min-width: 0; padding: 0 !important; margin: 0;
+  border: 0 !important; border-bottom: 1px solid var(--wiki-border) !important;
+  border-radius: 0; background: var(--wiki-panel) !important; scroll-margin-top: 80px;
 }
-@media (min-height: 620px) and (min-width: 961px) {
-  body[data-workspace=editor]:not(.workspace-typing) #editor-view .editor-toolbar-line {
-    position: sticky; top: 54px; z-index: 10;
-  }
-}
-#editor-view .editor-tabs {
-  display: flex !important; flex-wrap: nowrap; min-height: 0 !important; min-width: 0; gap: 0 !important;
-  padding: 0 !important; border: 0 !important; border-bottom: 1px solid var(--wiki-edge) !important;
+#editor-view :is(.editor-tabs,.editor-markup-toolbar) {
+  display: flex !important; flex-flow: row nowrap; align-items: center; justify-content: start !important;
+  min-height: 0 !important; min-width: 0; gap: 0 !important;
+  padding: 0 !important; margin: 0; border: 0 !important;
   border-radius: 0; background: transparent !important; overflow: visible !important;
 }
-#editor-view .editor-tabs button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  position: relative; min-width: 0 !important; min-height: 38px !important; margin: 0 0 -1px;
-  padding: 0 15px !important; border: 1px solid transparent !important; border-radius: 4px 4px 0 0 !important;
-  background: transparent !important; color: var(--wiki-link-ink) !important; box-shadow: none;
-  font: 500 .9375rem/1.25 var(--ui-font) !important; white-space: nowrap !important; cursor: pointer;
-}
-#editor-view #editor-tab-compare { margin-left: auto; }
-#editor-view .editor-tabs .aon-ui-icon { margin: 0; padding: 0; color: inherit; }
-#editor-view .editor-tabs button.active {
-  border: 1px solid var(--wiki-edge) !important; border-bottom-color: var(--wiki-panel) !important;
-  color: var(--wiki-ink) !important; background: var(--wiki-panel) !important; font-weight: 600 !important;
-}
-#editor-view .editor-tabs button:not(.active):hover { background: var(--wiki-inset) !important; }
+#editor-view .editor-tabs { margin-bottom: -1px; }
 #editor-view .editor-markup-toolbar {
-  display: flex !important; justify-content: flex-start !important; flex-wrap: wrap; gap: 2px !important; min-width: 0;
-  padding: 5px 6px !important; background: var(--wiki-panel) !important;
-  border: 1px solid var(--wiki-edge) !important; border-block: 0 !important; border-radius: 0; overflow: visible !important;
+  flex: 0 1 auto !important;
+  width: auto !important;
+  margin-left: auto !important;
 }
-#editor-view .editor-main-field:has(#editor-code-pane[hidden]) .editor-markup-toolbar { display: none !important; }
-#editor-view .editor-markup-toolbar button {
-  display: inline-flex !important; align-items: center; justify-content: center; flex: 0 0 auto !important; min-width: 32px !important;
-  min-height: 32px !important; padding: 0 8px !important; margin: 0; border: 0 !important; border-radius: 3px !important;
-  background: transparent !important; color: var(--wiki-ink) !important; font: 500 .8125rem/1.25 var(--ui-font) !important;
-  white-space: nowrap !important; cursor: pointer;
+#editor-view .editor-toolbar-line :is(.editor-tabs,.editor-markup-toolbar) button {
+  display: inline-flex !important; align-items: center; justify-content: center;
+  flex: none !important; width: auto !important; min-width: 0 !important; min-height: 36px !important; margin: 0;
+  padding: 0 15px !important; border: 1px solid transparent !important; border-radius: 4px 4px 0 0 !important;
+  background: transparent !important; color: var(--wiki-text) !important; box-shadow: none;
+  font: 400 .9375rem/1.25 var(--ui-font) !important; white-space: nowrap !important; cursor: pointer;
 }
-#editor-view .editor-markup-toolbar .aon-ui-icon { width: 17px; height: 17px; flex: none; }
-#editor-view .editor-markup-toolbar :is([data-markup=heading], [data-markup=link], [data-markup=table]) {
-  margin-left: 10px; position: relative;
+#editor-view .editor-toolbar-line .aon-ui-icon { display: none !important; }
+#editor-view .editor-toolbar-line .editor-tabs button.active {
+  border-color: var(--wiki-border) !important; border-bottom-color: var(--wiki-panel) !important;
+  position: relative; background: var(--wiki-panel) !important; color: var(--wiki-muted) !important;
 }
-#editor-view .editor-markup-toolbar :is([data-markup=heading], [data-markup=link], [data-markup=table])::before {
-  content: ""; position: absolute; left: -7px; height: 18px; width: 1px; background: var(--wiki-border);
-}
-#editor-view #editor-autocorrect { margin-left: auto; }
-#editor-view .editor-markup-toolbar button:is(:hover,:focus-visible) {
-  background: var(--wiki-tint) !important; color: var(--wiki-ink) !important;
+#editor-view .editor-toolbar-line button:not(.active):hover { color: var(--wiki-link) !important; background: var(--wiki-panel-soft) !important; }
+#editor-view .editor-main-field:has(#editor-code-pane[hidden]) :is(.editor-markup-toolbar,.editor-extra-tools) { display: none !important; }
+#editor-view #editor-code-pane:not([hidden]) {
+  height: var(--paper-height) !important; min-height: 0 !important; max-height: none !important;
+  overflow: auto !important; resize: vertical; overscroll-behavior: auto;
 }
 /* Keep source, highlighting and line numbers aligned, including wrapped lines and RAW mode. */
 #editor-view :is(.editor-workspace,.editor-code-pane,.editor-code-wrap,#editor-highlight) {
@@ -1151,61 +1085,75 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-content { caret-color: var(--ui-blue) !important; }
 #editor-view .raw-mode #editor-content { -webkit-text-fill-color: currentColor !important; }
 #editor-view #editor-workspace {
-  border: 1px solid var(--wiki-edge) !important; border-radius: 0; box-shadow: none;
+  border: 1px solid var(--wiki-edge) !important; border-top: 0 !important; border-radius: 0; box-shadow: none;
 }
 #editor-view #editor-workspace:focus-within { border-color: var(--wiki-accent) !important; }
 #editor-view .editor-counterbar {
-  display: flex !important; align-items: center; justify-content: space-between; flex-wrap: wrap;
-  min-height: 0; gap: 4px 10px; padding: 5px 0 !important; border: 0 !important; background: transparent !important;
+  display: flex !important; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  min-height: 0; gap: 2px 6px; margin: 0; padding: 4px 0 !important;
+  border: 0 !important; background: transparent !important;
+}
+#editor-view .editor-extra-tools { display: flex; flex-wrap: wrap; align-items: center; margin-right: auto; }
+#editor-view .editor-counterbar button {
+  display: inline-flex; gap: 4px; align-items: center; justify-content: center;
+  border: 0 !important; border-radius: 3px !important; min-height: 26px !important;
+  margin: 0; padding: 2px 6px !important; cursor: pointer; box-shadow: none;
+  font: 400 .8rem/1.5 var(--ui-font) !important; white-space: nowrap;
+  color: var(--wiki-muted) !important; background: transparent !important;
+}
+#editor-view .editor-counterbar .aon-ui-icon { width: 13px; height: 13px; }
+#editor-view .editor-counterbar button:is(:hover,.active) {
+  background: var(--wiki-panel-soft) !important; color: var(--wiki-link) !important;
 }
 #editor-view .editor-counterbar > span {
-  margin: 0 !important; padding: 0; background: none !important; color: var(--wiki-quiet) !important;
-  font: 400 .8125rem/1.5 var(--ui-font) !important; font-variant-numeric: tabular-nums !important;
+  margin: 0 !important; padding: 0; background: none !important; color: var(--wiki-muted) !important;
+  font: 400 .78rem/1.5 var(--ui-font) !important; font-variant-numeric: tabular-nums !important;
 }
-#editor-view #editor-publish { margin-top: 10px; }
+#editor-view #editor-publish { margin-top: 6px; }
 #editor-view #editor-publish-title {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 #editor-view .editor-summary-field {
-  display: flex !important; align-items: stretch; padding: 0 !important; margin: 0 0 12px !important; border: 0;
+  display: block !important; padding: 0 !important; margin: 0 0 14px !important; border: 0;
 }
 #editor-view .editor-summary-field > label {
-  display: flex; align-items: center; flex: none; padding: 0 14px; margin: 0;
-  border: 1px solid var(--wiki-edge); border-right: 0; border-radius: 4px 0 0 4px; background: var(--wiki-inset);
+  display: block; margin: 0 0 8px; padding: 0; font-weight: 400 !important;
+  color: var(--wiki-text) !important; border: 0; background: transparent;
 }
-#editor-view .editor-summary-field #editor-summary { border-radius: 0 4px 4px 0 !important; min-width: 0; }
+#editor-view .editor-summary-field #editor-summary {
+  width: 100% !important; min-width: 0; min-height: 32px !important; height: 32px !important;
+  border: 1px solid var(--wiki-border-strong) !important; border-radius: 0 !important;
+}
 #editor-view .editor-terms-block { display: block; margin: 0 !important; padding: 0 !important; background: transparent !important; border: 0 !important; }
 #editor-view .editor-public-ack {
-  display: inline-flex !important; align-items: center; gap: 7px; width: auto !important; min-height: 30px;
-  margin: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; cursor: pointer;
+  display: block !important; width: auto !important; min-height: 0; margin: 0 !important; padding: 0 !important;
+  border: 0 !important; background: transparent !important; cursor: pointer;
 }
-#editor-view .editor-public-ack strong { color: var(--wiki-ink); font: 600 .9375rem/1.45 var(--ui-font); }
 #editor-view .editor-public-ack input {
-  flex: none; width: 17px !important; height: 17px !important; margin: 0 !important; appearance: auto;
-  accent-color: var(--wiki-bar); cursor: pointer;
+  display: inline-block !important; width: 14px !important; height: 14px !important;
+  margin: 0 4px 0 0 !important; vertical-align: -1px; appearance: auto;
+  accent-color: var(--ui-primary); cursor: pointer;
 }
 #editor-view :is(#editor-terms,#editor-ip-warning,#editor-login-note,#editor-status,#editor-save-note) {
-  margin: 4px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important;
-  color: var(--wiki-quiet) !important; font: 400 .84375rem/1.6 var(--ui-font) !important; overflow-wrap: anywhere;
+  margin: 8px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important;
+  color: var(--wiki-text) !important; font: 400 .9rem/1.55 var(--ui-font) !important; overflow-wrap: anywhere;
 }
-#editor-view #editor-ip-warning {
-  margin-top: 10px !important; padding: 8px 12px !important; border-radius: 3px;
-  background: var(--ui-soft-warning) !important; color: var(--ui-warning) !important;
-}
-#editor-view #editor-status:empty { display: none; }
-#editor-view #editor-status { color: var(--ui-danger) !important; }
+#editor-view #editor-terms { display: inline !important; }
+#editor-view #editor-terms strong { color: inherit !important; font: inherit; font-weight: 700; }
+#editor-view #editor-status:empty, #editor-view .editor-terms-block [hidden] { display: none !important; }
+#editor-view :is(#editor-ip-warning,#editor-status) { color: var(--wiki-danger) !important; }
 #editor-view .editor-actions {
-  position: static !important; display: flex !important; flex-flow: row wrap; align-items: center; justify-content: end; gap: 8px;
-  margin: 14px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; backdrop-filter: none !important;
+  position: static !important; display: flex !important; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  margin: 16px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important; backdrop-filter: none !important;
 }
 #editor-view .editor-actions :is(#editor-save,#editor-cancel) {
-  width: auto !important; min-width: 76px; min-height: 40px !important; padding: 0 20px !important; font-size: .9375rem !important;
+  width: auto !important; min-width: 100px; min-height: 32px !important; padding: 0 14px !important; font-size: .9375rem !important;
 }
 #editor-view .editor-actions #editor-save { background: var(--ui-primary) !important; border-color: var(--ui-primary) !important; color: white !important; }
-#editor-view #editor-save:disabled { opacity: .55; cursor: not-allowed; }
+#editor-view #editor-save:disabled { opacity: .65; cursor: not-allowed; }
 #editor-view .editor-actions #editor-save:enabled:hover { background: var(--ui-pressed) !important; filter: none; }
-#editor-view #editor-save-note { margin: 0 auto 0 0 !important; }
-#editor-view :is(button,summary,input,a):focus-visible { outline: 2px solid var(--wiki-accent) !important; outline-offset: -2px !important; }
+#editor-view #editor-save-note { margin: 0 auto 0 0 !important; font-size: .825rem !important; color: var(--wiki-muted) !important; }
+#editor-view :is(button,input,a):focus-visible { outline: 2px solid var(--ui-primary) !important; outline-offset: -2px !important; }
 
 /* Style the preview controls, leaving the preview document to the reader. */
 #editor-view #editor-compare-pane { min-width: 0; min-height: 12rem; }
@@ -1258,29 +1206,31 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-help code { background: none; color: var(--ui-blue); white-space: pre-wrap; overflow-wrap: anywhere; }
 #editor-view #editor-help .editor-guide-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ui-blue); font-weight: 650; }
 
-@container edit-form (min-width: 610px) and (max-width: 760px) {
-  #editor-view .editor-markup-toolbar button { min-width: 38px !important; min-height: 36px !important; }
-}
-@container edit-form (max-width: 609px) {
-  #editor-view .editor-main-field { --gutter-min: 34px; --code-padding: 10px; --paper-height: clamp(280px, 42dvh, 420px); }
-  #editor-view .editor-page-heading { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; margin-bottom: 14px; }
-  #editor-view .editor-heading-actions { justify-content: flex-start !important; }
-  #editor-view .editor-heading-actions :is(button,summary) { min-height: 40px !important; padding-inline: 10px !important; }
-  #editor-view .editor-context-actions { order: 0; }
-  #editor-view .editor-context-actions > div { right: auto; left: -60px; }
-  #editor-view .editor-tabs button { flex: 1 1 auto; width: auto !important; padding-inline: 5px !important; font-size: .875rem !important; gap: 4px; }
-  #editor-view .editor-markup-toolbar { display: grid !important; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 0 !important; padding: 1px 0 !important; }
-  #editor-view .editor-markup-toolbar button { min-width: 0 !important; min-height: 38px !important; margin: 0 !important; padding: 0 !important; }
-  #editor-view .editor-markup-toolbar button::before { display: none; }
+@container edit-form (max-width: 710px) {
+  #editor-view .editor-toolbar-line { flex-direction: column; align-items: stretch !important; border-bottom: 0 !important; }
+  #editor-view .editor-tabs { border-bottom: 1px solid var(--wiki-border) !important; margin: 0; }
+  #editor-view .editor-toolbar-line .editor-tabs button { margin-bottom: -1px; }
+  #editor-view .editor-markup-toolbar {
+    flex-flow: row wrap; margin-left: 0 !important; width: 100% !important; border-inline: 1px solid var(--wiki-border) !important;
+  }
+  #editor-view .editor-main-field { --gutter-min: 34px; --code-padding: 9px; --paper-height: clamp(320px, 56dvh, 480px); }
+  #editor-view .editor-main-field:not(:has(#editor-code-pane[hidden])) #editor-workspace { border-top: none !important; }
+  #editor-view .editor-extra-tools button { min-width: 34px; min-height: 34px !important; }
+  #editor-view .editor-counterbar { justify-content: space-between; }
+  #editor-view .editor-counterbar button { min-height: 34px !important; }
   #editor-view :is(#editor-summary,#editor-content,#editor-highlight) { font-size: 1rem !important; }
   #editor-view #editor-line-numbers { padding-right: 7px !important; font-size: .75rem !important; }
   #editor-view .editor-preview-head > strong { display: none; }
   #editor-view .editor-preview-controls { justify-content: space-between !important; }
   #editor-view .editor-preview-head { padding: 8px !important; }
-  #editor-view .editor-actions { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  #editor-view .editor-actions #editor-save-note { width: 100%; grid-column: 1/-1; }
-  #editor-view .editor-actions :is(#editor-save,#editor-cancel) { width: 100% !important; min-height: 44px !important; }
-  #editor-view .editor-public-ack { min-height: 40px; }
+}
+@container edit-form (max-width: 515px) {
+  #editor-view .editor-page-heading { flex-direction: column !important; align-items: stretch !important; gap: 14px !important; margin-bottom: 23px; }
+  #editor-view .editor-heading-actions { justify-content: flex-end !important; }
+  #editor-view .editor-title-line { font-size: 1.75rem !important; }
+  #editor-view .editor-extra-tools { flex-basis: 100%; justify-content: space-between; }
+  #editor-view .editor-actions #editor-save-note { width: 100%; }
+  #editor-view .editor-actions :is(#editor-save,#editor-cancel) { min-height: 40px !important; }
 }
 @media (max-width: 640px) {
   html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
@@ -1288,14 +1238,8 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
   }
   #editor-view #editor-comparison { padding: 6px; }
 }
-@container edit-form (max-width: 354px) {
-  #editor-view .editor-heading-actions :is(button,summary) { padding-inline: 6px !important; font-size: .8125rem !important; }
-  #editor-view .editor-tabs button { font-size: .8125rem !important; padding-inline: 2px !important; gap: 3px; }
-  #editor-view .editor-tabs .aon-ui-icon { width: 13px; height: 13px; flex: none; }
-  #editor-view .editor-counterbar > span { font-size: .75rem !important; }
-}
 </style>
-<section class="editor-card"><form id="editor-form" noValidate=""><header class="editor-page-heading"><h1 class="editor-title-line"><span id="editor-heading" class="editor-mode-label">새 문서 작성</span> <span id="editor-breadcrumb" class="editor-breadcrumb-state" hidden="">(편집)</span></h1><div class="editor-heading-actions"><button id="editor-help-toggle" class="button" type="button" aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false"><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span>문법 도움말</button><details class="editor-context-actions"><summary aria-label="문서 작업" title="문서 작업"><span class="aon-ui-icon" data-aon-icon="ellipsis" aria-hidden="true"></span></summary><div><button id="editor-backlinks-action" type="button"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span>역링크</button><button id="editor-move-action" type="button"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span>문서 이동</button><button id="editor-delete-action" type="button"><span class="aon-ui-icon" data-aon-icon="trash-2" aria-hidden="true"></span>문서 삭제</button></div></details><button id="editor-jump" type="button" aria-controls="editor-publish"><span class="aon-ui-icon" data-aon-icon="arrow-down-to-line" aria-hidden="true"></span>저장으로 이동</button></div></header><fieldset id="editor-fields" class="editor-fields"><div class="editor-field editor-title-field" hidden=""><div id="editor-title-wrap" class="editor-title-inline"><label for="editor-title">문서 제목</label><input id="editor-title" maxLength="120" placeholder="제목을 입력해 주세요" autoComplete="off"/></div><p id="editor-title-help" class="editor-field-help" hidden="">제목을 바꾸면 기존 제목으로 접속해도 새 문서로 연결됩니다.</p></div><div class="editor-field editor-main-field"><div class="editor-toolbar-line"><div class="editor-tabs" role="tablist" aria-label="편집 화면"><button type="button" role="tab" id="editor-tab-write" class="active" aria-selected="true" tabindex="0" aria-controls="editor-code-pane"><span class="aon-ui-icon" data-aon-icon="pencil-line" aria-hidden="true"></span>편집기</button><button type="button" role="tab" id="editor-tab-raw" aria-selected="false" tabindex="-1" aria-controls="editor-code-pane"><span class="aon-ui-icon" data-aon-icon="code" aria-hidden="true"></span>RAW 편집</button><button type="button" role="tab" id="editor-tab-preview" aria-selected="false" tabindex="-1" aria-controls="editor-preview-pane"><span class="aon-ui-icon" data-aon-icon="eye" aria-hidden="true"></span>미리보기</button><button type="button" role="tab" id="editor-tab-compare" aria-selected="false" tabindex="-1" aria-controls="editor-compare-pane"><span class="aon-ui-icon" data-aon-icon="git-compare" aria-hidden="true"></span>비교</button></div><div class="editor-markup-toolbar" role="group" aria-label="나무마크 빠른 삽입"><button type="button" data-markup="bold" aria-label="굵게" aria-keyshortcuts="Control+B Meta+B" title="굵게 (Ctrl+B)"><span class="aon-ui-icon" data-aon-icon="bold" aria-hidden="true"></span></button><button type="button" data-markup="italic" aria-label="기울임" aria-keyshortcuts="Control+I Meta+I" title="기울임 (Ctrl+I)"><span class="aon-ui-icon" data-aon-icon="italic" aria-hidden="true"></span></button><button type="button" data-markup="underline" aria-label="밑줄" title="밑줄"><span class="aon-ui-icon" data-aon-icon="underline" aria-hidden="true"></span></button><button type="button" data-markup="strike" aria-label="취소선" title="취소선"><span class="aon-ui-icon" data-aon-icon="strikethrough" aria-hidden="true"></span></button><button type="button" data-markup="heading" aria-label="문단 제목" title="문단 제목"><span class="aon-ui-icon" data-aon-icon="heading" aria-hidden="true"></span></button><button type="button" data-markup="list" aria-label="글머리 목록" title="글머리 목록"><span class="aon-ui-icon" data-aon-icon="list" aria-hidden="true"></span></button><button type="button" data-markup="toc" aria-label="목차" title="목차"><span class="aon-ui-icon" data-aon-icon="table-of-contents" aria-hidden="true"></span></button><button type="button" data-markup="link" aria-label="문서 링크" aria-keyshortcuts="Control+K Meta+K" title="문서 링크 (Ctrl+K)"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span></button><button type="button" id="editor-image" aria-label="파일 올리기" title="파일 올리기"><span class="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true"></span></button><button type="button" data-markup="footnote" aria-label="각주" title="각주"><span class="aon-ui-icon" data-aon-icon="superscript" aria-hidden="true"></span></button><button type="button" data-markup="table" aria-label="표 삽입" title="표 삽입"><span class="aon-ui-icon" data-aon-icon="table" aria-hidden="true"></span></button><button type="button" data-markup="code" aria-label="코드 블록" title="코드 블록"><span class="aon-ui-icon" data-aon-icon="code" aria-hidden="true"></span></button><button type="button" data-markup="template" aria-label="틀 삽입" title="틀 삽입"><span class="aon-ui-icon" data-aon-icon="braces" aria-hidden="true"></span></button><button type="button" id="editor-autocorrect" aria-label="오타 수정" title="오타 수정"><span class="aon-ui-icon" data-aon-icon="spell-check" aria-hidden="true"></span></button></div></div><div id="editor-workspace" class="editor-workspace" data-mode="write"><section id="editor-code-pane" class="editor-code-pane" role="tabpanel" aria-label="나무마크 편집"><div id="editor-code-wrap" class="editor-code-wrap"><pre id="editor-line-numbers" class="editor-line-numbers" aria-hidden="true"></pre><pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre><textarea id="editor-content" spellCheck="false" placeholder="나무마크로 내용을 작성해 주세요." aria-label="문서 원문" aria-keyshortcuts="Escape Control+S Meta+S" aria-describedby="editor-keyboard-help"></textarea></div></section><section id="editor-preview-pane" class="editor-preview-pane" role="tabpanel" aria-label="문서 미리보기" hidden=""><div class="editor-preview-head"><strong>미리보기</strong><div class="editor-preview-controls"><span id="editor-preview-status" role="status" aria-live="polite">미리보기를 준비하고 있어요.</span><button id="editor-preview-refresh" type="button" title="미리보기 새로고침"><span class="aon-ui-icon" data-aon-icon="refresh-cw" aria-hidden="true"></span>새로고침</button></div></div><div class="editor-preview-page"><div class="breadcrumbs editor-preview-breadcrumbs"><span>아온위키</span><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span><span id="editor-preview-crumb"></span></div><section class="article editor-preview-document"><div class="article-titlebar"><h1 id="editor-preview-title"></h1><div class="title-actions"><span class="optional-label">미리보기</span></div></div><div class="article-tools"><span class="current-tab"><span class="aon-ui-icon article-tab-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>문서</span></span><span class="tool-spacer"></span><span class="article-language">한국어</span></div><div id="editor-preview-categories" class="wiki-categories-host" aria-label="미리보기 분류" hidden=""></div><article id="editor-preview" class="namumark-content-host editor-preview" hidden=""></article></section></div></section><section id="editor-compare-pane" role="tabpanel" aria-labelledby="editor-tab-compare" tabindex="0" hidden=""><div class="editor-preview-head"><strong>변경 사항</strong><span>편집 전 원문과 현재 내용을 비교합니다.</span></div><div id="editor-comparison"></div></section></div><div class="editor-counterbar"><span id="editor-draft-indicator" class="editor-draft-indicator" aria-live="polite">초안 자동 저장</span><span id="editor-counter" class="editor-counter">0 / 200,000자</span></div></div></fieldset><section id="editor-publish" aria-labelledby="editor-publish-title"><h2 id="editor-publish-title">저장하기</h2><div class="editor-field editor-summary-field"><label for="editor-summary">요약</label><input id="editor-summary" maxLength="200" placeholder="수정한 내용을 간단히 적어 주세요."/></div><div class="editor-terms-block"><label class="editor-public-ack"><input id="editor-public-ack" type="checkbox" required="" aria-describedby="editor-terms"/><strong>CC0 기여 조건에 동의합니다.</strong></label><p id="editor-terms">문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한 하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는 데 동의하는 것입니다. 이 동의는 철회할 수 없습니다.</p><p id="editor-ip-warning" class="editor-ip-warning" hidden=""></p><p id="editor-login-note" class="editor-login-note" hidden=""></p></div><p id="editor-status" class="editor-status" role="status"></p><div class="editor-actions"><p id="editor-save-note">저장하려면 기여 조건에 동의해 주세요.</p><button id="editor-cancel" class="button" type="button"><span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span>취소</button><button id="editor-save" class="button button-primary" type="submit" disabled="" aria-describedby="editor-save-note"><span class="aon-ui-icon" data-aon-icon="check" aria-hidden="true"></span>저장</button></div></section><dialog id="editor-help" class="editor-help" aria-labelledby="syntax-title"><div class="dialog-head"><h2 id="syntax-title">나무마크 문법 도움말</h2><button type="button" id="editor-help-close" aria-label="도움말 닫기"><span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span></button></div><div class="syntax-body"><p class="syntax-intro">자주 사용하는 문법을 종류별로 정리했습니다. 입력 예시를 그대로 복사해 사용할 수 있으며, 저장 전에 미리보기로 결과를 확인하세요.</p><p id="editor-keyboard-help">원문에서 Tab을 누르면 들여쓰고, Esc를 누르면 편집 요약으로 이동해요. 저장 단축키는 Ctrl+S이며 Mac에서는 ⌘+S예요.</p><section><h3>문단과 제목</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>== 제목 ==</code></td><td>문단 제목</td></tr><tr><td><code>=== 제목 ===</code></td><td>하위 문단 제목</td></tr><tr><td><code>==== 제목 ====</code></td><td>세부 문단 제목</td></tr><tr><td><code>----</code></td><td>가로 구분선</td></tr><tr><td><code>[br]</code></td><td>줄바꿈</td></tr><tr><td><code>[clearfix]</code></td><td>좌우 정렬 요소 아래로 흐름 정리</td></tr></tbody></table></section><section><h3>글자 꾸미기</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>&#x27;&#x27;&#x27;굵게&#x27;&#x27;&#x27;</code></td><td><strong>굵은 글씨</strong></td></tr><tr><td><code>&#x27;&#x27;기울임&#x27;&#x27;</code></td><td><em>기울임</em></td></tr><tr><td><code>__밑줄__</code></td><td><u>밑줄</u></td></tr><tr><td><code>~~취소선~~</code></td><td><s>취소선</s></td></tr><tr><td><code>^^위첨자^^</code></td><td>위첨자</td></tr><tr><td><code>,,아래첨자,,</code></td><td>아래첨자</td></tr><tr><td><code>{{{+1 큰 글씨}}}</code></td><td>글자 크기 조절</td></tr><tr><td><code>{{{#red 빨간 글씨}}}</code></td><td>글자 색상 지정</td></tr></tbody></table></section><section><h3>링크와 각주</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[문서명]]</code></td><td>위키 문서 링크</td></tr><tr><td><code>[[문서명|표시할 글자]]</code></td><td>링크에 표시할 문구 지정</td></tr><tr><td><code>[[문서명#s-1]]</code></td><td>문서의 특정 문단으로 이동</td></tr><tr><td><code>[https://example.com 링크]</code></td><td>외부 링크</td></tr><tr><td><code>[* 각주 내용]</code></td><td>각주 추가</td></tr><tr><td><code>[anchor(이름)]</code></td><td>문서 내 이동 지점 생성</td></tr><tr><td><code>[[분류:분류명]]</code></td><td>문서를 분류에 등록</td></tr></tbody></table></section><section><h3>목록과 표</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>* 항목</code></td><td>글머리 목록</td></tr><tr><td><code>1. 항목</code></td><td>번호 목록</td></tr><tr><td><code>|| 항목 || 항목 ||</code></td><td>표의 한 행</td></tr><tr><td><code>||&lt;tablewidth=500&gt; 내용 ||</code></td><td>표 너비 지정 예시</td></tr><tr><td><code>||&lt;:&gt; 가운데 ||</code></td><td>셀 내용 가운데 정렬</td></tr><tr><td><code>||&lt;-2&gt; 내용 ||</code></td><td>셀을 가로로 합치기</td></tr></tbody></table></section><section><h3>이미지와 특수 기능</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[파일:이름.png]]</code></td><td>이미지 삽입</td></tr><tr><td><code>[[파일:이름.png|width=300]]</code></td><td>이미지 너비 지정</td></tr><tr><td><code>[[파일:이름.png|align=right]]</code></td><td>이미지 오른쪽 정렬</td></tr><tr><td><code>[목차]</code></td><td>문서 목차 표시</td></tr><tr><td><code>[목차(hide)]</code></td><td>접힌 목차 표시</td></tr><tr><td><code>[date] · [datetime]</code></td><td>날짜 또는 날짜와 시간</td></tr><tr><td><code>[ruby(漢字,ruby=かんじ)]</code></td><td>루비 문자 표시</td></tr></tbody></table></section><section><h3>고급 문법</h3><table class="syntax-reference"><thead><tr><th>입력 시작</th><th>설명</th></tr></thead><tbody><tr><td><code>{{{#!folding 제목</code></td><td>접을 수 있는 영역</td></tr><tr><td><code>{{{#!wiki style=&quot;...&quot;</code></td><td>스타일 영역</td></tr><tr><td><code>{{{#!latex</code></td><td>LaTeX 수식 영역</td></tr><tr><td><code>{{{#!syntax python</code></td><td>코드 구문 강조</td></tr><tr><td><code>{{{#!if docName == &quot;문서명&quot;</code></td><td>문서 조건에 따른 내용 표시</td></tr></tbody></table></section><p id="editor-linkcolor-help" hidden="">관리자 전용 문서별 링크 색상 설정입니다.</p><pre id="editor-linkcolor-example" hidden=""><code>{{{#!linkcolor
+<section class="editor-card"><form id="editor-form" noValidate=""><header class="editor-page-heading"><h1 class="editor-title-line"><span id="editor-heading" class="editor-mode-label">새 문서 작성</span> <span id="editor-breadcrumb" class="editor-breadcrumb-state" hidden="">(편집)</span></h1><div class="editor-heading-actions editor-context-actions" role="group" aria-label="문서 작업"><button id="editor-backlinks-action" type="button"><span class="aon-ui-icon" data-aon-icon="anchor" aria-hidden="true"></span>역링크</button><button id="editor-move-action" type="button"><span class="aon-ui-icon" data-aon-icon="share" aria-hidden="true"></span>이동</button><button id="editor-delete-action" type="button"><span class="aon-ui-icon" data-aon-icon="trash-2" aria-hidden="true"></span>삭제</button></div></header><div id="editor-request-notice" role="status" hidden=""><strong>[알림]</strong> 이 문서를 직접 편집할 권한이 없어 편집 요청으로 이동했습니다.<br/><span id="editor-request-reason"></span></div><fieldset id="editor-fields" class="editor-fields"><div class="editor-field editor-title-field" hidden=""><div id="editor-title-wrap" class="editor-title-inline"><label for="editor-title">문서 제목</label><input id="editor-title" maxLength="120" placeholder="제목을 입력해 주세요" autoComplete="off"/></div><p id="editor-title-help" class="editor-field-help" hidden="">제목을 바꾸면 기존 제목으로 접속해도 새 문서로 연결됩니다.</p></div><div class="editor-field editor-main-field"><div class="editor-toolbar-line"><div class="editor-tabs" role="tablist" aria-label="편집 화면" aria-owns="editor-tab-compare"><button type="button" role="tab" id="editor-tab-write" class="active" aria-selected="true" tabindex="0" aria-controls="editor-code-pane"><span class="aon-ui-icon" data-aon-icon="pencil-line" aria-hidden="true"></span>편집기</button><button type="button" role="tab" id="editor-tab-raw" aria-selected="false" tabindex="-1" aria-controls="editor-code-pane"><span class="aon-ui-icon" data-aon-icon="code" aria-hidden="true"></span>RAW 편집</button><button type="button" role="tab" id="editor-tab-preview" aria-selected="false" tabindex="-1" aria-controls="editor-preview-pane"><span class="aon-ui-icon" data-aon-icon="eye" aria-hidden="true"></span>미리보기</button></div><div class="editor-markup-toolbar" role="group" aria-label="나무마크 빠른 삽입"><button type="button" data-markup="bold" aria-label="굵게" aria-keyshortcuts="Control+B Meta+B" title="굵게 (Ctrl+B)"><span class="aon-ui-icon" data-aon-icon="bold" aria-hidden="true"></span><span>굵게</span></button><button type="button" data-markup="italic" aria-label="기울임" aria-keyshortcuts="Control+I Meta+I" title="기울임 (Ctrl+I)"><span class="aon-ui-icon" data-aon-icon="italic" aria-hidden="true"></span><span>기울임</span></button><button type="button" data-markup="strike" aria-label="취소선" title="취소선"><span class="aon-ui-icon" data-aon-icon="strikethrough" aria-hidden="true"></span><span>취소선</span></button><button type="button" data-markup="link" aria-label="링크" aria-keyshortcuts="Control+K Meta+K" title="링크 (Ctrl+K)"><span class="aon-ui-icon" data-aon-icon="link-2" aria-hidden="true"></span><span>링크</span></button><button type="button" id="editor-image" aria-label="파일" title="파일"><span class="aon-ui-icon" data-aon-icon="file-image" aria-hidden="true"></span><span>파일</span></button><button type="button" data-markup="footnote" aria-label="각주" title="각주"><span class="aon-ui-icon" data-aon-icon="superscript" aria-hidden="true"></span><span>각주</span></button><button type="button" data-markup="template" aria-label="틀" title="틀"><span class="aon-ui-icon" data-aon-icon="braces" aria-hidden="true"></span><span>틀</span></button></div></div><div id="editor-workspace" class="editor-workspace" data-mode="write"><section id="editor-code-pane" class="editor-code-pane" role="tabpanel" aria-label="나무마크 편집"><div id="editor-code-wrap" class="editor-code-wrap"><pre id="editor-line-numbers" class="editor-line-numbers" aria-hidden="true"></pre><pre id="editor-highlight" class="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre><textarea id="editor-content" spellCheck="false" placeholder="나무마크로 내용을 작성해 주세요." aria-label="문서 원문" aria-keyshortcuts="Escape Control+S Meta+S" aria-describedby="editor-keyboard-help"></textarea></div></section><section id="editor-preview-pane" class="editor-preview-pane" role="tabpanel" aria-label="문서 미리보기" hidden=""><div class="editor-preview-head"><strong>미리보기</strong><div class="editor-preview-controls"><span id="editor-preview-status" role="status" aria-live="polite">미리보기를 준비하고 있어요.</span><button id="editor-preview-refresh" type="button" title="미리보기 새로고침"><span class="aon-ui-icon" data-aon-icon="refresh-cw" aria-hidden="true"></span>새로고침</button></div></div><div class="editor-preview-page"><div class="breadcrumbs editor-preview-breadcrumbs"><span>아온위키</span><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span><span id="editor-preview-crumb"></span></div><section class="article editor-preview-document"><div class="article-titlebar"><h1 id="editor-preview-title"></h1><div class="title-actions"><span class="optional-label">미리보기</span></div></div><div class="article-tools"><span class="current-tab"><span class="aon-ui-icon article-tab-icon" data-aon-icon="file-text" aria-hidden="true"></span><span>문서</span></span><span class="tool-spacer"></span><span class="article-language">한국어</span></div><div id="editor-preview-categories" class="wiki-categories-host" aria-label="미리보기 분류" hidden=""></div><article id="editor-preview" class="namumark-content-host editor-preview" hidden=""></article></section></div></section><section id="editor-compare-pane" role="tabpanel" aria-labelledby="editor-tab-compare" tabindex="0" hidden=""><div class="editor-preview-head"><strong>변경 사항</strong><span>편집 전 원문과 현재 내용을 비교합니다.</span></div><div id="editor-comparison"></div></section></div><div class="editor-counterbar"><div class="editor-extra-tools" role="group" aria-label="추가 편집 도구"><button type="button" data-markup="underline" aria-label="밑줄" title="밑줄"><span class="aon-ui-icon" data-aon-icon="underline" aria-hidden="true"></span></button><button type="button" data-markup="heading" aria-label="문단 제목" title="문단 제목"><span class="aon-ui-icon" data-aon-icon="heading" aria-hidden="true"></span></button><button type="button" data-markup="list" aria-label="글머리 목록" title="글머리 목록"><span class="aon-ui-icon" data-aon-icon="list" aria-hidden="true"></span></button><button type="button" data-markup="toc" aria-label="목차" title="목차"><span class="aon-ui-icon" data-aon-icon="table-of-contents" aria-hidden="true"></span></button><button type="button" data-markup="table" aria-label="표 삽입" title="표 삽입"><span class="aon-ui-icon" data-aon-icon="table" aria-hidden="true"></span></button><button type="button" data-markup="code" aria-label="코드 블록" title="코드 블록"><span class="aon-ui-icon" data-aon-icon="code" aria-hidden="true"></span></button><button type="button" id="editor-autocorrect" aria-label="오타 수정" title="오타 수정"><span class="aon-ui-icon" data-aon-icon="spell-check" aria-hidden="true"></span></button></div><button id="editor-tab-compare" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="editor-compare-pane"><span class="aon-ui-icon" data-aon-icon="git-compare" aria-hidden="true"></span>비교</button><button id="editor-help-toggle" class="button" type="button" aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false"><span class="aon-ui-icon" data-aon-icon="book-open" aria-hidden="true"></span>문법 도움말</button><button id="editor-jump" type="button" aria-controls="editor-publish"><span class="aon-ui-icon" data-aon-icon="arrow-down-to-line" aria-hidden="true"></span>저장으로 이동</button><span id="editor-draft-indicator" class="editor-draft-indicator" aria-live="polite">초안 자동 저장</span><span id="editor-counter" class="editor-counter">0 / 200,000자</span></div></div></fieldset><section id="editor-publish" aria-labelledby="editor-publish-title"><h2 id="editor-publish-title">저장하기</h2><div class="editor-field editor-summary-field"><label for="editor-summary">요약</label><input id="editor-summary" maxLength="200"/></div><div class="editor-terms-block"><label class="editor-public-ack"><input id="editor-public-ack" type="checkbox" required="" aria-describedby="editor-terms"/><span id="editor-terms">문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한 하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는 데 동의합니다. <strong>이 동의는 철회할 수 없습니다.</strong></span></label><p id="editor-ip-warning" class="editor-ip-warning" hidden=""></p><p id="editor-login-note" class="editor-login-note" hidden=""></p></div><p id="editor-status" class="editor-status" role="status"></p><div class="editor-actions"><p id="editor-save-note">저장하려면 기여 조건에 동의해 주세요.</p><button id="editor-cancel" class="button" type="button"><span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span>취소</button><button id="editor-save" class="button button-primary" type="submit" disabled="" aria-describedby="editor-save-note"><span class="aon-ui-icon" data-aon-icon="check" aria-hidden="true"></span>저장</button></div></section><dialog id="editor-help" class="editor-help" aria-labelledby="syntax-title"><div class="dialog-head"><h2 id="syntax-title">나무마크 문법 도움말</h2><button type="button" id="editor-help-close" aria-label="도움말 닫기"><span class="aon-ui-icon" data-aon-icon="x" aria-hidden="true"></span></button></div><div class="syntax-body"><p class="syntax-intro">자주 사용하는 문법을 종류별로 정리했습니다. 입력 예시를 그대로 복사해 사용할 수 있으며, 저장 전에 미리보기로 결과를 확인하세요.</p><p id="editor-keyboard-help">원문에서 Tab을 누르면 들여쓰고, Esc를 누르면 편집 요약으로 이동해요. 저장 단축키는 Ctrl+S이며 Mac에서는 ⌘+S예요.</p><section><h3>문단과 제목</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>== 제목 ==</code></td><td>문단 제목</td></tr><tr><td><code>=== 제목 ===</code></td><td>하위 문단 제목</td></tr><tr><td><code>==== 제목 ====</code></td><td>세부 문단 제목</td></tr><tr><td><code>----</code></td><td>가로 구분선</td></tr><tr><td><code>[br]</code></td><td>줄바꿈</td></tr><tr><td><code>[clearfix]</code></td><td>좌우 정렬 요소 아래로 흐름 정리</td></tr></tbody></table></section><section><h3>글자 꾸미기</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>&#x27;&#x27;&#x27;굵게&#x27;&#x27;&#x27;</code></td><td><strong>굵은 글씨</strong></td></tr><tr><td><code>&#x27;&#x27;기울임&#x27;&#x27;</code></td><td><em>기울임</em></td></tr><tr><td><code>__밑줄__</code></td><td><u>밑줄</u></td></tr><tr><td><code>~~취소선~~</code></td><td><s>취소선</s></td></tr><tr><td><code>^^위첨자^^</code></td><td>위첨자</td></tr><tr><td><code>,,아래첨자,,</code></td><td>아래첨자</td></tr><tr><td><code>{{{+1 큰 글씨}}}</code></td><td>글자 크기 조절</td></tr><tr><td><code>{{{#red 빨간 글씨}}}</code></td><td>글자 색상 지정</td></tr></tbody></table></section><section><h3>링크와 각주</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[문서명]]</code></td><td>위키 문서 링크</td></tr><tr><td><code>[[문서명|표시할 글자]]</code></td><td>링크에 표시할 문구 지정</td></tr><tr><td><code>[[문서명#s-1]]</code></td><td>문서의 특정 문단으로 이동</td></tr><tr><td><code>[https://example.com 링크]</code></td><td>외부 링크</td></tr><tr><td><code>[* 각주 내용]</code></td><td>각주 추가</td></tr><tr><td><code>[anchor(이름)]</code></td><td>문서 내 이동 지점 생성</td></tr><tr><td><code>[[분류:분류명]]</code></td><td>문서를 분류에 등록</td></tr></tbody></table></section><section><h3>목록과 표</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>* 항목</code></td><td>글머리 목록</td></tr><tr><td><code>1. 항목</code></td><td>번호 목록</td></tr><tr><td><code>|| 항목 || 항목 ||</code></td><td>표의 한 행</td></tr><tr><td><code>||&lt;tablewidth=500&gt; 내용 ||</code></td><td>표 너비 지정 예시</td></tr><tr><td><code>||&lt;:&gt; 가운데 ||</code></td><td>셀 내용 가운데 정렬</td></tr><tr><td><code>||&lt;-2&gt; 내용 ||</code></td><td>셀을 가로로 합치기</td></tr></tbody></table></section><section><h3>이미지와 특수 기능</h3><table class="syntax-reference"><thead><tr><th>입력</th><th>설명</th></tr></thead><tbody><tr><td><code>[[파일:이름.png]]</code></td><td>이미지 삽입</td></tr><tr><td><code>[[파일:이름.png|width=300]]</code></td><td>이미지 너비 지정</td></tr><tr><td><code>[[파일:이름.png|align=right]]</code></td><td>이미지 오른쪽 정렬</td></tr><tr><td><code>[목차]</code></td><td>문서 목차 표시</td></tr><tr><td><code>[목차(hide)]</code></td><td>접힌 목차 표시</td></tr><tr><td><code>[date] · [datetime]</code></td><td>날짜 또는 날짜와 시간</td></tr><tr><td><code>[ruby(漢字,ruby=かんじ)]</code></td><td>루비 문자 표시</td></tr></tbody></table></section><section><h3>고급 문법</h3><table class="syntax-reference"><thead><tr><th>입력 시작</th><th>설명</th></tr></thead><tbody><tr><td><code>{{{#!folding 제목</code></td><td>접을 수 있는 영역</td></tr><tr><td><code>{{{#!wiki style=&quot;...&quot;</code></td><td>스타일 영역</td></tr><tr><td><code>{{{#!latex</code></td><td>LaTeX 수식 영역</td></tr><tr><td><code>{{{#!syntax python</code></td><td>코드 구문 강조</td></tr><tr><td><code>{{{#!if docName == &quot;문서명&quot;</code></td><td>문서 조건에 따른 내용 표시</td></tr></tbody></table></section><p id="editor-linkcolor-help" hidden="">관리자 전용 문서별 링크 색상 설정입니다.</p><pre id="editor-linkcolor-example" hidden=""><code>{{{#!linkcolor
 light: #0969da
 dark: #79c0ff
 visited-light: #8250df
@@ -1304,14 +1248,15 @@ hover-light: #0550ae
 hover-dark: #a5d6ff
 }}}</code></pre><p class="syntax-note">문법은 문서 편집기에서 미리보기로 확인할 수 있습니다. 일부 고급 문법은 위키 엔진의 지원 범위에 따라 동작이 달라질 수 있습니다.</p><a class="editor-guide-link" href="/w/AonWiki%3A%EB%AC%B8%EB%B2%95" target="_blank" rel="noopener noreferrer">문법 전체 보기 (새 창)</a></div></dialog></form></section></section>
     <!-- editor:end -->
+    <footer class="workspace-footer">아온위키의 문서와 파일을 사용할 때는 <a href="#/special/license">라이선스</a>와 각 문서의 이용 조건을 확인하세요.</footer>
   </main>
   <aside class="global-rail" aria-label="위키 활동">
     <section class="rail-panel">
-      <div class="rail-panel-heading"><span class="aon-ui-icon rail-heading-icon" data-aon-icon="clock" aria-hidden="true"></span><h2>최근 변경</h2><a href="#/recent" aria-label="최근 변경 전체 보기"><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a></div>
+      <div class="rail-panel-heading"><span class="aon-ui-icon rail-heading-icon" data-aon-icon="clock" aria-hidden="true"></span><h2>최근 변경<span class="rail-kind"> 문서</span></h2><a href="#/recent" aria-label="최근 변경 전체 보기"><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a></div>
       <ol id="rail-recent-pages" class="rail-list"><li class="rail-muted">불러오는 중...</li></ol>
     </section>
     <section class="rail-panel">
-      <div class="rail-panel-heading"><span class="aon-ui-icon rail-heading-icon" data-aon-icon="messages-square" aria-hidden="true"></span><h2>최근 토론</h2><a href="#/discussions" aria-label="최근 토론 전체 보기"><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a></div>
+      <div class="rail-panel-heading"><span class="aon-ui-icon rail-heading-icon" data-aon-icon="messages-square" aria-hidden="true"></span><h2>최근 <span class="rail-kind">변경 </span>토론</h2><a href="#/discussions" aria-label="최근 토론 전체 보기"><span class="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span></a></div>
       <ol id="rail-recent-discussions" class="rail-list"><li class="rail-muted">불러오는 중...</li></ol>
     </section>
     <section class="rail-panel rail-scroll-tools" aria-label="페이지 이동">
@@ -1327,5 +1272,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261229-wiki-actions-v1"></script>
+<script type="module" src="app.bundle.js?v=20261229-aon-tools-v3"></script>
 </body></html>

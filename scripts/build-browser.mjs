@@ -5,6 +5,10 @@ import { fas } from "@fortawesome/free-solid-svg-icons";
 
 // One local mask per action, shared by the static shell and runtime controls.
 const iconMap = {
+  file: "faFile", anchor: "faAnchor", share: "faShare", board: "faChalkboardUser",
+  "face-frown": "faFaceFrown", "face-tired": "faFaceTired", "filter-slash": "faFilterCircleXmark",
+  "person-cane": "faPersonCane", seedling: "faSeedling", tree: "faTree", "user-slash": "faUserSlash",
+  random: "faR", tag: "faTag", "chevron-left": "faChevronLeft", "chevron-up": "faChevronUp", "angle-down": "faChevronDown",
   archive: "faBoxArchive", "arrow-down-to-line": "faArrowDown", "arrow-right": "faArrowRight",
   "arrow-up-to-line": "faArrowUp", "badge-check": "faCircleCheck", bold: "faBold",
   "book-open": "faBookOpen", "book-open-text": "faBookOpenReader", braces: "faPuzzlePiece",
@@ -19,7 +23,7 @@ const iconMap = {
   "pencil-line": "faPencil", plus: "faPlus", search: "faMagnifyingGlass", "search-x": "faBan",
   settings: "faGear", "shield-check": "faShieldHalved", "shield-lock": "faShield",
   shuffle: "faShuffle", "spell-check": "faSpellCheck", strikethrough: "faStrikethrough",
-  superscript: "faSuperscript", toolbox: "faBox", "trash-2": "faTrashCan", upload: "faUpload",
+  superscript: "faSuperscript", toolbox: "faToolbox", "trash-2": "faTrashCan", upload: "faUpload",
   user: "faUser", x: "faXmark", "git-compare": "faCodeCompare", copy: "faCopy", eye: "faEye",
   "eye-off": "faEyeSlash", "rotate-ccw": "faRotateLeft", quote: "faQuoteRight", send: "faPaperPlane",
   heading: "faHeading", underline: "faUnderline", list: "faListUl", table: "faTable", code: "faCode",

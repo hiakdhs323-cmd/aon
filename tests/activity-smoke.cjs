@@ -71,7 +71,23 @@ async function main() {
   assert.deepEqual(changes.map(r => [r.id, r.previous_id, r.delta]), [[4, 3, 0], [3, 1, -1], [2, null, 3], [1, null, 3]]);
   assert.deepEqual(changes.map(r => r.moved_from), [null, "이전 제목", null, null]);
   assert.ok(changes.every(row => !("content" in row)));
-  assert.equal((await read("history?title=" + encodeURIComponent("새 제목"))).canRestore, false);
+  const history = await read("history?title=" + encodeURIComponent("새 제목"));
+  assert.equal(history.canRestore, false);
+  assert.deepEqual(history.revisions.map(r => r.delta), [0, -1, 3]);
+  assert.ok(history.revisions.every(row => !("content" in row)));
+  const path = "history?title=" + encodeURIComponent("새 제목");
+  assert.deepEqual(history.revisions.map(r => r.previous_id), [3, 1, null]);
+  const targeted = await read(path + "&limit=2&rev=1");
+  assert.equal(targeted.total, 3);
+  assert.equal(targeted.offset, 2);
+  assert.equal(targeted.revisions[0].id, 1);
+  assert.equal((await read(path + "&rev=2")).revMissing, true);
+  const titles = await read(path + "&type=title");
+  assert.deepEqual(titles.revisions.map(r => r.id), [3, 1]);
+  assert.equal(titles.revisions[0].moved_from, "이전 제목");
+  const sources = await read(path + "&before=3&include=content");
+  assert.equal(sources.total, 2);
+  assert.deepEqual(sources.revisions.map(r => r.content), ["아온", "아온🌿"]);
 
   // A predecessor outside the 200-row window must still be counted.
   for (let i = 0; i < 201; i++) edit.run("새 제목", "편집본", "2026-01-05");
@@ -90,6 +106,14 @@ async function main() {
   topic.run("서울", "사진 배치", "2026-02-02", "open", "");
   topic.run("한강", "위치", "2026-02-02", "open", "");
   topic.run("한강", "삭제됨", "2026-02-01", "closed", "2026-02-02");
+  const reply = sqlite.prepare(`INSERT INTO discussion_posts (discussion_id, body, author, created_at, is_deleted)
+    VALUES (1, '의견', ?, '2026-02-03', ?)`);
+  reply.run("첫 답글", 0);
+  reply.run("마지막 답글", 0);
+  reply.run("삭제된 답글", 1);
+  const activity = (await read("discussions?title=서울")).discussions;
+  assert.equal(activity.find(row => row.id === 1).last_author, "마지막 답글");
+  assert.equal(activity.find(row => row.id === 2).last_author, "발제자");
   const topics = async query => (await read("discussions?" + new URLSearchParams(query))).discussions.map(row => row.id);
   assert.deepEqual(await topics({}), [2, 1, 4, 3]);
   assert.deepEqual(await topics({ status: "open", sort: "oldest" }), [3, 4, 1]);

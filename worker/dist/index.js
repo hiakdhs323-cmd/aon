@@ -1063,6 +1063,96 @@ function collectIncludeTargets(source) {
   });
   return [...new Set(targets)];
 }
+var wikiNamespaces = /* @__PURE__ */ new Map([
+  ["\uC544\uC628\uC704\uD0A4", ["\uC544\uC628\uC704\uD0A4", "AonWiki"]],
+  ["\uD2C0", ["\uD2C0", "Template"]],
+  ["\uBD84\uB958", ["\uBD84\uB958", "Category"]],
+  ["\uC0AC\uC6A9\uC790", ["\uC0AC\uC6A9\uC790", "User"]],
+  ["\uB3C4\uC6C0\uB9D0", ["\uB3C4\uC6C0\uB9D0", "Help"]],
+  ["\uD30C\uC77C", ["\uD30C\uC77C", "File"]]
+]);
+var namespaceByPrefix = new Map(Array.from(wikiNamespaces).flatMap(([name, aliases]) => aliases.map((alias) => [alias.toLowerCase(), name])));
+function pageNamespace(title) {
+  const colon = title.indexOf(":");
+  return colon > 0 && namespaceByPrefix.get(title.slice(0, colon).toLowerCase()) || "\uBB38\uC11C";
+}
+async function specialPages(env, params, cors) {
+  const type = (params.get("type") || "").trim();
+  const supported = ["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked", "random"];
+  if (!supported.includes(type)) return response({ error: "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uD2B9\uC218 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+  if (type === "blocked") return response({ type, available: false, items: [], total: 0, message: "\uC544\uC628\uC704\uD0A4\uB294 \uCC28\uB2E8 \uB0B4\uC5ED\uC744 \uAE30\uB85D\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." }, 200, cors);
+  const ns = params.get("namespace");
+  const query = (params.get("q") || "").normalize("NFC").trim().slice(0, 100).toLowerCase();
+  const matches = (title) => (!ns || pageNamespace(title) === ns) && (!query || title.toLowerCase().includes(query));
+  const key = (title) => title.normalize("NFC").replace(/^category:/i, "\uBD84\uB958:").toLowerCase();
+  const graph = ["missing", "orphan", "orphan-categories"].includes(type);
+  const needSource = graph || type === "uncategorized";
+  const projection = needSource ? "content" : "length(content) AS characters, substr(ltrim(content), 1, 32) AS prefix";
+  const { results: pages } = await env.DB.prepare(
+    "SELECT title, updated_at, " + projection + " FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000"
+  ).all();
+  const redirect = (page2) => /^#(?:redirect|넘겨주기|리다이렉트)\s+/i.test(page2.prefix || page2.content?.trimStart() || "");
+  const selected = pages.filter((page2) => page2.title !== "\uB300\uBB38" && matches(page2.title));
+  let items;
+  if (graph) {
+    await ensurePageAliasSchema(env);
+    const aliases = (await env.DB.prepare("SELECT alias, title FROM page_aliases LIMIT 10000").all()).results;
+    const targets = new Map(aliases.map((row) => [key(row.alias), key(row.title)]));
+    const existing = new Set(pages.map((page2) => key(page2.title)));
+    const edges = /* @__PURE__ */ new Map(), missing = /* @__PURE__ */ new Map();
+    const connect = (from, to) => {
+      if (!edges.has(from)) edges.set(from, /* @__PURE__ */ new Set());
+      edges.get(from).add(to);
+    };
+    for (const page2 of pages) {
+      const from = key(page2.title);
+      const links = new Set(collectWikiLinkTargets(page2.content));
+      for (const match of page2.content.matchAll(/\[include\(\s*([^,)\n]+)/gi)) links.add(match[1].trim());
+      if (redirect(page2)) links.add(page2.content.trimStart().replace(/^#\S+\s+/, "").split(/[\n#]/)[0].trim());
+      for (const raw of links) {
+        const title = raw.replace(/^category:/i, "\uBD84\uB958:").trim();
+        if (!title || wikiShortcuts.has(title) || /^(?:file|파일|https?):/i.test(title)) continue;
+        const id = key(title === "\uB300\uBB38" ? FRONT_PAGE : title);
+        const to = targets.get(id) || id;
+        if (type === "missing") {
+          if (!existing.has(to) && pageNamespace(title) !== "\uBD84\uB958" && matches(title)) {
+            const item = missing.get(to) || { title, count: 0, source: page2.title };
+            item.count++;
+            missing.set(to, item);
+          }
+        } else if (type === "orphan-categories") {
+          if (from.startsWith("\uBD84\uB958:") && to.startsWith("\uBD84\uB958:")) connect(to, from);
+        } else connect(from, to);
+      }
+    }
+    if (type === "missing") {
+      items = [...missing.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "ko"));
+    } else {
+      const categories = type === "orphan-categories";
+      const reachable = /* @__PURE__ */ new Set([key(categories ? "\uBD84\uB958:\uBD84\uB958" : FRONT_PAGE)]);
+      for (const page2 of reachable) for (const child of edges.get(page2) || []) reachable.add(child);
+      items = selected.filter((page2) => pageNamespace(page2.title) === "\uBD84\uB958" === categories && !reachable.has(key(page2.title)));
+    }
+  } else if (type === "uncategorized") {
+    items = selected.filter((page2) => !redirect(page2) && pageNamespace(page2.title) !== "\uBD84\uB958" && !/\[\[(?:분류|category):/i.test(page2.content));
+  } else {
+    items = selected.filter((page2) => !redirect(page2));
+    if (type === "old") items.sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+    if (type === "short" || type === "long") items.sort((a, b) => (a.characters - b.characters) * (type === "short" ? 1 : -1));
+    if (type === "random") {
+      for (let i = 0; i < Math.min(items.length, 20); i++) {
+        const j = i + Math.floor(Math.random() * (items.length - i));
+        [items[i], items[j]] = [items[j], items[i]];
+      }
+      items = items.slice(0, 20);
+    }
+  }
+  const total = items.length;
+  const limit = Math.min(500, Math.max(1, parseInt(params.get("limit"), 10) || 500));
+  const page = Math.min(Math.ceil(total / limit) || 1, Math.max(1, parseInt(params.get("page"), 10) || 1));
+  const rows = items.slice((page - 1) * limit, page * limit).map(({ title, updated_at, characters, count, source }) => ({ title, updated_at, characters, count, source }));
+  return response({ type, available: true, total, items: rows, page, limit }, 200, cors);
+}
 function collectWikiLinkTargets(source) {
   const targets = /* @__PURE__ */ new Set();
   const text = String(source || "");
@@ -2463,7 +2553,11 @@ var index_default = {
         const where = conditions.join(" AND ");
         const order = url.searchParams.get("sort") === "oldest" ? "last_post_at ASC, id ASC" : "last_post_at DESC, id DESC";
         const [items, count] = await Promise.all([
-          env.DB.prepare("SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status FROM discussions WHERE " + where + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
+          env.DB.prepare(`SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status,
+            COALESCE((SELECT p.author FROM discussion_posts p
+              WHERE p.discussion_id = discussions.id AND p.is_deleted = 0
+              ORDER BY p.id DESC LIMIT 1), author) AS last_author
+            FROM discussions WHERE ` + where + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM discussions WHERE " + where).bind(...values).first()
         ]);
         return response({ discussions: items.results || [], total: Number(count?.total || 0), limit, offset, pageTitle, query, status }, 200, cors);
@@ -2596,105 +2690,60 @@ var index_default = {
         return response({ ok: true, id }, 200, cors);
       }
       if (url.pathname === "/api/special-pages" && request.method === "GET") {
-        const type = String(url.searchParams.get("type") || "").trim();
-        const supported = /* @__PURE__ */ new Set(["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked"]);
-        if (!supported.has(type)) return response({ error: "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uD2B9\uC218 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
-        if (type === "blocked") return response({ type, available: false, items: [], total: 0, message: "\uD604\uC7AC AonWiki\uC5D0\uB294 \uD68C\uC6D0 \uCC28\uB2E8 \uC774\uB825\uC744 \uAE30\uB85D\uD558\uB294 \uAE30\uB2A5\uC774 \uC5F0\uACB0\uB418\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." }, 200, cors);
-        const result = await env.DB.prepare("SELECT title, content, updated_at FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
-        const pages = (result.results || []).map((page) => ({
-          title: String(page.title || ""),
-          content: String(page.content || ""),
-          updated_at: String(page.updated_at || "")
-        }));
-        const pageByKey = new Map(pages.map((page) => [page.title.toLocaleLowerCase(), page]));
-        const inbound = /* @__PURE__ */ new Map();
-        const missing = /* @__PURE__ */ new Map();
-        const categoryReferences = /* @__PURE__ */ new Set();
-        const categoryPattern = /\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi;
-        for (const page of pages) {
-          for (const match of page.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-            const target = String(match[1] || "").split("|")[0].split("#")[0].trim();
-            if (!target || wikiShortcuts.has(target)) continue;
-            const key = target.toLocaleLowerCase();
-            inbound.set(key, (inbound.get(key) || 0) + 1);
-            if (/^(?:분류|category):/i.test(target)) {
-              const category = target.replace(/^(?:분류|category):/i, "").trim().toLocaleLowerCase();
-              if (category) categoryReferences.add(category);
-            } else if (!pageByKey.has(key) && !/^(?:파일|file):/i.test(target) && target !== page.title) {
-              const item = missing.get(key) || { title: target, count: 0, source: page.title };
-              item.count++;
-              missing.set(key, item);
-            }
-          }
-          for (const match of page.content.matchAll(categoryPattern)) {
-            const category = String(match[1] || "").trim().toLocaleLowerCase();
-            if (category) categoryReferences.add(category);
-          }
-        }
-        const regular = pages.filter((page) => page.title !== "\uB300\uBB38" && !/^(?:분류|category):/i.test(page.title));
-        let items = [];
-        let description = "";
-        if (type === "missing") {
-          description = "\uB2E4\uB978 \uBB38\uC11C\uC5D0\uC11C \uB9C1\uD06C\uD558\uACE0 \uC788\uC9C0\uB9CC \uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
-          items = [...missing.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "ko"));
-        } else if (type === "orphan") {
-          description = "\uB2E4\uB978 \uBB38\uC11C\uC5D0\uC11C \uB0B4\uBD80 \uB9C1\uD06C\uB85C \uCC38\uC870\uB418\uC9C0 \uC54A\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
-          items = regular.filter((page) => !inbound.has(page.title.toLocaleLowerCase())).map((page) => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "orphan-categories") {
-          description = "\uC5B4\uB5A4 \uBB38\uC11C\uC5D0\uC11C\uB3C4 \uBD84\uB958 \uB9C1\uD06C\uB85C \uCC38\uC870\uD558\uC9C0 \uC54A\uB294 \uBD84\uB958\uC785\uB2C8\uB2E4.";
-          items = pages.filter((page) => /^(?:분류|category):/i.test(page.title)).filter((page) => {
-            const name = page.title.replace(/^(?:분류|category):/i, "").toLocaleLowerCase();
-            return !categoryReferences.has(name);
-          }).map((page) => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "uncategorized") {
-          description = "\uBD84\uB958 \uB9C1\uD06C\uAC00 \uD558\uB098\uB3C4 \uB4F1\uB85D\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
-          items = regular.filter((page) => !/\[\[(?:분류|category):/i.test(page.content)).map((page) => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "old") {
-          description = "\uCD5C\uADFC \uC218\uC815 \uC2DC\uAC01\uC774 \uC624\uB798\uB41C \uBB38\uC11C\uBD80\uD130 \uD45C\uC2DC\uD569\uB2C8\uB2E4.";
-          items = [...regular].sort((a, b) => (Date.parse(a.updated_at) || 0) - (Date.parse(b.updated_at) || 0)).map((page) => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "short") {
-          description = "\uBCF8\uBB38 \uC6D0\uBB38\uC774 200\uC790 \uC774\uD558\uC778 \uBB38\uC11C\uC785\uB2C8\uB2E4. \uB098\uBB34\uB9C8\uD06C \uAE30\uD638\uC640 \uACF5\uBC31\uB3C4 \uAE00\uC790 \uC218\uC5D0 \uD3EC\uD568\uB429\uB2C8\uB2E4.";
-          items = regular.filter((page) => page.content.trim().length <= 200).map((page) => ({ title: page.title, characters: page.content.length, updated_at: page.updated_at })).sort((a, b) => a.characters - b.characters);
-        } else if (type === "long") {
-          description = "\uBCF8\uBB38 \uC6D0\uBB38\uC774 10,000\uC790 \uC774\uC0C1\uC778 \uBB38\uC11C\uC785\uB2C8\uB2E4. \uB098\uBB34\uB9C8\uD06C \uAE30\uD638\uC640 \uACF5\uBC31\uB3C4 \uAE00\uC790 \uC218\uC5D0 \uD3EC\uD568\uB429\uB2C8\uB2E4.";
-          items = regular.filter((page) => page.content.length >= 1e4).map((page) => ({ title: page.title, characters: page.content.length, updated_at: page.updated_at })).sort((a, b) => b.characters - a.characters);
-        }
-        const total = items.length;
-        return response({ type, available: true, description, total, items: items.slice(0, 500) }, 200, cors);
+        return await specialPages(env, url.searchParams, cors);
       }
       if (url.pathname === "/api/page-index" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT title FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
         return response({ pages: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/pages" && request.method === "GET") {
-        const q = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 100);
-        const requestedScope = url.searchParams.get("scope");
-        const scope = requestedScope === "title" || requestedScope === "files" ? requestedScope : "all";
+        const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 100);
+        const phrase = /^"(.+)"$/.exec(query)?.[1]?.trim();
+        const q = phrase || query;
+        const requestedScope = url.searchParams.get("scope") || url.searchParams.get("target");
+        const namespaces = wikiNamespaces;
+        const ns = url.searchParams.get("namespace");
+        const namespace = ns === "\uBB38\uC11C" || namespaces.has(ns) ? ns : "";
+        const scope = namespace === "\uD30C\uC77C" ? "files" : ["title", "files", "content", "raw"].includes(requestedScope) ? requestedScope : "all";
         const createdAfter = String(url.searchParams.get("created_after") || "").slice(0, 40);
         const limit = Math.min(50, Math.max(5, Number.parseInt(url.searchParams.get("limit") || "25", 10) || 25));
-        const pageOffset = Math.min(1e5, Math.max(0, Number.parseInt(url.searchParams.get("page_offset") || "0", 10) || 0));
-        const fileOffset = Math.min(1e5, Math.max(0, Number.parseInt(url.searchParams.get("file_offset") || "0", 10) || 0));
+        const numbered = url.searchParams.has("page");
+        const pageNumber = Math.min(5e3, Math.max(1, Number.parseInt(url.searchParams.get("page"), 10) || 1));
+        const pageOffset = numbered ? (pageNumber - 1) * limit : Math.min(1e5, Math.max(0, Number.parseInt(url.searchParams.get("page_offset") || "0", 10) || 0));
+        let fileOffset = Math.min(1e5, Math.max(0, Number.parseInt(url.searchParams.get("file_offset") || "0", 10) || 0));
         let result;
         if (q) {
-          const terms = [...new Set(q.split(/\s+/).map((value) => value.trim()).filter(Boolean))].slice(0, 6);
+          const terms = phrase ? [phrase] : [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, 6);
           const escapeLike = (value) => String(value).replace(/[!%_]/g, (character) => "!" + character);
           const patterns = terms.map((term) => "%" + escapeLike(term) + "%");
           const compact = q.replace(/\s+/g, "");
           const compactPattern = "%" + escapeLike(compact) + "%";
           const compactPrefix = escapeLike(compact) + "%";
           const shouldSearchPages = scope !== "files";
-          const shouldSearchFiles = scope !== "title";
+          const shouldSearchFiles = scope === "files" || scope === "all" && !namespace;
+          const contentOnly = scope === "content" || scope === "raw";
           const titleWords = terms.map(() => "title LIKE ? ESCAPE '!'").join(" AND ");
           const pageWords = scope === "title" ? titleWords : terms.map(
-            () => "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
+            () => contentOnly ? "content LIKE ? ESCAPE '!'" : "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
           ).join(" AND ");
-          const pageCondition = "(" + pageWords + ") OR replace(title, ' ', '') LIKE ? ESCAPE '!'";
-          const pageParameters = [...patterns.flatMap((pattern) => scope === "title" ? [pattern] : [pattern, pattern]), compactPattern];
+          let pageCondition = "(" + pageWords + ")";
+          const pageParameters = patterns.flatMap((pattern) => scope === "all" ? [pattern, pattern] : [pattern]);
+          if (!phrase && !contentOnly) {
+            pageCondition = "(" + pageCondition + " OR replace(title, ' ', '') LIKE ? ESCAPE '!')";
+            pageParameters.push(compactPattern);
+          }
+          if (namespace && shouldSearchPages) {
+            const primary = namespace === "\uBB38\uC11C";
+            const prefixes = primary ? [...namespaces.values()].flat() : namespaces.get(namespace);
+            pageCondition += (primary ? " AND NOT (" : " AND (") + prefixes.map(() => "title LIKE ?").join(" OR ") + ")";
+            pageParameters.push(...prefixes.map((prefix) => prefix + ":%"));
+          }
           const fileWords = terms.map(
             () => "(filename LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND image_aliases.alias LIKE ? ESCAPE '!'))"
           ).join(" AND ");
-          const fileCondition = "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
-          const fileParameters = [...patterns.flatMap((pattern) => [pattern, pattern]), compactPattern, compactPattern];
+          const fileCondition = phrase ? fileWords : "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
+          const fileParameters = patterns.flatMap((pattern) => [pattern, pattern]);
+          if (!phrase) fileParameters.push(compactPattern, compactPattern);
           const rankName = (column) => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
           const rankParameters = [q, compact, compactPrefix, compactPattern];
           const makeSnippet = (source, titleMatch) => {
@@ -2705,6 +2754,11 @@ var index_default = {
               return positions.length ? Math.min(...positions) : 0;
             };
             const offset = titleMatch ? 0 : Math.max(0, firstMatch(source) - 750);
+            if (scope === "raw") {
+              const start2 = Math.max(0, firstMatch(source) - 78);
+              const end2 = start2 + 230;
+              return (start2 ? "\u2026" : "") + source.slice(start2, end2) + (end2 < source.length ? "\u2026" : "");
+            }
             const excerpt = source.slice(offset, offset + 2048).replace(/^\s*(?:={1,6}.+?={1,6}|-{4,}|##.*)$/gm, " ").replace(/\[br\]/gi, " ").replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1");
             const plain = namuSourceToPreviewText(excerpt);
             if (!plain) return "";
@@ -2727,7 +2781,7 @@ var index_default = {
             pages = (rows.results || []).map((page) => {
               const title = String(page.title || "");
               const titleLower = title.toLocaleLowerCase("ko-KR");
-              const titleMatch = titleLower.replace(/ /g, "").includes(compact.toLocaleLowerCase("ko-KR")) || terms.every((term) => titleLower.includes(term.toLocaleLowerCase("ko-KR")));
+              const titleMatch = !contentOnly && (!phrase && titleLower.replace(/ /g, "").includes(compact.toLocaleLowerCase("ko-KR")) || terms.every((term) => titleLower.includes(term.toLocaleLowerCase("ko-KR"))));
               return {
                 title,
                 created_at: page.created_at,
@@ -2740,17 +2794,33 @@ var index_default = {
           let fileTotal = 0;
           let files = [];
           if (shouldSearchFiles) {
+            if (numbered) fileOffset = Math.max(0, pageOffset - pageTotal);
+            const fileLimit = numbered ? limit - pages.length : limit;
             await ensureImageSchema(env);
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM images WHERE " + fileCondition).bind(...fileParameters).first(),
               env.DB.prepare(
                 "SELECT id, filename, content_type, created_at, (SELECT GROUP_CONCAT(alias, ' \xB7 ') FROM image_aliases WHERE image_aliases.image_id = images.id) AS aliases FROM images WHERE " + fileCondition + " ORDER BY " + rankName("filename") + "ELSE 4 END, created_at DESC, filename COLLATE NOCASE, id LIMIT ? OFFSET ?"
-              ).bind(...fileParameters, ...rankParameters, limit, fileOffset).all()
+              ).bind(...fileParameters, ...rankParameters, fileLimit, fileOffset).all()
             ]);
             fileTotal = Number(count?.total || 0);
             files = rows.results || [];
           }
           const total = pageTotal + fileTotal;
+          let directTitle = null;
+          if (shouldSearchPages && url.searchParams.get("resolve") === "1") {
+            const prefixes = namespaces.get(namespace);
+            const wanted = prefixes && !prefixes.some((prefix) => q.toLowerCase().startsWith(prefix.toLowerCase() + ":")) ? namespace + ":" + q : q;
+            const key = (value) => value.toLocaleLowerCase("ko-KR").replace(/\s/g, "");
+            directTitle = pages.find((page) => page.title === wanted)?.title;
+            if (!directTitle) {
+              await ensurePageAliasSchema(env);
+              const match = await env.DB.prepare(
+                "SELECT title FROM pages WHERE title = ? UNION ALL SELECT p.title FROM page_aliases a JOIN pages p ON p.title = a.title WHERE a.alias = ? COLLATE NOCASE LIMIT 1"
+              ).bind(wanted, wanted).first();
+              directTitle = match?.title || pages.find((page) => key(page.title) === key(wanted))?.title || null;
+            }
+          }
           const pagesHasMore = pageTotal > pageOffset + pages.length;
           const filesHasMore = fileTotal > fileOffset + files.length;
           return response({
@@ -2760,6 +2830,7 @@ var index_default = {
             page_total: pageTotal,
             file_total: fileTotal,
             scope,
+            direct_title: directTitle,
             limit,
             page_offset: pageOffset,
             file_offset: fileOffset,
@@ -2782,18 +2853,35 @@ var index_default = {
         }
         if (url.searchParams.get("details") === "1") {
           await ensurePageAliasSchema(env);
+          const requested = url.searchParams.get("type");
+          const type = ["new", "move", "restore", "edit"].includes(requested) ? requested : "all";
+          const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
           const result2 = await env.DB.prepare(`
-            SELECT r.id, r.title, r.editor, r.created_at, r.summary,
-                   prev.id AS previous_id, length(r.content) - coalesce(length(prev.content), 0) AS delta,
-                   (SELECT a.alias FROM page_aliases a
-                     WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
-              FROM revisions r
-              LEFT JOIN revisions prev ON prev.id = (
-                SELECT p.id FROM revisions p
-                 WHERE p.title = r.title AND p.id < r.id ORDER BY p.id DESC LIMIT 1
-              )
-             ORDER BY r.id DESC LIMIT 200
-          `).all();
+            WITH metadata AS (
+              SELECT r.id, r.title, r.editor, r.created_at, r.summary,
+                     (SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
+                       ORDER BY p.id DESC LIMIT 1) AS previous_id,
+                     (SELECT a.alias FROM page_aliases a
+                       WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                FROM revisions r
+               WHERE (?1 = '' OR r.editor = ?1)
+            ), typed AS (
+              SELECT metadata.*, CASE
+                WHEN moved_from IS NOT NULL THEN 'move'
+                WHEN previous_id IS NULL THEN 'new'
+                WHEN summary = '\uC774\uC804 \uBC84\uC804 #' || CAST(substr(summary, 8) AS INTEGER) || ' \uBCF5\uC6D0' THEN 'restore'
+                ELSE 'edit' END AS change_type
+              FROM metadata
+            ), matches AS (
+              SELECT * FROM typed WHERE (?2 = 'all' OR change_type = ?2)
+               ORDER BY id DESC LIMIT 200
+            )
+            SELECT m.*, length(r.content) - coalesce(length(prev.content), 0) AS delta
+              FROM matches m
+              JOIN revisions r ON r.id = m.id
+              LEFT JOIN revisions prev ON prev.id = m.previous_id
+             ORDER BY m.id DESC
+          `).bind(editor, type).all();
           return response({ changes: result2.results || [] }, 200, cors);
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions ORDER BY id DESC LIMIT 200").all();
@@ -3044,6 +3132,10 @@ var index_default = {
         const authenticatedUser = await currentUser(request, env);
         const user = authenticatedUser || anonymousEditorIdentity(request);
         const editPermission = page ? await checkPageEditPermission(env, user, page.title) : null;
+        if (page && url.searchParams.get("revision") === "1") {
+          const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
+          if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
+        }
         return response({ page: page ? { ...page, protectionLevel: protection?.level || "none", protectionReason: protection?.reason || "", protectedBy: protection?.protected_by || "", protectionUpdatedAt: protection?.updated_at || "", canEdit: !editPermission, editDeniedReason: editPermission?.error || "", official: Boolean(official), officialMarkedBy: official?.marked_by || "", officialUpdatedAt: official?.updated_at || "" } : null }, 200, cors);
       }
       if (url.pathname === "/api/history" && request.method === "GET") {
@@ -3054,10 +3146,45 @@ var index_default = {
         if (!(columns.results || []).some((column) => column.name === "summary")) {
           await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
         }
-        const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 50").bind(title).all();
+        await ensurePageAliasSchema(env);
+        const params = url.searchParams;
+        const number = (key, fallback = 0) => {
+          const value = Number(params.get(key));
+          return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+        };
+        const withSource = params.get("include") === "content";
+        const limit = Math.min(withSource ? 10 : 50, number("limit", 50));
+        const rev = number("rev");
+        const before = number("before", Number.MAX_SAFE_INTEGER);
+        const historySql = `
+          WITH sequence AS (
+            SELECT r.id, LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
+                   (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
+                    AND a.created_at = r.created_at LIMIT 1) AS moved_from
+            FROM revisions r WHERE r.title = ? AND r.id <= ?
+          ), filtered AS (
+            SELECT * FROM sequence WHERE ? = 0 OR previous_id IS NULL OR moved_from IS NOT NULL
+          )`;
+        const args = [title, before, params.get("type") === "title" ? 1 : 0];
+        const counts = await env.DB.prepare(historySql + `
+          SELECT count(*) AS total, count(CASE WHEN id > ? THEN 1 END) AS newer,
+                 count(CASE WHEN id = ? THEN 1 END) AS found FROM filtered
+        `).bind(...args, rev, rev).first();
+        const total = counts.total;
+        const revMissing = Boolean(rev && !counts.found);
+        const requested = rev ? revMissing ? 0 : Math.floor(counts.newer / limit) * limit : number("offset");
+        const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
+        const result = await env.DB.prepare(historySql + `
+          SELECT r.id, r.title, r.editor, r.created_at, r.summary, f.previous_id, f.moved_from,
+                 length(r.content) - coalesce(length(prev.content), 0) AS delta
+                 ${withSource ? ", r.content" : ""}
+          FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?) f
+          JOIN revisions r ON r.id = f.id
+          LEFT JOIN revisions prev ON prev.id = f.previous_id ORDER BY r.id DESC
+        `).bind(...args, limit, offset).all();
         const viewer = await currentUser(request, env);
         const canRestore = Boolean(viewer) && !await checkPageEditPermission(env, viewer, title);
-        return response({ revisions: result.results || [], canRestore }, 200, cors);
+        return response({ revisions: result.results || [], canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));

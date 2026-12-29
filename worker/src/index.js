@@ -598,6 +598,97 @@ function collectCategoryTargets(source) {
   }
   return targets;
 }
+const wikiNamespaces = new Map([
+  ["아온위키", ["아온위키", "AonWiki"]], ["틀", ["틀", "Template"]], ["분류", ["분류", "Category"]],
+  ["사용자", ["사용자", "User"]], ["도움말", ["도움말", "Help"]], ["파일", ["파일", "File"]]
+]);
+const namespaceByPrefix = new Map(Array.from(wikiNamespaces).flatMap(([name, aliases]) =>
+  aliases.map(alias => [alias.toLowerCase(), name])));
+function pageNamespace(title) {
+  const colon = title.indexOf(":");
+  return colon > 0 && namespaceByPrefix.get(title.slice(0, colon).toLowerCase()) || "문서";
+}
+
+async function specialPages(env, params, cors) {
+  const type = (params.get("type") || "").trim();
+  const supported = ["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked", "random"];
+  if (!supported.includes(type)) return response({ error: "지원하지 않는 특수 문서입니다." }, 400, cors);
+  if (type === "blocked") return response({ type, available: false, items: [], total: 0, message: "아온위키는 차단 내역을 기록하지 않습니다." }, 200, cors);
+  const ns = params.get("namespace");
+  const query = (params.get("q") || "").normalize("NFC").trim().slice(0, 100).toLowerCase();
+  const matches = title => (!ns || (pageNamespace(title) === ns)) && (!query || title.toLowerCase().includes(query));
+  const key = title => title.normalize("NFC").replace(/^category:/i, "분류:").toLowerCase();
+  const graph = ["missing", "orphan", "orphan-categories"].includes(type);
+  const needSource = graph || type === "uncategorized";
+  const projection = needSource ? "content" : "length(content) AS characters, substr(ltrim(content), 1, 32) AS prefix";
+  const { results: pages } = await env.DB.prepare(
+    "SELECT title, updated_at, " + projection + " FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000"
+  ).all();
+  const redirect = page => /^#(?:redirect|넘겨주기|리다이렉트)\s+/i.test(page.prefix || page.content?.trimStart() || "");
+  const selected = pages.filter(page => page.title !== "대문" && matches(page.title));
+  let items;
+  if (graph) {
+    await ensurePageAliasSchema(env);
+    const aliases = (await env.DB.prepare("SELECT alias, title FROM page_aliases LIMIT 10000").all()).results;
+    const targets = new Map(aliases.map(row => [key(row.alias), key(row.title)]));
+    const existing = new Set(pages.map(page => key(page.title)));
+    const edges = new Map(), missing = new Map();
+    const connect = (from, to) => {
+      if (!edges.has(from)) edges.set(from, new Set());
+      edges.get(from).add(to);
+    };
+    for (const page of pages) {
+      const from = key(page.title);
+      const links = new Set(collectWikiLinkTargets(page.content));
+      for (const match of page.content.matchAll(/\[include\(\s*([^,)\n]+)/gi)) links.add(match[1].trim());
+      if (redirect(page)) links.add(page.content.trimStart().replace(/^#\S+\s+/, "").split(/[\n#]/)[0].trim());
+      for (const raw of links) {
+        const title = raw.replace(/^category:/i, "분류:").trim();
+        if (!title || wikiShortcuts.has(title) || /^(?:file|파일|https?):/i.test(title)) continue;
+        const id = key(title === "대문" ? FRONT_PAGE : title);
+        const to = targets.get(id) || id;
+        if (type === "missing") {
+          if (!existing.has(to) && pageNamespace(title) !== "분류" && matches(title)) {
+            const item = missing.get(to) || { title, count: 0, source: page.title };
+            item.count++;
+            missing.set(to, item);
+          }
+        } else if (type === "orphan-categories") {
+          if (from.startsWith("분류:") && to.startsWith("분류:")) connect(to, from);
+        } else connect(from, to);
+      }
+    }
+    if (type === "missing") {
+      items = [...missing.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "ko"));
+    } else {
+      // A cycle with no path from the root is still isolated.
+      const categories = type === "orphan-categories";
+      const reachable = new Set([key(categories ? "분류:분류" : FRONT_PAGE)]);
+      for (const page of reachable) for (const child of edges.get(page) || []) reachable.add(child);
+      items = selected.filter(page => (pageNamespace(page.title) === "분류") === categories && !reachable.has(key(page.title)));
+    }
+  } else if (type === "uncategorized") {
+    items = selected.filter(page => !redirect(page) && pageNamespace(page.title) !== "분류" && !/\[\[(?:분류|category):/i.test(page.content));
+  } else {
+    items = selected.filter(page => !redirect(page));
+    if (type === "old") items.sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+    if (type === "short" || type === "long") items.sort((a, b) => (a.characters - b.characters) * (type === "short" ? 1 : -1));
+    if (type === "random") {
+      for (let i = 0; i < Math.min(items.length, 20); i++) {
+        const j = i + Math.floor(Math.random() * (items.length - i));
+        [items[i], items[j]] = [items[j], items[i]];
+      }
+      items = items.slice(0, 20);
+    }
+  }
+  const total = items.length;
+  const limit = Math.min(500, Math.max(1, parseInt(params.get("limit"), 10) || 500));
+  const page = Math.min(Math.ceil(total / limit) || 1, Math.max(1, parseInt(params.get("page"), 10) || 1));
+  const rows = items.slice((page - 1) * limit, page * limit).map(({title, updated_at, characters, count, source}) =>
+    ({title, updated_at, characters, count, source}));
+  return response({ type, available: true, total, items: rows, page, limit }, 200, cors);
+}
+
 function collectWikiLinkTargets(source) {
   const targets = new Set();
   const text = String(source || "");
@@ -2191,7 +2282,11 @@ export default {
         const order = url.searchParams.get("sort") === "oldest"
           ? "last_post_at ASC, id ASC" : "last_post_at DESC, id DESC";
         const [items, count] = await Promise.all([
-          env.DB.prepare("SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status FROM discussions WHERE " + where + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
+          env.DB.prepare(`SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status,
+            COALESCE((SELECT p.author FROM discussion_posts p
+              WHERE p.discussion_id = discussions.id AND p.is_deleted = 0
+              ORDER BY p.id DESC LIMIT 1), author) AS last_author
+            FROM discussions WHERE ` + where + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM discussions WHERE " + where).bind(...values).first()
         ]);
         return response({ discussions: items.results || [], total: Number(count?.total || 0), limit, offset, pageTitle, query, status }, 200, cors);
@@ -2325,106 +2420,64 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
       }
 
       if (url.pathname === "/api/special-pages" && request.method === "GET") {
-        const type = String(url.searchParams.get("type") || "").trim();
-        const supported = new Set(["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked"]);
-        if (!supported.has(type)) return response({ error: "지원하지 않는 특수 문서입니다." }, 400, cors);
-        if (type === "blocked") return response({ type, available: false, items: [], total: 0, message: "현재 AonWiki에는 회원 차단 이력을 기록하는 기능이 연결되어 있지 않습니다." }, 200, cors);
-        const result = await env.DB.prepare("SELECT title, content, updated_at FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
-        const pages = (result.results || []).map(page => ({
-          title: String(page.title || ""),
-          content: String(page.content || ""),
-          updated_at: String(page.updated_at || "")
-        }));
-        const pageByKey = new Map(pages.map(page => [page.title.toLocaleLowerCase(), page]));
-        const inbound = new Map();
-        const missing = new Map();
-        const categoryReferences = new Set();
-        const categoryPattern = /\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi;
-        for (const page of pages) {
-          for (const match of page.content.matchAll(/\[\[([^\]]+)\]\]/g)) {
-            const target = String(match[1] || "").split("|")[0].split("#")[0].trim();
-            if (!target || wikiShortcuts.has(target)) continue;
-            const key = target.toLocaleLowerCase();
-            inbound.set(key, (inbound.get(key) || 0) + 1);
-            if (/^(?:분류|category):/i.test(target)) {
-              const category = target.replace(/^(?:분류|category):/i, "").trim().toLocaleLowerCase();
-              if (category) categoryReferences.add(category);
-            } else if (!pageByKey.has(key) && !/^(?:파일|file):/i.test(target) && target !== page.title) {
-              const item = missing.get(key) || { title: target, count: 0, source: page.title };
-              item.count++;
-              missing.set(key, item);
-            }
-          }
-          for (const match of page.content.matchAll(categoryPattern)) {
-            const category = String(match[1] || "").trim().toLocaleLowerCase();
-            if (category) categoryReferences.add(category);
-          }
-        }
-        const regular = pages.filter(page => page.title !== "대문" && !/^(?:분류|category):/i.test(page.title));
-        let items = [];
-        let description = "";
-        if (type === "missing") {
-          description = "다른 문서에서 링크하고 있지만 아직 작성되지 않은 문서입니다.";
-          items = [...missing.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, "ko"));
-        } else if (type === "orphan") {
-          description = "다른 문서에서 내부 링크로 참조되지 않는 문서입니다.";
-          items = regular.filter(page => !inbound.has(page.title.toLocaleLowerCase())).map(page => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "orphan-categories") {
-          description = "어떤 문서에서도 분류 링크로 참조하지 않는 분류입니다.";
-          items = pages.filter(page => /^(?:분류|category):/i.test(page.title)).filter(page => {
-            const name = page.title.replace(/^(?:분류|category):/i, "").toLocaleLowerCase();
-            return !categoryReferences.has(name);
-          }).map(page => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "uncategorized") {
-          description = "분류 링크가 하나도 등록되지 않은 문서입니다.";
-          items = regular.filter(page => !/\[\[(?:분류|category):/i.test(page.content)).map(page => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "old") {
-          description = "최근 수정 시각이 오래된 문서부터 표시합니다.";
-          items = [...regular].sort((a, b) => (Date.parse(a.updated_at) || 0) - (Date.parse(b.updated_at) || 0)).map(page => ({ title: page.title, updated_at: page.updated_at }));
-        } else if (type === "short") {
-          description = "본문 원문이 200자 이하인 문서입니다. 나무마크 기호와 공백도 글자 수에 포함됩니다.";
-          items = regular.filter(page => page.content.trim().length <= 200).map(page => ({ title: page.title, characters: page.content.length, updated_at: page.updated_at })).sort((a, b) => a.characters - b.characters);
-        } else if (type === "long") {
-          description = "본문 원문이 10,000자 이상인 문서입니다. 나무마크 기호와 공백도 글자 수에 포함됩니다.";
-          items = regular.filter(page => page.content.length >= 10000).map(page => ({ title: page.title, characters: page.content.length, updated_at: page.updated_at })).sort((a, b) => b.characters - a.characters);
-        }
-        const total = items.length;
-        return response({ type, available: true, description, total, items: items.slice(0, 500) }, 200, cors);
+        return await specialPages(env, url.searchParams, cors);
       }
       if (url.pathname === "/api/page-index" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT title FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
         return response({ pages: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/pages" && request.method === "GET") {
-        const q = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 100);
-        const requestedScope = url.searchParams.get("scope");
-        const scope = requestedScope === "title" || requestedScope === "files" ? requestedScope : "all";
+        const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 100);
+        const phrase = /^"(.+)"$/.exec(query)?.[1]?.trim();
+        const q = phrase || query;
+        const requestedScope = url.searchParams.get("scope") || url.searchParams.get("target");
+        const namespaces = wikiNamespaces;
+        const ns = url.searchParams.get("namespace");
+        const namespace = ns === "문서" || namespaces.has(ns) ? ns : "";
+        const scope = namespace === "파일" ? "files" :
+          ["title", "files", "content", "raw"].includes(requestedScope) ? requestedScope : "all";
         const createdAfter = String(url.searchParams.get("created_after") || "").slice(0, 40);
         const limit = Math.min(50, Math.max(5, Number.parseInt(url.searchParams.get("limit") || "25", 10) || 25));
-        const pageOffset = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("page_offset") || "0", 10) || 0));
-        const fileOffset = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("file_offset") || "0", 10) || 0));
+        // Numbered results form one list. Existing API clients may still page each collection independently.
+        const numbered = url.searchParams.has("page");
+        const pageNumber = Math.min(5000, Math.max(1, Number.parseInt(url.searchParams.get("page"), 10) || 1));
+        const pageOffset = numbered ? (pageNumber - 1) * limit :
+          Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("page_offset") || "0", 10) || 0));
+        let fileOffset = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("file_offset") || "0", 10) || 0));
         let result;
         if (q) {
-          const terms = [...new Set(q.split(/\s+/).map(value => value.trim()).filter(Boolean))].slice(0, 6);
+          const terms = phrase ? [phrase] : [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, 6);
           const escapeLike = value => String(value).replace(/[!%_]/g, character => "!" + character);
           const patterns = terms.map(term => "%" + escapeLike(term) + "%");
           const compact = q.replace(/\s+/g, "");
           const compactPattern = "%" + escapeLike(compact) + "%";
           const compactPrefix = escapeLike(compact) + "%";
           const shouldSearchPages = scope !== "files";
-          const shouldSearchFiles = scope !== "title";
+          const shouldSearchFiles = scope === "files" || (scope === "all" && !namespace);
+          const contentOnly = scope === "content" || scope === "raw";
           const titleWords = terms.map(() => "title LIKE ? ESCAPE '!'").join(" AND ");
-          const pageWords = scope === "title" ? titleWords : terms.map(() =>
-            "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
+          const pageWords = scope === "title" ? titleWords : terms.map(() => contentOnly
+            ? "content LIKE ? ESCAPE '!'" : "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
           ).join(" AND ");
-          const pageCondition = "(" + pageWords + ") OR replace(title, ' ', '') LIKE ? ESCAPE '!'";
-          const pageParameters = [...patterns.flatMap(pattern => scope === "title" ? [pattern] : [pattern, pattern]), compactPattern];
+          let pageCondition = "(" + pageWords + ")";
+          const pageParameters = patterns.flatMap(pattern => scope === "all" ? [pattern, pattern] : [pattern]);
+          if (!phrase && !contentOnly) {
+            pageCondition = "(" + pageCondition + " OR replace(title, ' ', '') LIKE ? ESCAPE '!')";
+            pageParameters.push(compactPattern);
+          }
+          if (namespace && shouldSearchPages) {
+            const primary = namespace === "문서";
+            const prefixes = primary ? [...namespaces.values()].flat() : namespaces.get(namespace);
+            pageCondition += (primary ? " AND NOT (" : " AND (") + prefixes.map(() => "title LIKE ?").join(" OR ") + ")";
+            pageParameters.push(...prefixes.map(prefix => prefix + ":%"));
+          }
           const fileWords = terms.map(() =>
             "(filename LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND image_aliases.alias LIKE ? ESCAPE '!'))"
           ).join(" AND ");
-          const fileCondition = "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS " +
+          const fileCondition = phrase ? fileWords : "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS " +
             "(SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
-          const fileParameters = [...patterns.flatMap(pattern => [pattern, pattern]), compactPattern, compactPattern];
+          const fileParameters = patterns.flatMap(pattern => [pattern, pattern]);
+          if (!phrase) fileParameters.push(compactPattern, compactPattern);
           // Rank before applying the offset so suggestions and later result pages agree.
           const rankName = column => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 " +
             "WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 " +
@@ -2440,6 +2493,11 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
               return positions.length ? Math.min(...positions) : 0;
             };
             const offset = titleMatch ? 0 : Math.max(0, firstMatch(source) - 750);
+            if (scope === "raw") {
+              const start = Math.max(0, firstMatch(source) - 78);
+              const end = start + 230;
+              return (start ? "…" : "") + source.slice(start, end) + (end < source.length ? "…" : "");
+            }
             const excerpt = source.slice(offset, offset + 2048)
               .replace(/^\s*(?:={1,6}.+?={1,6}|-{4,}|##.*)$/gm, " ")
               .replace(/\[br\]/gi, " ")
@@ -2468,8 +2526,8 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
             pages = (rows.results || []).map(page => {
               const title = String(page.title || "");
               const titleLower = title.toLocaleLowerCase("ko-KR");
-              const titleMatch = titleLower.replace(/ /g, "").includes(compact.toLocaleLowerCase("ko-KR")) ||
-                terms.every(term => titleLower.includes(term.toLocaleLowerCase("ko-KR")));
+              const titleMatch = !contentOnly && ((!phrase && titleLower.replace(/ /g, "").includes(compact.toLocaleLowerCase("ko-KR"))) ||
+                terms.every(term => titleLower.includes(term.toLocaleLowerCase("ko-KR"))));
               return {
                 title,
                 created_at: page.created_at,
@@ -2482,22 +2540,40 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
           let fileTotal = 0;
           let files = [];
           if (shouldSearchFiles) {
+            if (numbered) fileOffset = Math.max(0, pageOffset - pageTotal);
+            const fileLimit = numbered ? limit - pages.length : limit;
             await ensureImageSchema(env);
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM images WHERE " + fileCondition).bind(...fileParameters).first(),
               env.DB.prepare(
                 "SELECT id, filename, content_type, created_at, (SELECT GROUP_CONCAT(alias, ' · ') FROM image_aliases WHERE image_aliases.image_id = images.id) AS aliases FROM images WHERE " + fileCondition +
                 " ORDER BY " + rankName("filename") + "ELSE 4 END, created_at DESC, filename COLLATE NOCASE, id LIMIT ? OFFSET ?"
-              ).bind(...fileParameters, ...rankParameters, limit, fileOffset).all()
+              ).bind(...fileParameters, ...rankParameters, fileLimit, fileOffset).all()
             ]);
             fileTotal = Number(count?.total || 0);
             files = rows.results || [];
           }
           const total = pageTotal + fileTotal;
+          let directTitle = null;
+          if (shouldSearchPages && url.searchParams.get("resolve") === "1") {
+            const prefixes = namespaces.get(namespace);
+            const wanted = prefixes && !prefixes.some(prefix => q.toLowerCase().startsWith(prefix.toLowerCase() + ":"))
+              ? namespace + ":" + q : q;
+            const key = value => value.toLocaleLowerCase("ko-KR").replace(/\s/g, "");
+            directTitle = pages.find(page => page.title === wanted)?.title;
+            if (!directTitle) {
+              await ensurePageAliasSchema(env);
+              const match = await env.DB.prepare(
+                "SELECT title FROM pages WHERE title = ? UNION ALL " +
+                "SELECT p.title FROM page_aliases a JOIN pages p ON p.title = a.title WHERE a.alias = ? COLLATE NOCASE LIMIT 1"
+              ).bind(wanted, wanted).first();
+              directTitle = match?.title || pages.find(page => key(page.title) === key(wanted))?.title || null;
+            }
+          }
           const pagesHasMore = pageTotal > pageOffset + pages.length;
           const filesHasMore = fileTotal > fileOffset + files.length;
           return response({
-            pages, files, total, page_total: pageTotal, file_total: fileTotal, scope,
+            pages, files, total, page_total: pageTotal, file_total: fileTotal, scope, direct_title: directTitle,
             limit, page_offset: pageOffset, file_offset: fileOffset,
             pages_has_more: pagesHasMore, files_has_more: filesHasMore,
             has_more: pagesHasMore || filesHasMore
@@ -2518,18 +2594,37 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         // Only the changes page needs a diff. Keep the site-wide rail on the small metadata query.
         if (url.searchParams.get("details") === "1") {
           await ensurePageAliasSchema(env);
+          const requested = url.searchParams.get("type");
+          const type = ["new", "move", "restore", "edit"].includes(requested) ? requested : "all";
+          const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
+          // Filter before taking the latest 200 matches. Look up the predecessor across
+          // all contributors, even when showing only one person's edits.
           const result = await env.DB.prepare(`
-            SELECT r.id, r.title, r.editor, r.created_at, r.summary,
-                   prev.id AS previous_id, length(r.content) - coalesce(length(prev.content), 0) AS delta,
-                   (SELECT a.alias FROM page_aliases a
-                     WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
-              FROM revisions r
-              LEFT JOIN revisions prev ON prev.id = (
-                SELECT p.id FROM revisions p
-                 WHERE p.title = r.title AND p.id < r.id ORDER BY p.id DESC LIMIT 1
-              )
-             ORDER BY r.id DESC LIMIT 200
-          `).all();
+            WITH metadata AS (
+              SELECT r.id, r.title, r.editor, r.created_at, r.summary,
+                     (SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
+                       ORDER BY p.id DESC LIMIT 1) AS previous_id,
+                     (SELECT a.alias FROM page_aliases a
+                       WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                FROM revisions r
+               WHERE (?1 = '' OR r.editor = ?1)
+            ), typed AS (
+              SELECT metadata.*, CASE
+                WHEN moved_from IS NOT NULL THEN 'move'
+                WHEN previous_id IS NULL THEN 'new'
+                WHEN summary = '이전 버전 #' || CAST(substr(summary, 8) AS INTEGER) || ' 복원' THEN 'restore'
+                ELSE 'edit' END AS change_type
+              FROM metadata
+            ), matches AS (
+              SELECT * FROM typed WHERE (?2 = 'all' OR change_type = ?2)
+               ORDER BY id DESC LIMIT 200
+            )
+            SELECT m.*, length(r.content) - coalesce(length(prev.content), 0) AS delta
+              FROM matches m
+              JOIN revisions r ON r.id = m.id
+              LEFT JOIN revisions prev ON prev.id = m.previous_id
+             ORDER BY m.id DESC
+          `).bind(editor, type).all();
           return response({ changes: result.results || [] }, 200, cors);
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions ORDER BY id DESC LIMIT 200").all();
@@ -2792,6 +2887,10 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         const authenticatedUser = await currentUser(request, env);
         const user = authenticatedUser || anonymousEditorIdentity(request);
         const editPermission = page ? await checkPageEditPermission(env, user, page.title) : null;
+        if (page && url.searchParams.get("revision") === "1") {
+          const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
+          if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
+        }
         return response({ page: page ? { ...page, protectionLevel: protection?.level || "none", protectionReason: protection?.reason || "", protectedBy: protection?.protected_by || "", protectionUpdatedAt: protection?.updated_at || "", canEdit: !editPermission, editDeniedReason: editPermission?.error || "", official: Boolean(official), officialMarkedBy: official?.marked_by || "", officialUpdatedAt: official?.updated_at || "" } : null }, 200, cors);
       }
       if (url.pathname === "/api/history" && request.method === "GET") {
@@ -2802,10 +2901,46 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         if (!(columns.results || []).some(column => column.name === "summary")) {
           await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
         }
-        const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 50").bind(title).all();
+        await ensurePageAliasSchema(env);
+        const params = url.searchParams;
+        const number = (key, fallback = 0) => {
+          const value = Number(params.get(key));
+          return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+        };
+        const withSource = params.get("include") === "content";
+        const limit = Math.min(withSource ? 10 : 50, number("limit", 50));
+        const rev = number("rev");
+        const before = number("before", Number.MAX_SAFE_INTEGER);
+        // Keep predecessors across page boundaries. Only read bodies for the selected window.
+        const historySql = `
+          WITH sequence AS (
+            SELECT r.id, LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
+                   (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
+                    AND a.created_at = r.created_at LIMIT 1) AS moved_from
+            FROM revisions r WHERE r.title = ? AND r.id <= ?
+          ), filtered AS (
+            SELECT * FROM sequence WHERE ? = 0 OR previous_id IS NULL OR moved_from IS NOT NULL
+          )`;
+        const args = [title, before, params.get("type") === "title" ? 1 : 0];
+        const counts = await env.DB.prepare(historySql + `
+          SELECT count(*) AS total, count(CASE WHEN id > ? THEN 1 END) AS newer,
+                 count(CASE WHEN id = ? THEN 1 END) AS found FROM filtered
+        `).bind(...args, rev, rev).first();
+        const total = counts.total;
+        const revMissing = Boolean(rev && !counts.found);
+        const requested = rev ? (revMissing ? 0 : Math.floor(counts.newer / limit) * limit) : number("offset");
+        const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
+        const result = await env.DB.prepare(historySql + `
+          SELECT r.id, r.title, r.editor, r.created_at, r.summary, f.previous_id, f.moved_from,
+                 length(r.content) - coalesce(length(prev.content), 0) AS delta
+                 ${withSource ? ", r.content" : ""}
+          FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?) f
+          JOIN revisions r ON r.id = f.id
+          LEFT JOIN revisions prev ON prev.id = f.previous_id ORDER BY r.id DESC
+        `).bind(...args, limit, offset).all();
         const viewer = await currentUser(request, env);
         const canRestore = Boolean(viewer) && !(await checkPageEditPermission(env, viewer, title));
-        return response({ revisions: result.results || [], canRestore }, 200, cors);
+        return response({ revisions: result.results || [], canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
