@@ -3243,6 +3243,14 @@ html[data-reader] #document-view .title-actions {
 html[data-theme] .layout > .global-rail {
   display: flex !important; flex-direction: column; gap: 14px !important; grid-column: 2 !important;
   align-self: start; top: 66px; min-width: 0; margin: 0; width: 100%; padding: 0;
+  --wiki-ink: var(--wiki-text);
+}
+html[data-theme="dark"] .layout > .global-rail {
+  --wiki-panel: #24292d;
+  --wiki-text: #f2f3f4;
+  --wiki-muted: #a7afb6;
+  --wiki-border: #3f474e;
+  --wiki-link: #a1b9ff;
 }
 .global-rail .rail-panel:not(.rail-scroll-tools) {
   border: 1px solid var(--wiki-border); border-radius: 4px; background: var(--wiki-panel); padding: 0;
@@ -3253,22 +3261,23 @@ html[data-theme] .layout > .global-rail {
   min-height: 0; background: none; margin: 0; color: var(--wiki-ink);
 }
 .global-rail .rail-panel-heading h2 {
-  margin: 0; color: inherit; padding: 0; border: 0; font-size: 1.125rem; font-weight: 700;
+  margin: 0 !important; color: inherit; padding: 0; border: 0; font-size: 1.125rem; font-weight: 700; line-height: 1.6;
 }
 .global-rail .rail-panel-heading .rail-heading-icon { color: var(--wiki-muted); }
 .global-rail .rail-panel-heading a {
   display: grid; place-items: center; color: var(--wiki-muted); margin-left: auto; width: 28px; height: 28px;
 }
+.global-rail .rail-panel-heading a:hover { color: var(--wiki-link); }
 .global-rail .rail-list { margin: 0; padding: 3px 16px 12px; max-height: none; list-style: none; }
 .global-rail .rail-list li {
   display: flex; align-items: center; min-width: 0; min-height: 27px; gap: 8px; border: 0; padding: 0; margin: 0;
   font-size: .875rem;
 }
 .global-rail .rail-list li a {
-  flex: 1 1 auto; display: block; padding: 2px 0; font-size: .875rem; font-weight: 400;
+  flex: 1 1 auto; min-width: 0; display: block; padding: 2px 0; font-size: .875rem; font-weight: 400;
   line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--wiki-link);
 }
-.global-rail .rail-list li time { color: var(--wiki-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.global-rail .rail-list li time { flex: none; color: var(--wiki-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
 .global-rail .rail-list li a:hover { text-decoration: underline; }
 html[data-theme] body .layout > .global-rail .rail-scroll-tools {
   display: flex !important; align-items: center; gap: 0; border: 0; background: none; padding: 0; box-shadow: none;
@@ -3621,13 +3630,14 @@ body[data-workspace=discussion] #discussion-view[data-talk] {
   & #record-heading { font-size: 1.75rem; font-weight: 700; line-height: 1.45; }
   & #record-heading a { color: var(--wiki-ink) !important; }
   & .history-kind { font-size: .65em; font-weight: 400; letter-spacing: normal; }
-  & .history-heading-actions { display: flex; flex: none; }
+  & .history-heading-actions { display: flex; flex: none; max-width: 100%; }
   & .history-heading-actions .button {
     display: inline-flex; gap: 4px; align-items: center; padding: 6px 12px; min-height: 36px;
     border: 1px solid var(--wiki-border-strong); border-radius: 6px 0 0 6px;
     color: var(--wiki-ink); background: var(--wiki-subtle); font: inherit; font-size: .875rem;
     &:hover { color: var(--wiki-link); }
-    & + button { border-radius: 0 6px 6px 0; margin-left: -1px; }
+    & + button { border-radius: 0; margin-left: -1px; }
+    &:last-child { border-radius: 0 6px 6px 0; }
   }
 }
 #record-body.wiki-history {
@@ -3703,7 +3713,17 @@ body[data-workspace=discussion] #discussion-view[data-talk] {
   & .history-back { margin-left: auto; }
   & .revision-source-code { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--wiki-subtle); color: var(--wiki-ink); }
   & .revision-render-pane > h3 { margin: 0; background: var(--wiki-subtle); color: var(--wiki-ink); }
-  & .revision-render-pane, & .revision-single-preview { border-color: var(--wiki-border); }
+  & .revision-render-pane { border-color: var(--wiki-border); }
+  & .revision-single-preview { border: 0; padding: 0; }
+  & .revision-version-notice {
+    margin: 0 0 24px; padding: 8px 12px; border: 1px solid #dc3545; border-radius: 4px;
+    background: #f5c6cb; color: #300708; font-size: .875rem; line-height: 22px; overflow-wrap: anywhere;
+    & a { color: var(--wiki-link); }
+    & time { white-space: nowrap; }
+  }
+  html[data-theme="dark"] & .revision-version-notice {
+    color: #ffe1e4; background: #4b242c; border-color: #cf5964;
+  }
   & .revision-blame {
     width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem;
     & :is(th,td) { border: 1px solid var(--wiki-border); padding: 4px 6px; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
@@ -3759,6 +3779,7 @@ body[data-workspace=discussion] #discussion-view[data-talk] {
   #discussion-view .record-heading:has(.history-kind) {
     flex-direction: column; gap: 16px; margin-bottom: 23px;
     & .history-heading-actions { align-self: end; }
+    & .history-heading-actions .button { padding-inline: 8px; }
   }
   #record-body.wiki-history {
     & .history-pagination { flex: 1; }
@@ -3947,7 +3968,7 @@ html[data-theme] body[data-workspace] {
   --screen-edge: 24px;
   --sheet-gap: 24px;
   --sheet-inset: 24px;
-  --side-width: 300px;
+  --side-width: 280px;
   --wiki-body-link: var(--wiki-link);
   --wiki-body-link-hover: var(--wiki-link-hover);
   background: var(--wiki-bg) !important;
@@ -3977,51 +3998,11 @@ html[data-theme] body[data-workspace] {
     & a { color: var(--wiki-link); }
     & a:hover { text-decoration: underline; }
   }
-  & .layout > .global-rail {
-    --wiki-panel: inherit; --wiki-border: inherit; --wiki-text: inherit; --wiki-muted: inherit;
-    --wiki-link: inherit; --wiki-ink: var(--wiki-text);
-    gap: 18px !important; top: 72px;
-  }
-  & .global-rail .rail-panel {
-    background: var(--wiki-panel); border: 1px solid var(--wiki-border);
-    padding: 24px; border-radius: 8px;
-  }
-  & .global-rail .rail-panel-heading {
-    padding: 0; height: 28px; min-height: 0 !important; gap: 12px;
-    & .rail-heading-icon { width: 19px; height: 19px; flex: none; color: var(--wiki-ink); }
-    & h2 { font-weight: 500; font-size: 1.125rem; letter-spacing: -.025em; }
-    & a { color: var(--wiki-ink); width: 20px; height: 28px; }
-    & a:hover { color: var(--wiki-link); }
-    & a .aon-ui-icon { width: 20px; height: 20px; flex: none; }
-  }
-  & .global-rail .rail-list {
-    counter-reset: item; margin: 12px 0 0; padding: 0;
-    & li { min-height: 26px; padding: 0; margin: 0; gap: 5px; font-size: .9375rem; }
-    & li:not(.rail-muted)::before {
-      content: counter(item); counter-increment: item;
-      color: var(--wiki-ink); width: 1.25em; text-align: right; font-variant-numeric: tabular-nums;
-    }
-    & li a { padding: 0; line-height: 26px; font-size: inherit; }
-    & time { display: none; }
-  }
-  & .layout > .global-rail .rail-scroll-tools {
-    position: static; width: 100%; padding: 12px; border-radius: 8px; margin: 0;
-    justify-content: flex-start; background: var(--wiki-panel); border: 1px solid var(--wiki-border);
-    & button:is(:first-child,:last-child) {
-      width: 40px; height: 40px; color: var(--wiki-ink); border: 0; border-radius: 5px; margin: 0;
-    }
-    & button:hover { color: var(--wiki-link); background: var(--wiki-panel-soft); }
-    & .rail-scroll-icon { width: 18px; height: 18px; flex: none; }
-  }
+  & .layout > .global-rail { top: 72px; }
 }
-.workspace-footer, .global-rail .rail-kind { display: none; }
-body[data-workspace] .global-rail .rail-kind { display: inline; }
+.workspace-footer { display: none; }
 body[data-workspace] #wiki-header .top-nav .top-nav-icon { width: 19px; height: 19px; }
 body[data-workspace] #wiki-header #search-go .aon-ui-icon { width: 14px; height: 14px; }
-body[data-workspace] .global-rail .rail-panel-heading h2 { margin: 0 !important; }
-@media (min-width: 961px) and (max-height: 840px) {
-  body[data-workspace] .global-rail .rail-list { max-height: 28vh; overflow-y: auto; scrollbar-width: thin; }
-}
 html[data-theme] body .global-rail .rail-scroll-tools :is(#scroll-top, #scroll-bottom) {
   min-width: 0 !important; width: 40px !important; height: 40px !important; padding: 0 !important;
 }
@@ -4284,5 +4265,164 @@ body[data-workspace=discussion] .main > #discussion-view:is([data-talk=page],[da
     & .topic-table tbody td.activity-time { grid-column: 2; font-size: .8rem; color: var(--wiki-muted); }
     & .discussion-create-form .discussion-field input[type=text] { min-height: 38px; font-size: 1rem; }
     & .discussion-create-form .discussion-form-actions button.primary-button { min-height: 38px; }
+  }
+}
+
+/* Moderation history */
+#discussion-view .special-page.block-page {
+  & [hidden], & .block-status:empty { display: none !important; }
+  & :is(button,select,input,textarea) {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    box-shadow: none;
+    color: var(--wiki-text);
+    font: inherit;
+  }
+  & :is(select,textarea,input:not([type=checkbox]),button:where(:not(.special-pager button))) {
+    min-height: 33px;
+    margin: 0;
+    padding: 4px 12px;
+    border: 1px solid var(--wiki-border);
+    border-radius: 4px;
+    background: var(--wiki-panel);
+  }
+  & :is(input,textarea):focus { outline: 2px solid var(--wiki-accent); outline-offset: -2px; }
+  & :is(select,button,label,summary) { cursor: pointer; }
+  & button { display: inline-flex; justify-content: center; align-items: center; gap: 5px; white-space: nowrap; }
+  & button:disabled { opacity: .65; cursor: default; }
+  & button:enabled:hover { background: var(--wiki-panel-soft); }
+  & button.block-primary {
+    background: var(--ui-primary);
+    color: white;
+    border-color: var(--ui-primary);
+    &:enabled:hover { background: var(--ui-pressed); }
+  }
+  & button.block-danger {
+    background: #bb3037;
+    color: white;
+    border-color: #bb3037;
+    &:enabled:hover { background: #a12028; }
+  }
+  & .block-select {
+    position: relative;
+    width: 90px;
+    min-width: 0;
+    display: inline-flex;
+    & select { width: 100%; appearance: none; padding-right: 27px; }
+    & .aon-ui-icon {
+      width: 12px; height: 12px;
+      position: absolute; inset: 50% 10px auto auto; transform: translateY(-50%);
+      pointer-events: none; color: var(--wiki-muted);
+    }
+  }
+  & .block-filter {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--wiki-border);
+    padding: 12px 16px;
+    & .block-select:nth-child(2) { width: 155px; }
+    & input[type=search] { flex: 1 1 130px; max-width: 320px; min-height: 33px; background: var(--wiki-panel-soft); }
+    & .block-add { margin-left: auto; color: var(--wiki-danger); }
+  }
+  & .block-toolbar {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 16px 0;
+    & .special-pager { margin: 0; }
+    & label { display: inline-flex; align-items: center; gap: 6px; font: inherit; }
+    & input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--ui-primary); }
+  }
+  & .block-toolbar:not(:has(input:checked)) + .block-log .block-copy { display: none; }
+  & .block-status { display: flex; gap: 12px; align-items: center; color: var(--wiki-muted); }
+  & .block-empty {
+    border-top: 1px solid var(--wiki-border);
+    margin: 0;
+    padding: 24px 0;
+    color: var(--wiki-muted);
+    text-align: center;
+  }
+  & .block-log { margin: 0; padding: 0; list-style: none; }
+  & .block-entry {
+    display: grid;
+    grid-template-columns: 28px minmax(0,1fr) auto;
+    gap: 8px;
+    margin: 0;
+    padding: 9px 12px 10px;
+    border-top: 1px solid var(--wiki-border);
+    align-items: start;
+    overflow-wrap: anywhere;
+    & > .aon-ui-icon { width: 25px; height: 20px; color: var(--wiki-muted); }
+    &[data-state=active] > .aon-ui-icon { color: light-dark(#31994d, #6ad68b); }
+    &[data-state=expired] > .aon-ui-icon { color: var(--wiki-accent); width: 20px; }
+    & .block-number, & .block-meta { color: var(--wiki-muted); }
+    & .block-meta { margin-top: 4px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+    & details { margin-top: 4px; font-size: .875rem; }
+    & summary { width: fit-content; color: var(--wiki-link); }
+    & .block-controls { display: flex; gap: 6px; align-items: center; }
+    & .block-controls button { min-width: 32px; padding: 4px 8px; font-size: .875rem; }
+    & .block-admin { grid-column: 2 / -1; margin: 4px 0; }
+  }
+  & .block-admin {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 10px;
+    margin: 16px 0;
+    padding: 14px 16px;
+    border: 1px solid var(--wiki-border);
+    border-radius: 6px;
+    background: var(--wiki-panel-soft);
+    & textarea { width: 100%; resize: vertical; }
+    & textarea::placeholder { color: var(--wiki-muted); opacity: 1; }
+    & small, & output { font-size: .875rem; color: var(--wiki-muted); }
+    & :is(.block-fields,.block-period,.block-form-actions) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    & .block-fields input { flex: 1 1 120px; min-height: 33px; }
+    & .block-fields .block-select { width: 108px; }
+    & input[type=number] { width: 108px; }
+    & .block-form-actions {
+      justify-content: flex-end;
+      & [role=alert] { color: var(--wiki-danger); margin-right: auto; }
+    }
+  }
+}
+@media (max-width: 700px) {
+  #discussion-view .special-page.block-page {
+    & .block-filter {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) auto auto;
+      gap: 6px;
+      padding: 10px;
+      & .block-select { width: auto; }
+      & .block-select:nth-child(2) { width: auto; grid-column: 2 / -1; }
+      & input[type=search] { max-width: none; min-height: 38px; font-size: 1rem; padding-inline: 8px; }
+      & .block-add { grid-column: 1/-1; width: 100%; }
+    }
+    & :is(.block-filter,.block-admin) button { min-height: 38px; padding-inline: 9px; }
+    & .block-select select { min-height: 38px; padding-left: 8px; }
+    & .block-toolbar { margin: 12px 0; }
+    & .block-toolbar label { font-size: .875rem; }
+    & .block-entry {
+      grid-template-columns: 22px minmax(0,1fr);
+      gap: 6px;
+      padding: 10px 2px;
+      & > .aon-ui-icon { width: 19px; height: 19px; }
+      & .block-meta { font-size: .84375rem; }
+      & .block-controls { grid-column: 2; justify-content: flex-end; }
+      & .block-controls:not(:has(button:not(.block-copy))) { display: none; }
+      & .block-admin { grid-column: 1/-1; }
+    }
+    & .block-toolbar:has(input:checked) + .block-log .block-controls { display: flex; }
+    & .block-admin {
+      padding: 10px;
+      & :is(textarea,input) { font-size: 1rem; }
+      & .block-fields .block-select { width: 92px; }
+      & input[type=number] { width: 84px; }
+    }
   }
 }

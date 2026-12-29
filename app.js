@@ -68,6 +68,10 @@ async function api(path,options={}){
      await new Promise(resolve=>setTimeout(resolve,retryAfter||200*(attempt+1)));
      continue;
     }
+    if (data.code === "BLOCKED") {
+      const expiry = data.expiresAt ? discussionDate(data.expiresAt) + "에 차단이 해제됩니다." : "차단 기간은 무기한입니다.";
+      throw new Error(data.error + " " + expiry);
+    }
     const detail=[data.error,data.detail].filter(Boolean).join(" — ");
     throw new Error(detail||("요청 실패 ("+res.status+")"));
    }
@@ -2310,37 +2314,45 @@ function appendRailTime(row, value) {
   time.dateTime = date.toISOString();
   time.title = formatted;
 }
-async function loadGlobalRail(){
- const pagesHost=$("rail-recent-pages"),talkHost=$("rail-recent-discussions");
- if(!pagesHost||!talkHost)return;
- try{
-  const [recent,talks]=await Promise.all([
-   api("/api/recent").catch(()=>({changes:[]})),
-   api("/api/discussions?limit=6").catch(()=>({discussions:[]}))
-  ]);
-  pagesHost.replaceChildren();talkHost.replaceChildren();
-  const titles = new Set();
-  const changes=(recent.changes||[]).filter(item=>{
-   if(!item.title || titles.has(item.title)) return false;
-   titles.add(item.title);
-   return true;
-  }).slice(0, document.body.dataset.workspace ? 15 : 10);
-  if(!changes.length){const li=addText(pagesHost,"li","아직 변경 기록이 없습니다.");li.className="rail-muted"}
-  changes.forEach(item=>{
-   const li=document.createElement("li");
-   const link=document.createElement("a");link.href=routeFor(item.title);link.textContent=item.title;
-   link.addEventListener("click",event=>{event.preventDefault();openPage(item.title)});
-   li.append(link);appendRailTime(li,item.created_at);pagesHost.append(li);
-  });
-  const discussions=talks.discussions||[];
-  if(!discussions.length){const li=addText(talkHost,"li","아직 토론이 없습니다.");li.className="rail-muted"}
-  discussions.slice(0,6).forEach(item=>{
-   const li=document.createElement("li");
-   const link=document.createElement("a");link.href="#/discussion/"+item.id;link.textContent=item.title;
-   link.addEventListener("click",event=>{event.preventDefault();loadDiscussionDetail(item.id,true)});
-   li.append(link);appendRailTime(li,item.last_post_at || item.updated_at);talkHost.append(li);
-  });
- }catch(error){console.warn("활동 패널을 불러오지 못했습니다.",error)}
+let railRequest = 0;
+async function loadGlobalRail() {
+  const request = ++railRequest;
+  async function updateFeed(host, isTalk) {
+    if (!host) return;
+    const count = isTalk ? 6 : 15;
+    try {
+      const data = await api(isTalk ? "/api/discussions?limit=" + count : "/api/recent");
+      if (request !== railRequest) return;
+      const items = isTalk ? data.discussions : data.changes;
+      const rows = document.createDocumentFragment();
+      const shown = new Set();
+      for (const item of items || []) {
+        const key = isTalk ? item.id : item.title;
+        if (!key || !item.title || shown.has(key)) continue;
+        shown.add(key);
+        const li = document.createElement("li");
+        const link = addText(li, "a", item.title);
+        link.title = item.title;
+        link.href = isTalk ? "#/discussion/" + item.id : routeFor(item.title);
+        link.addEventListener("click", event => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          if (isTalk) loadDiscussionDetail(item.id, true);
+          else openPage(item.title);
+        });
+        appendRailTime(li, isTalk ? item.last_post_at || item.updated_at || item.created_at : item.created_at);
+        rows.append(li);
+        if (shown.size === count) break;
+      }
+      if (!shown.size) addText(rows, "li", isTalk ? "아직 토론이 없습니다." : "아직 변경 기록이 없습니다.").className = "rail-muted";
+      host.replaceChildren(rows);
+    } catch {
+      if (request !== railRequest || host.querySelector("a")) return;
+      host.replaceChildren();
+      addText(host, "li", "목록을 불러오지 못했습니다.").className = "rail-muted";
+    }
+  }
+  await Promise.all([updateFeed($("rail-recent-pages"), false), updateFeed($("rail-recent-discussions"), true)]);
 }
 
 const SPECIAL_PAGE_CONFIG = {
@@ -2370,7 +2382,287 @@ function specialPager(article, data, navigate) {
   }
   article.append(pager);
 }
-async function loadSpecialPage(type, pushRoute = true, params = new URLSearchParams()) {
+function blockSelect(host, label, name, choices, selected) {
+  const box = addText(host, "span", "");
+  box.className = "block-select";
+  const select = addText(box, "select", "");
+  select.name = name;
+  select.setAttribute("aria-label", label);
+  for (const [value, caption] of choices) select.add(new Option(caption, value, value === selected, value === selected));
+  box.append(createAonUiIcon("angle-down"));
+  return select;
+}
+function blockDuration(seconds) {
+  if (seconds === null) return "무기한";
+  const units = [[31536000, "년"], [604800, "주"], [86400, "일"], [3600, "시간"], [60, "분"], [1, "초"]];
+  const [size, unit] = units.find(([size]) => seconds % size === 0) || [1, "초"];
+  return (seconds / size).toLocaleString("ko-KR") + unit;
+}
+function buildBlockForm(host, trigger, item, refresh) {
+  const release = Boolean(item);
+  const action = release ? "차단 해제" : "차단";
+  const form = addText(host, "form", "");
+  form.className = "block-admin";
+  form.hidden = true;
+  form.id = release ? "block-release-" + item.id : "block-create";
+  form.setAttribute("aria-label", action);
+  trigger.setAttribute("aria-controls", form.id);
+  trigger.setAttribute("aria-expanded", "false");
+  let type, target, amount, unit;
+  const duration = () => unit.value ? amount.valueAsNumber * Number(unit.value) : null;
+  if (release) {
+    addText(form, "strong", item.target + " 차단 해제");
+  } else {
+    const group = addText(form, "div", "");
+    group.className = "block-fields";
+    type = blockSelect(group, "대상 유형", "targetType", [["user", "사용자"], ["ip", "IP"]]);
+    target = addText(group, "input", "");
+    target.type = "text";
+    target.name = "target";
+    target.required = true;
+    target.maxLength = 20;
+    target.autocomplete = "off";
+    target.placeholder = "사용자 이름";
+    target.setAttribute("aria-label", "차단 대상");
+    type.onchange = () => {
+      target.placeholder = type.value === "ip" ? "IPv4 또는 IPv6 주소" : "사용자 이름";
+      target.maxLength = type.value === "ip" ? 45 : 20;
+      target.value = "";
+      target.focus();
+    };
+    const period = addText(form, "div", "");
+    period.className = "block-period";
+    addText(period, "label", "차단 기간").htmlFor = "block-amount";
+    amount = addText(period, "input", "");
+    amount.id = "block-amount";
+    amount.type = "number";
+    amount.required = true;
+    amount.min = "1";
+    amount.defaultValue = "1";
+    unit = blockSelect(period, "기간 단위", "unit", [
+      ["60", "분"], ["3600", "시간"], ["86400", "일"], ["604800", "주"], ["31536000", "년"], ["", "무기한"]
+    ], "86400");
+    const expires = addText(period, "output", "");
+    const updateExpiry = () => {
+      amount.hidden = amount.disabled = !unit.value;
+      if (unit.value) amount.max = String(Math.floor(315360000 / Number(unit.value)));
+      expires.textContent = !unit.value ? "자동 만료되지 않습니다." : amount.validity.valid
+        ? discussionDate(Date.now() + duration() * 1000) + " 만료 예정" : "1분부터 10년까지 입력하세요.";
+    };
+    unit.onchange = amount.oninput = updateExpiry;
+    trigger.addEventListener("click", updateExpiry);
+  }
+  const reason = addText(form, "textarea", "");
+  reason.name = "reason";
+  reason.required = true;
+  reason.maxLength = 300;
+  reason.rows = 2;
+  reason.placeholder = action + " 사유 (최대 300자)";
+  reason.setAttribute("aria-label", action + " 사유");
+  const warning = addText(form, "small", "사유는 공개됩니다. 개인정보를 입력하지 마세요.");
+  warning.id = form.id + "-warning";
+  reason.setAttribute("aria-describedby", warning.id);
+  const actions = addText(form, "div", "");
+  actions.className = "block-form-actions";
+  const status = addText(actions, "span", "");
+  status.setAttribute("role", "alert");
+  const cancel = addText(actions, "button", "취소");
+  cancel.type = "button";
+  const submit = addText(actions, "button", action);
+  submit.type = "submit";
+  submit.className = release ? "block-primary" : "block-danger";
+  trigger.onclick = () => {
+    form.hidden = !form.hidden;
+    trigger.setAttribute("aria-expanded", String(!form.hidden));
+    if (form.hidden) trigger.focus();
+    else (target || reason).focus();
+  };
+  cancel.onclick = () => {
+    form.reset();
+    if (type) type.onchange();
+    status.textContent = "";
+    trigger.click();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || form.hidden) return;
+    const name = release ? item.target : target.value.trim();
+    if (!name || !reason.value.trim()) {
+      status.textContent = !name ? "차단 대상을 입력하세요." : "사유를 입력하세요.";
+      (!name ? target : reason).focus();
+      return;
+    }
+    const payload = release ? {id: item.id} : {targetType: type.value, target: name, durationSeconds: duration()};
+    payload.reason = reason.value.trim();
+    const description = release ? "차단을 해제" : blockDuration(payload.durationSeconds) + " 차단";
+    if (!window.confirm("‘" + name + "’ " + description + "하시겠습니까?\n" + payload.reason)) return;
+    submit.disabled = cancel.disabled = trigger.disabled = true;
+    status.textContent = "처리 중…";
+    try {
+      const result = await api("/api/blocks", {method: release ? "DELETE" : "POST", body: JSON.stringify(payload)});
+      if (!result.ok) throw new Error("처리 결과를 확인하지 못했습니다. 목록을 새로 고쳐 주세요.");
+      refresh(action + " 처리가 완료되었습니다.");
+    } catch (error) {
+      submit.disabled = cancel.disabled = trigger.disabled = false;
+      status.textContent = error.message;
+    }
+  };
+}
+function blockRecordText(item) {
+  const target = item.publicTarget ?? (item.targetType === "ip" ? "IP" : item.target);
+  const parts = ["차단 #" + item.id, target, item.createdBy + " · " + discussionDate(item.createdAt),
+    item.expiresAt ? discussionDate(item.expiresAt) + " 만료" : "무기한", item.publicReason];
+  if (item.status === "unblocked") parts.push(item.unblockedBy + " · " + discussionDate(item.unblockedAt) + " 해제", item.publicUnblockReason);
+  return parts.filter(Boolean).join(" | ");
+}
+function appendBlockRecord(list, item, admin, refresh, status) {
+  const released = item.status === "unblocked";
+  const active = item.status === "active";
+  const row = addText(list, "li", "");
+  row.className = "block-entry";
+  row.dataset.state = item.status;
+  row.append(createAonUiIcon(active ? "user-plus" : released ? "user-minus" : "clock"));
+  const body = addText(row, "div", "");
+  const line = addText(body, "div", "");
+  const by = released ? item.unblockedBy : item.createdBy;
+  const actor = addText(line, "a", by);
+  actor.href = "#/special/blocked?" + new URLSearchParams({field:"actor", q:by});
+  line.append(" 사용자가 ");
+  const target = addText(line, "a", item.target);
+  target.href = "#/special/blocked?" + new URLSearchParams({field:"target", q:item.publicTarget || item.target});
+  line.append(item.targetType === "ip" ? " IP를 " : " 사용자를 ");
+  const duration = item.expiresAt ? Math.round((Date.parse(item.expiresAt) - Date.parse(item.createdAt)) / 1000) : null;
+  addText(line, "strong", released ? "차단 해제" : blockDuration(duration) + " 차단");
+  line.append("함 ");
+  addText(line, "span", "#" + item.id).className = "block-number";
+  const meta = addText(body, "div", "");
+  meta.className = "block-meta";
+  const date = released ? item.unblockedAt : item.createdAt;
+  addText(meta, "time", discussionDate(date)).dateTime = date;
+  meta.append(" (" + (released ? item.unblockReason : item.reason) + ")");
+  if (released) {
+    const details = addText(body, "details", "");
+    addText(details, "summary", "차단 기록 보기");
+    addText(details, "div", item.createdBy + " · " + discussionDate(item.createdAt) + " · " + blockDuration(duration) + " (" + item.reason + ")");
+  } else if (item.expiresAt) {
+    meta.append(" · ");
+    addText(meta, "time", discussionDate(item.expiresAt) + (active ? " 만료 예정" : " 만료됨")).dateTime = item.expiresAt;
+  }
+  const controls = addText(row, "div", "");
+  controls.className = "block-controls";
+  const copy = addText(controls, "button", "");
+  copy.type = "button";
+  copy.className = "block-copy";
+  copy.append(createAonUiIcon("copy"));
+  copy.title = "차단 내역 #" + item.id + " 형식화된 복사";
+  copy.setAttribute("aria-label", copy.title);
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(blockRecordText(item));
+      status.textContent = "차단 내역 #" + item.id + "을 복사했습니다.";
+    } catch { status.textContent = "복사할 내역을 선택한 후 복사하세요."; }
+  };
+  if (admin && active) {
+    const release = addText(controls, "button", "해제");
+    release.type = "button";
+    release.setAttribute("aria-label", item.target + " 차단 해제");
+    buildBlockForm(row, release, item, refresh);
+  }
+}
+let formatBlockCopy = false;
+async function showBlockHistory(article, params, requestId, notice) {
+  article.classList.add("block-page");
+  const filter = addText(article, "form", "");
+  filter.className = "block-filter";
+  filter.setAttribute("role", "search");
+  filter.setAttribute("aria-label", "차단 내역 검색");
+  const field = blockSelect(filter, "검색 범위", "field", [
+    ["all", "내용"], ["target", "대상"], ["actor", "처리자"], ["reason", "사유"]
+  ], params.get("field"));
+  const state = blockSelect(filter, "차단 상태", "status", [
+    ["all", "전체"], ["active", "차단 중"], ["ended", "해제 및 만료"]
+  ], params.get("status"));
+  const input = addText(filter, "input", "");
+  input.type = "search";
+  input.name = "q";
+  input.placeholder = "검색";
+  input.maxLength = 100;
+  input.setAttribute("aria-label", "검색어");
+  input.value = (params.get("q") || "").trim().slice(0, 100);
+  const submit = addText(filter, "button", "검색");
+  submit.type = "submit";
+  submit.className = "block-primary";
+  const reset = addText(filter, "button", "초기화");
+  reset.type = "button";
+  reset.onclick = () => loadSpecialPage("blocked");
+  const page = Math.max(1, parseInt(params.get("page"), 10) || 1);
+  const query = new URLSearchParams({field: field.value, status: state.value, q: input.value});
+  const navigate = (number, next = new URLSearchParams(query)) => {
+    if (number > 1) next.set("page", number);
+    for (const key of ["field", "status"]) if (next.get(key) === "all") next.delete(key);
+    if (!next.get("q")) next.delete("q");
+    loadSpecialPage("blocked", true, next);
+  };
+  filter.onsubmit = event => {
+    event.preventDefault();
+    navigate(1, new URLSearchParams({field:field.value, status:state.value, q:input.value.trim()}));
+  };
+  const refresh = message => {
+    if (requestId === pageNavigationSequence && !memberReturn) loadSpecialPage("blocked", false, params, message);
+  };
+  const status = addText(article, "p", notice || "차단 내역을 불러오는 중…");
+  status.className = "block-status";
+  status.setAttribute("role", "status");
+  try {
+    const data = await api("/api/special-pages?type=blocked&limit=50&page=" + page + "&" + query, {cache:"no-store"});
+    if (requestId !== pageNavigationSequence) return;
+    if (!data.available) { status.textContent = data.message || "차단 내역을 불러오지 못했습니다."; return; }
+    if (page > 1 && !data.items.length) return navigate(Math.max(1, Math.ceil(data.total / data.limit)));
+    status.textContent = notice || "";
+    if (data.isAdmin === true) {
+      const create = addText(filter, "button", "");
+      create.className = "block-add";
+      create.type = "button";
+      setAonIconLabel(create, "user-slash", "차단");
+      buildBlockForm(article, create, null, refresh);
+    }
+    const toolbar = addText(article, "div", "");
+    toolbar.className = "block-toolbar";
+    specialPager(toolbar, data, navigate);
+    const label = addText(toolbar, "label", "");
+    const format = addText(label, "input", "");
+    format.type = "checkbox";
+    format.checked = formatBlockCopy;
+    format.onchange = () => { formatBlockCopy = format.checked; };
+    label.append("형식화된 복사 사용");
+    label.title = "선택한 기록을 공개용 형식으로 복사합니다.";
+    if (!data.items.length) {
+      addText(article, "p", input.value || state.value !== "all" ? "검색 결과가 없습니다." : "차단 내역이 없습니다.").className = "block-empty";
+      return;
+    }
+    const list = addText(article, "ul", "");
+    list.className = "block-log";
+    for (const item of data.items) appendBlockRecord(list, item, data.isAdmin === true, refresh, status);
+    list.oncopy = event => {
+      if (!format.checked || !event.clipboardData || event.target.closest("textarea,input")) return;
+      const selected = window.getSelection();
+      if (!selected?.rangeCount || selected.isCollapsed || !list.contains(selected.anchorNode) || !list.contains(selected.focusNode)) return;
+      const range = selected.getRangeAt(0);
+      const records = data.items.filter((item, i) => range.intersectsNode(list.children[i]));
+      if (!records.length) return;
+      event.clipboardData.setData("text/plain", records.map(blockRecordText).join("\n"));
+      event.preventDefault();
+    };
+    if (data.total > data.limit) specialPager(article, data, navigate);
+  } catch (error) {
+    if (requestId !== pageNavigationSequence) return;
+    status.textContent = error.message;
+    const retry = addText(status, "button", "다시 시도");
+    retry.type = "button";
+    retry.onclick = () => refresh();
+  }
+}
+async function loadSpecialPage(type, pushRoute = true, params = new URLSearchParams(), notice = "") {
   if (!Object.hasOwn(SPECIAL_PAGE_CONFIG, type)) return showHome(pushRoute);
   const config = SPECIAL_PAGE_CONFIG[type];
   const namespaces = ["문서","틀","분류","사용자","아온위키","도움말"];
@@ -2386,6 +2678,7 @@ async function loadSpecialPage(type, pushRoute = true, params = new URLSearchPar
   article.className = "special-page";
   view.append(article);
   addText(article, "h1", config.title);
+  if (type === "blocked") return showBlockHistory(article, params, requestId, notice);
   if (type === "upload") {
     const field = document.createElement("div");
     field.className = "special-filter";
@@ -3151,7 +3444,7 @@ function restoreMemberContext() {
   applyWorkspaceTheme(previous.workspace);
   if (previous.nav) previous.nav.setAttribute("aria-current", "page");
   document.title = previous.title;
-  if (previous.refresh && previous.workspace === "discussion" && $("record-body")) {
+  if (previous.refresh && previous.workspace === "discussion" && ($("record-body") || location.hash.startsWith("#/special/blocked"))) {
     readRoute();
   } else if (previous.refresh && !previous.workspace && currentTitle) {
     loadPage(currentTitle, false);
@@ -5307,6 +5600,7 @@ function makeHistoryButton(label, action, icon, extraClass = "") {
   return button;
 }
 let historyCanRestore = false;
+let historyCanEdit = false;
 function historyRoute(title, options = {}) {
   return "#/history?" + new URLSearchParams({title, ...options});
 }
@@ -5317,7 +5611,7 @@ function syncHistoryRoute(options = {}) {
   if (historyView.rev && !historyView.revMissing) route.rev = historyView.rev;
   else if (historyView.offset) route.offset = historyView.offset;
   history.replaceState(history.state, "", historyRoute(historyDocumentTitle, route));
-  const suffix = options.from ? "비교" : options.display === "blame" ? "Blame" : options.to ? "r" + options.to + " 판" : "역사";
+  const suffix = options.from ? "비교" : options.display === "blame" ? "Blame" : options.to ? "r" + options.to + (options.display === "source" ? " RAW" : " 판") : "역사";
   const title = historyDocumentTitle + " (" + suffix + ")";
   document.title = title + " - AonWiki";
   $("discussion-view").setAttribute("aria-label", title);
@@ -5328,10 +5622,11 @@ function syncHistoryRoute(options = {}) {
   const header = $("record-heading").parentElement;
   header.querySelector(".history-heading-actions")?.remove();
   if ($("record-back")) $("record-back").hidden = true;
-  if (!options.to) {
+  const viewingRevision = options.to && !options.from && options.display === "render";
+  if (!options.to || viewingRevision) {
     const actions = document.createElement("div");
     actions.className = "history-heading-actions";
-    const edit = makeHistoryButton("편집", async () => {
+    const edit = makeHistoryButton(viewingRevision && !historyCanEdit ? "편집 요청" : "편집", async () => {
       const title = historyDocumentTitle;
       edit.disabled = true;
       try {
@@ -5343,7 +5638,11 @@ function syncHistoryRoute(options = {}) {
         if (edit.isConnected) $("record-status").textContent = error.message;
       } finally { edit.disabled = false; }
     }, "file-pen-line");
-    actions.append(edit, makeHistoryButton("역링크", () => loadBacklinks(historyDocumentTitle), "anchor"));
+    actions.append(edit);
+    if (viewingRevision) {
+      actions.append(makeHistoryButton("토론", () => loadDiscussionList(true, historyDocumentTitle), "messages-square"),
+        makeHistoryButton("역사", showHistoryList, "history"));
+    } else actions.append(makeHistoryButton("역링크", () => loadBacklinks(historyDocumentTitle), "anchor"));
     header.append(actions);
   }
   $("record-status").textContent = "";
@@ -5550,8 +5849,8 @@ async function restoreRevision(id) {
   }
   const item = historyItemsForCompare.find(value => Number(value.id) === Number(id));
   const title = historyDocumentTitle || currentTitle;
-  const versionDate = item ? formatRevisionDate(item.created_at) : "선택한 버전";
-  if (!window.confirm("'" + title + "' 문서를 " + versionDate + " 버전으로 복원할까요?\n현재 문서 내용도 별도의 역사 항목으로 먼저 보존됩니다.")) return;
+  const version = "r" + id + " 판" + (item ? " (" + formatRevisionDate(item.created_at) + "에 수정)" : "");
+  if (!window.confirm("'" + title + "' 문서를 " + version + "으로 되돌리시겠습니까?\n현재 문서 내용은 역사에 보존됩니다.")) return;
   try {
     await api("/api/revision/restore", { method: "POST", body: JSON.stringify({ id: Number(id), title }) });
     invalidateNamuDatabaseCache();
@@ -5711,7 +6010,6 @@ async function displayRevisions(ids, mode) {
     meta.classList.add("revision-meta");
     metadata.append(meta);
   }
-  if (!comparing) body.append(metadata);
   const toolbar = document.createElement("div");
   toolbar.className = comparing ? "revision-compare-toolbar" : "revision-preview-actions";
   const sourceButton = makeHistoryButton(comparing ? "원문 비교" : "원문", () => select("source"), comparing ? "git-compare" : "file-code");
@@ -5726,8 +6024,7 @@ async function displayRevisions(ids, mode) {
   source.className = "revision-compare-panel";
   const rendered = document.createElement("div");
   if (comparing) rendered.className = "revision-render-grid";
-  body.append(source, rendered, toolbar);
-  if (comparing) body.append(metadata);
+  body.append(source, rendered, toolbar, metadata);
   function select(display) {
     syncHistoryRoute({...options, display});
     const preview = display === "render";
@@ -5751,6 +6048,15 @@ async function displayRevisions(ids, mode) {
         if (comparing) {
           pane.className = "revision-render-pane";
           addText(pane, "h3", "r" + revision.id + " · " + formatRevisionDate(revision.created_at));
+        } else {
+          const notice = document.createElement("div");
+          notice.className = "revision-version-notice";
+          notice.setAttribute("role", "note");
+          addText(notice, "strong", "[주의!]");
+          notice.append(" 문서의 이전 버전(");
+          addText(notice, "time", formatRevisionDate(revision.created_at)).dateTime = revision.created_at;
+          notice.append("에 수정)을 보고 있습니다. ", workspaceDocumentLink(historyDocumentTitle, "최신 버전으로 이동"));
+          pane.append(notice);
         }
         const article = document.createElement("article");
         article.className = "namumark-content-host " + (comparing ? "revision-rendered-content" : "revision-single-preview");
@@ -5783,6 +6089,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     if (requestId !== pageNavigationSequence) return;
     historyDocumentTitle = title;
     historyCanRestore = data.canRestore === true;
+    historyCanEdit = data.canEdit === true;
     status.textContent = "";
     historyItemsForCompare = (data.revisions || []).map(item => ({...item, id: Number(item.id)}));
     historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, revMissing: data.revMissing};

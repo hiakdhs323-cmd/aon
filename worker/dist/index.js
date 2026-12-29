@@ -44,6 +44,172 @@ async function createFrontPageIfMissing(env) {
   ]);
 }
 
+// worker/src/blocks.js
+var initialized = /* @__PURE__ */ new WeakSet();
+async function ensureBlocks(env) {
+  if (initialized.has(env.DB)) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS wiki_blocks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_type TEXT NOT NULL CHECK (target_type IN ('user', 'ip')),
+    target TEXT NOT NULL COLLATE NOCASE,
+    public_target TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    public_reason TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    unblocked_by TEXT,
+    unblocked_at TEXT,
+    unblock_reason TEXT,
+    public_unblock_reason TEXT
+  )`).run();
+  await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_wiki_blocks_active
+    ON wiki_blocks(target_type, target, expires_at) WHERE unblocked_at IS NULL`).run();
+  initialized.add(env.DB);
+}
+function canonicalIP(input) {
+  const ip = String(input || "").trim();
+  if (!ip.includes(":")) {
+    const parts = ip.split(".");
+    return parts.length === 4 && parts.every((v) => /^(?:0|[1-9]\d{0,2})$/.test(v) && Number(v) <= 255) ? ip : "";
+  }
+  if (ip.length > 45 || !/^[a-f\d:.]+$/i.test(ip)) return "";
+  try {
+    const normalized = new URL("https://[" + ip + "]/").hostname.slice(1, -1);
+    const mapped = normalized.match(/^::ffff:([a-f\d]+):([a-f\d]+)$/);
+    if (mapped) {
+      const octets = mapped.slice(1).map((v) => parseInt(v, 16));
+      return octets.flatMap((v) => [v >> 8, v & 255]).join(".");
+    }
+    return normalized;
+  } catch {
+    return "";
+  }
+}
+function clientIP(request) {
+  return canonicalIP(request.headers.get("CF-Connecting-IP"));
+}
+function maskIP(ip) {
+  if (!ip.includes(":")) return ip.split(".").slice(0, 2).join(".") + ".*.*";
+  const prefix = ip.split("::")[0].split(":").slice(0, 2).join(":");
+  return (prefix || "IPv6") + ":*:*";
+}
+function publicReason(reason) {
+  return reason.replace(/[^\s@]+@[^\s@]+/g, "[\uC774\uBA54\uC77C \uC228\uAE40]").replace(/(?:[a-f\d]*:){2,}[a-f\d:.]*|(?:\d{1,3}\.){3}\d{1,3}/gi, "[IP \uC228\uAE40]").replace(/0\d{1,2}[- ]?\d{3,4}[- ]?\d{4}/g, "[\uC5F0\uB77D\uCC98 \uC228\uAE40]");
+}
+var active = "unblocked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)";
+async function activeBlock(request, env, user) {
+  if (user?.isAdmin) return null;
+  const ip = clientIP(request);
+  if (!ip && !user) return null;
+  await ensureBlocks(env);
+  return env.DB.prepare(`SELECT expires_at FROM wiki_blocks
+    WHERE ((target_type = 'user' AND target = ?) OR (target_type = 'ip' AND target = ?))
+      AND ${active}
+    ORDER BY expires_at IS NULL DESC, expires_at DESC LIMIT 1`).bind(user?.username || "", ip, (/* @__PURE__ */ new Date()).toISOString()).first();
+}
+function reject(status, message) {
+  throw Object.assign(new Error(message), { status });
+}
+async function changeBlock(request, env, admin, body) {
+  if (!admin?.isAdmin) reject(403, "\uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (!reason || reason.length > 300) reject(400, "\uC0AC\uC720\uB97C 1~300\uC790\uB85C \uC785\uB825\uD558\uC138\uC694.");
+  await ensureBlocks(env);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  if (request.method === "DELETE") {
+    if (!Number.isSafeInteger(body.id) || body.id < 1) reject(400, "\uCC28\uB2E8 \uBC88\uD638\uB97C \uD655\uC778\uD558\uC138\uC694.");
+    const result = await env.DB.prepare(`UPDATE wiki_blocks
+      SET unblocked_at = ?, unblocked_by = ?, unblock_reason = ?, public_unblock_reason = ?
+      WHERE id = ? AND ${active}`).bind(now, admin.username, reason, publicReason(reason), body.id, now).run();
+    if (result.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uC885\uB8CC\uB418\uC5C8\uAC70\uB098 \uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uCC28\uB2E8\uC785\uB2C8\uB2E4.");
+    return { ok: true };
+  }
+  const { targetType, durationSeconds } = body;
+  if (durationSeconds !== null && (!Number.isInteger(durationSeconds) || durationSeconds < 60 || durationSeconds > 31536e4)) {
+    reject(400, "\uCC28\uB2E8 \uAE30\uAC04\uC740 1\uBD84\uC5D0\uC11C 3650\uC77C \uC0AC\uC774 \uB610\uB294 \uBB34\uAE30\uD55C\uC73C\uB85C \uC124\uC815\uD558\uC138\uC694.");
+  }
+  let target = typeof body.target === "string" ? body.target.trim() : "";
+  if (targetType === "user") {
+    if (!target || target.length > 20) reject(400, "\uACC4\uC815 \uC774\uB984\uC744 \uD655\uC778\uD558\uC138\uC694.");
+    const user = await env.DB.prepare(`SELECT u.username, a.user_id AS admin_id FROM users u
+      LEFT JOIN wiki_admins a ON a.user_id = u.id WHERE u.username = ? COLLATE NOCASE`).bind(target).first();
+    if (!user) reject(404, "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uACC4\uC815\uC785\uB2C8\uB2E4.");
+    if (user.admin_id || user.username === admin.username || user.username === "\uC544\uC628") {
+      reject(403, "\uC790\uC2E0\uC774\uB098 \uAD00\uB9AC\uC790 \uACC4\uC815\uC740 \uCC28\uB2E8\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    }
+    target = user.username;
+  } else if (targetType === "ip") {
+    target = canonicalIP(target);
+    if (!target) reject(400, "\uB2E8\uC77C IPv4 \uB610\uB294 IPv6 \uC8FC\uC18C\uB97C \uC785\uB825\uD558\uC138\uC694.");
+    if (target === clientIP(request)) reject(403, "\uD604\uC7AC \uC0AC\uC6A9 \uC911\uC778 IP\uB294 \uCC28\uB2E8\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  } else {
+    reject(400, "\uCC28\uB2E8 \uB300\uC0C1\uC740 \uACC4\uC815 \uB610\uB294 IP\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+  }
+  const expires = durationSeconds === null ? null : new Date(Date.parse(now) + durationSeconds * 1e3).toISOString();
+  const inserted = await env.DB.prepare(`INSERT INTO wiki_blocks
+    (target_type, target, public_target, reason, public_reason, created_by, created_at, expires_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active})`).bind(
+    targetType,
+    target,
+    targetType === "ip" ? maskIP(target) : target,
+    reason,
+    publicReason(reason),
+    admin.username,
+    now,
+    expires,
+    targetType,
+    target,
+    now
+  ).run();
+  if (inserted.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uCC28\uB2E8\uB41C \uB300\uC0C1\uC785\uB2C8\uB2E4. \uAE30\uC874 \uCC28\uB2E8\uC744 \uBA3C\uC800 \uD574\uC81C\uD558\uC138\uC694.");
+  return { ok: true, id: inserted.meta.last_row_id };
+}
+async function blockHistory(env, params, isAdmin) {
+  await ensureBlocks(env);
+  const status = params.get("status") || "all";
+  const type = params.get("targetType") || "all";
+  const field = params.get("field") || "all";
+  const q = (params.get("q") || "").trim().slice(0, 100).toLowerCase();
+  const limit = Math.min(100, Math.max(1, parseInt(params.get("limit"), 10) || 50));
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const target = isAdmin ? "target" : "public_target";
+  const reason = isAdmin ? "reason" : "public_reason";
+  const release = isAdmin ? "unblock_reason" : "public_unblock_reason";
+  const conditions = [], values = [];
+  if (type === "user" || type === "ip") {
+    conditions.push("target_type = ?");
+    values.push(type);
+  }
+  if (status === "active" || status === "ended") {
+    conditions.push(status === "active" ? active : `NOT (${active})`);
+    values.push(now);
+  }
+  if (q) {
+    const fields = {
+      target: isAdmin ? [target, "public_target"] : [target],
+      actor: ["created_by", "unblocked_by"],
+      reason: [reason, release]
+    };
+    const columns = Object.hasOwn(fields, field) ? fields[field] : Object.values(fields).flat();
+    conditions.push("(" + columns.map((name) => `instr(lower(${name}), ?) > 0`).join(" OR ") + ")");
+    values.push(...columns.map(() => q));
+  }
+  const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
+  const { total } = await env.DB.prepare("SELECT COUNT(*) AS total FROM wiki_blocks" + where).bind(...values).first();
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(pages, Math.max(1, parseInt(params.get("page"), 10) || 1));
+  const { results } = await env.DB.prepare(`SELECT id, target_type AS targetType, ${target} AS target,
+    ${reason} AS reason, ${release} AS unblockReason, created_by AS createdBy, created_at AS createdAt,
+    expires_at AS expiresAt, unblocked_by AS unblockedBy, unblocked_at AS unblockedAt,
+    public_target AS publicTarget, public_reason AS publicReason, public_unblock_reason AS publicUnblockReason,
+    CASE WHEN unblocked_at IS NOT NULL THEN 'unblocked'
+         WHEN expires_at <= ? THEN 'expired' ELSE 'active' END AS status
+    FROM wiki_blocks${where} ORDER BY COALESCE(unblocked_at, created_at) DESC, id DESC LIMIT ? OFFSET ?`).bind(now, ...values, limit, (page - 1) * limit).all();
+  return { type: "blocked", available: true, isAdmin, items: results, total, page, limit, pages };
+}
+
 // Namu_test-main/namumark.js
 var ParseResult = class _ParseResult {
   static __wrap(ptr) {
@@ -1076,11 +1242,14 @@ function pageNamespace(title) {
   const colon = title.indexOf(":");
   return colon > 0 && namespaceByPrefix.get(title.slice(0, colon).toLowerCase()) || "\uBB38\uC11C";
 }
-async function specialPages(env, params, cors) {
+async function specialPages(request, env, params, cors) {
   const type = (params.get("type") || "").trim();
   const supported = ["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked", "random"];
   if (!supported.includes(type)) return response({ error: "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uD2B9\uC218 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
-  if (type === "blocked") return response({ type, available: false, items: [], total: 0, message: "\uC544\uC628\uC704\uD0A4\uB294 \uCC28\uB2E8 \uB0B4\uC5ED\uC744 \uAE30\uB85D\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." }, 200, cors);
+  if (type === "blocked") {
+    const user = await currentUser(request, env);
+    return response(await blockHistory(env, params, Boolean(user?.isAdmin)), 200, cors);
+  }
   const ns = params.get("namespace");
   const query = (params.get("q") || "").normalize("NFC").trim().slice(0, 100).toLowerCase();
   const matches = (title) => (!ns || pageNamespace(title) === ns) && (!query || title.toLowerCase().includes(query));
@@ -2206,6 +2375,18 @@ async function passwordHash(password, salt, iterations = PASSWORD_HASH_ITERATION
   }
   return [...value].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+var contributionPaths = /* @__PURE__ */ new Set([
+  "/api/register",
+  "/api/page",
+  "/api/revision/restore",
+  "/api/discussions",
+  "/api/discussion",
+  "/api/discussion/reply",
+  "/api/discussion/post",
+  "/api/edit-request",
+  "/api/upload",
+  "/api/file"
+]);
 var index_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -2222,6 +2403,26 @@ var index_default = {
       const passivePagePoll = url.pathname === "/api/pages" && url.searchParams.has("created_after");
       if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
+      }
+      let contributor;
+      if (isStateChangingMethod(request.method) && contributionPaths.has(url.pathname)) {
+        contributor = await currentUser(request, env);
+        const block = await activeBlock(request, env, contributor);
+        if (block) return response({
+          error: "\uCC28\uB2E8\uB41C \uACC4\uC815 \uB610\uB294 IP\uC5D0\uC11C\uB294 \uAE30\uC5EC\uD558\uAC70\uB098 \uC0C8 \uACC4\uC815\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
+          code: "BLOCKED",
+          expiresAt: block.expires_at
+        }, 403, cors);
+      }
+      if (url.pathname === "/api/blocks" && (request.method === "POST" || request.method === "DELETE")) {
+        const admin = await currentUser(request, env);
+        if (!admin?.isAdmin) return response({ error: "\uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
+        const body = await readJsonBody(request, 8192);
+        if (request.method === "POST" && body.targetType === "user") {
+          await ensureUserSchema(env);
+          await ensureWikiAdminSchema(env);
+        }
+        return response(await changeBlock(request, env, admin, body), 200, cors);
       }
       if (request.method === "GET" && url.pathname === "/favicon.ico") {
         const headers = new Headers(getSecurityHeaders());
@@ -2332,6 +2533,9 @@ var index_default = {
           }
         }
       }
+      if (request.method === "GET" && url.pathname.toLowerCase() === "/blockhistory") {
+        return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + "#/special/blocked" + url.search, url.origin), 302);
+      }
       if (request.method === "GET" && url.pathname.toLowerCase() === "/search") {
         const { shell } = await loadFrontendShell(env);
         return new Response(shell, {
@@ -2437,7 +2641,7 @@ var index_default = {
         return response({ ok: true, title, official: true, officialMarkedBy: user.username, officialUpdatedAt: now }, 200, cors);
       }
       if (url.pathname === "/api/page" && request.method === "DELETE") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user?.isAdmin) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
@@ -2572,7 +2776,7 @@ var index_default = {
         return response({ discussion, posts: posts.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-create", 5, 10 * 60 * 1e3)) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD1A0\uB860 \uC0DD\uC131 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
         if (await authRateLimited(request, env, "discussion-create", 5, 10 * 60 * 1e3)) return response({ error: "\uD1A0\uB860 \uC0DD\uC131 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -2592,7 +2796,7 @@ var index_default = {
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion/reply" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-reply", 15, 5 * 60 * 1e3)) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uB2F5\uAE00 \uC791\uC131 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
         if (await authRateLimited(request, env, "discussion-reply", 15, 5 * 60 * 1e3)) return response({ error: "\uB2F5\uAE00 \uC791\uC131 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -2611,7 +2815,7 @@ var index_default = {
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "PATCH") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD1A0\uB860\uC740 \uC218\uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-edit", 10, 10 * 60 * 1e3)) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD1A0\uB860 \uBCC0\uACBD \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -2638,7 +2842,7 @@ var index_default = {
         return response({ ok: true, id, status }, 200, cors);
       }
       if (url.pathname === "/api/discussion/post" && request.method === "PATCH") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uB2F5\uAE00\uC740 \uC218\uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-post-edit", 10, 10 * 60 * 1e3)) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uB2F5\uAE00 \uC218\uC815 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -2658,7 +2862,7 @@ var index_default = {
         return response({ ok: true, id, edited_at: now }, 200, cors);
       }
       if (url.pathname === "/api/discussion/post" && request.method === "DELETE") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uB2F5\uAE00\uC740 \uC0AD\uC81C\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-post-delete", 10, 10 * 60 * 1e3)) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uB2F5\uAE00 \uC0AD\uC81C \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -2674,7 +2878,7 @@ var index_default = {
         return response({ ok: true, id }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "DELETE") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD1A0\uB860\uC740 \uC0AD\uC81C\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-delete", 5, 10 * 60 * 1e3)) return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD1A0\uB860 \uC0AD\uC81C \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -2690,7 +2894,7 @@ var index_default = {
         return response({ ok: true, id }, 200, cors);
       }
       if (url.pathname === "/api/special-pages" && request.method === "GET") {
-        return await specialPages(env, url.searchParams, cors);
+        return await specialPages(request, env, url.searchParams, cors);
       }
       if (url.pathname === "/api/page-index" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT title FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
@@ -3183,8 +3387,9 @@ var index_default = {
           LEFT JOIN revisions prev ON prev.id = f.previous_id ORDER BY r.id DESC
         `).bind(...args, limit, offset).all();
         const viewer = await currentUser(request, env);
-        const canRestore = Boolean(viewer) && !await checkPageEditPermission(env, viewer, title);
-        return response({ revisions: result.results || [], canRestore, total, offset, revMissing }, 200, cors);
+        const canEdit = !await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title);
+        const canRestore = Boolean(viewer) && canEdit && !await activeBlock(request, env, viewer);
+        return response({ revisions: result.results || [], canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
@@ -3198,7 +3403,7 @@ var index_default = {
         return response({ revision }, 200, cors);
       }
       if (url.pathname === "/api/revision/restore" && request.method === "POST") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user) return response({ error: "\uBC84\uC804\uC744 \uBCF5\uC6D0\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 401, cors);
         if (await authRateLimited(request, env, "revision-restore", 20, 60 * 1e3)) return response({ error: "\uBCF5\uC6D0 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
         const body = await readJsonBody(request), id = Number(body.id), title = cleanTitle(body.title);
@@ -3224,7 +3429,7 @@ var index_default = {
         return response({ ok: true, title, restored_revision: id, updated_at: now }, 200, cors);
       }
       if (url.pathname === "/api/page" && request.method === "PUT") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-page-edit", 20, 10 * 60 * 1e3)) {
           return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD3B8\uC9D1 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. 10\uBD84 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -3286,7 +3491,7 @@ var index_default = {
         return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at: now }, 200, cors);
       }
       if (url.pathname === "/api/edit-request" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-edit-request", 8, 10 * 60 * 1e3)) {
           return response({ error: "\uBE44\uB85C\uADF8\uC778 \uD3B8\uC9D1 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
@@ -3321,7 +3526,7 @@ var index_default = {
         return response({ requests: rows.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/edit-request" && request.method === "PATCH") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user?.isAdmin) return response({ error: "\uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC98\uB9AC\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
         await ensureEditRequestSchema(env);
         const body = await readJsonBody(request);
@@ -3356,7 +3561,7 @@ var index_default = {
         return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at: now }, 200, cors);
       }
       if (url.pathname === "/api/upload" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         const uploadLimit = user.isAnonymous ? 5 : 20;
         if (await authRateLimited(request, env, "image-upload", uploadLimit, 10 * 60 * 1e3)) {
@@ -3423,7 +3628,7 @@ var index_default = {
         return response({ image: { key: image.id, filename: image.filename, content_type: image.content_type, url: new URL("/media/" + image.id, url.origin).href } }, 200, cors);
       }
       if (url.pathname === "/api/file" && request.method === "PATCH") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user) return response({ error: "\uD30C\uC77C \uC774\uB984\uC744 \uBCC0\uACBD\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 401, cors);
         await ensureImageSchema(env);
         const body = await readJsonBody(request);

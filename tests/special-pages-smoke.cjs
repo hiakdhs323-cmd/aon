@@ -9,6 +9,7 @@ function prepare(query, values = []) {
   const statement = db.prepare(query);
   return {
     bind(...args) { return prepare(query, args); },
+    async first() { return statement.get(...values); },
     async all() { return {results: statement.all(...values)}; },
     async run() { return {success: true, meta: statement.run(...values)}; }
   };
@@ -47,7 +48,10 @@ async function test() {
   assert.equal((await names("short"))[0], "둘째 문서");
   assert.equal((await special("short",{namespace:"문서"})).items[0].characters,1);
   assert.equal((await names("long"))[0], "첫 문서");
-  assert.equal((await special("blocked")).available,false);
+  const blocked = await special("blocked");
+  assert.equal(blocked.available, true);
+  assert.deepEqual(blocked.items, []);
+  assert.equal(blocked.isAdmin, false);
   for(let i=0;i<505;i++) insert.run("자료"+String(i).padStart(3,"0"),"목록","2026-02-01");
   const last = await special("old", {namespace:"문서",q:"자료",limit:100,page:6});
   assert.equal(last.total,505);

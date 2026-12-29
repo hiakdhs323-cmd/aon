@@ -1,4 +1,5 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
+import { activeBlock, blockHistory, changeBlock } from "./blocks.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
 
@@ -609,11 +610,14 @@ function pageNamespace(title) {
   return colon > 0 && namespaceByPrefix.get(title.slice(0, colon).toLowerCase()) || "문서";
 }
 
-async function specialPages(env, params, cors) {
+async function specialPages(request, env, params, cors) {
   const type = (params.get("type") || "").trim();
   const supported = ["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked", "random"];
   if (!supported.includes(type)) return response({ error: "지원하지 않는 특수 문서입니다." }, 400, cors);
-  if (type === "blocked") return response({ type, available: false, items: [], total: 0, message: "아온위키는 차단 내역을 기록하지 않습니다." }, 200, cors);
+  if (type === "blocked") {
+    const user = await currentUser(request, env);
+    return response(await blockHistory(env, params, Boolean(user?.isAdmin)), 200, cors);
+  }
   const ns = params.get("namespace");
   const query = (params.get("q") || "").normalize("NFC").trim().slice(0, 100).toLowerCase();
   const matches = title => (!ns || (pageNamespace(title) === ns)) && (!query || title.toLowerCase().includes(query));
@@ -1926,6 +1930,12 @@ async function passwordHash(password, salt, iterations = PASSWORD_HASH_ITERATION
   }
   return [...value].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
+const contributionPaths = new Set([
+  "/api/register", "/api/page", "/api/revision/restore",
+  "/api/discussions", "/api/discussion", "/api/discussion/reply", "/api/discussion/post",
+  "/api/edit-request", "/api/upload", "/api/file"
+]);
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1942,6 +1952,27 @@ export default {
       const passivePagePoll = url.pathname === "/api/pages" && url.searchParams.has("created_after");
       if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
+      }
+      // Check before any write, using the same identity as the operation below.
+      // Reading, previewing, signing in/out and account recovery remain available.
+      let contributor;
+      if (isStateChangingMethod(request.method) && contributionPaths.has(url.pathname)) {
+        contributor = await currentUser(request, env);
+        const block = await activeBlock(request, env, contributor);
+        if (block) return response({
+          error: "차단된 계정 또는 IP에서는 기여하거나 새 계정을 만들 수 없습니다.",
+          code: "BLOCKED", expiresAt: block.expires_at
+        }, 403, cors);
+      }
+      if (url.pathname === "/api/blocks" && (request.method === "POST" || request.method === "DELETE")) {
+        const admin = await currentUser(request, env);
+        if (!admin?.isAdmin) return response({ error: "관리자 권한이 필요합니다." }, 403, cors);
+        const body = await readJsonBody(request, 8192);
+        if (request.method === "POST" && body.targetType === "user") {
+          await ensureUserSchema(env);
+          await ensureWikiAdminSchema(env);
+        }
+        return response(await changeBlock(request, env, admin, body), 200, cors);
       }
       if (request.method === "GET" && url.pathname === "/favicon.ico") {
         const headers = new Headers(getSecurityHeaders());
@@ -2054,6 +2085,9 @@ export default {
           }
         }
       }
+      if (request.method === "GET" && url.pathname.toLowerCase() === "/blockhistory") {
+        return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + "#/special/blocked" + url.search, url.origin), 302);
+      }
       if (request.method === "GET" && url.pathname.toLowerCase() === "/search") {
         const { shell } = await loadFrontendShell(env);
         return new Response(shell, {
@@ -2164,7 +2198,7 @@ export default {
         return response({ ok: true, title, official: true, officialMarkedBy: user.username, officialUpdatedAt: now }, 200, cors);
       }
       if (url.pathname === "/api/page" && request.method === "DELETE") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user?.isAdmin) return response({ error: "문서를 삭제하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
@@ -2301,7 +2335,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ discussion, posts: posts.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-create", 5, 10 * 60 * 1000)) return response({ error: "비로그인 토론 생성 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
         if (await authRateLimited(request, env, "discussion-create", 5, 10 * 60 * 1000)) return response({ error: "토론 생성 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -2321,7 +2355,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion/reply" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-reply", 15, 5 * 60 * 1000)) return response({ error: "비로그인 답글 작성 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
         if (await authRateLimited(request, env, "discussion-reply", 15, 5 * 60 * 1000)) return response({ error: "답글 작성 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -2340,7 +2374,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "PATCH") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "비로그인 토론은 수정할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-edit", 10, 10 * 60 * 1000)) return response({ error: "비로그인 토론 변경 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -2367,7 +2401,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, id, status }, 200, cors);
       }
       if (url.pathname === "/api/discussion/post" && request.method === "PATCH") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "비로그인 답글은 수정할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-post-edit", 10, 10 * 60 * 1000)) return response({ error: "비로그인 답글 수정 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -2387,7 +2421,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, id, edited_at: now }, 200, cors);
       }
       if (url.pathname === "/api/discussion/post" && request.method === "DELETE") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "비로그인 답글은 삭제할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-post-delete", 10, 10 * 60 * 1000)) return response({ error: "비로그인 답글 삭제 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -2403,7 +2437,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, id }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "DELETE") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         if (!authenticatedUser) return response({ error: "비로그인 토론은 삭제할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
         const user = authenticatedUser;
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-delete", 5, 10 * 60 * 1000)) return response({ error: "비로그인 토론 삭제 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -2420,7 +2454,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
       }
 
       if (url.pathname === "/api/special-pages" && request.method === "GET") {
-        return await specialPages(env, url.searchParams, cors);
+        return await specialPages(request, env, url.searchParams, cors);
       }
       if (url.pathname === "/api/page-index" && request.method === "GET") {
         const result = await env.DB.prepare("SELECT title FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
@@ -2939,8 +2973,9 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
           LEFT JOIN revisions prev ON prev.id = f.previous_id ORDER BY r.id DESC
         `).bind(...args, limit, offset).all();
         const viewer = await currentUser(request, env);
-        const canRestore = Boolean(viewer) && !(await checkPageEditPermission(env, viewer, title));
-        return response({ revisions: result.results || [], canRestore, total, offset, revMissing }, 200, cors);
+        const canEdit = !(await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title));
+        const canRestore = Boolean(viewer) && canEdit && !(await activeBlock(request, env, viewer));
+        return response({ revisions: result.results || [], canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
@@ -2954,7 +2989,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ revision }, 200, cors);
       }
       if (url.pathname === "/api/revision/restore" && request.method === "POST") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user) return response({ error: "버전을 복원하려면 로그인하세요." }, 401, cors);
         if (await authRateLimited(request, env, "revision-restore", 20, 60 * 1000)) return response({ error: "복원 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
         const body = await readJsonBody(request), id = Number(body.id), title = cleanTitle(body.title);
@@ -2983,7 +3018,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, title, restored_revision: id, updated_at: now }, 200, cors);
       }
       if (url.pathname === "/api/page" && request.method === "PUT") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-page-edit", 20, 10 * 60 * 1000)) {
           return response({ error: "비로그인 편집 요청이 너무 많습니다. 10분 뒤 다시 시도하세요." }, 429, cors);
@@ -3053,7 +3088,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at: now }, 200, cors);
       }
       if (url.pathname === "/api/edit-request" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         if (user.isAnonymous && await authRateLimited(request, env, "anonymous-edit-request", 8, 10 * 60 * 1000)) {
           return response({ error: "비로그인 편집 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
@@ -3088,7 +3123,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ requests: rows.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/edit-request" && request.method === "PATCH") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user?.isAdmin) return response({ error: "편집 요청을 처리하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
         await ensureEditRequestSchema(env);
         const body = await readJsonBody(request);
@@ -3127,7 +3162,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at: now }, 200, cors);
       }
       if (url.pathname === "/api/upload" && request.method === "POST") {
-        const authenticatedUser = await currentUser(request, env);
+        const authenticatedUser = contributor;
         const user = authenticatedUser || anonymousEditorIdentity(request);
         const uploadLimit = user.isAnonymous ? 5 : 20;
         if (await authRateLimited(request, env, "image-upload", uploadLimit, 10 * 60 * 1000)) {
@@ -3202,7 +3237,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         return response({ image: { key: image.id, filename: image.filename, content_type: image.content_type, url: new URL("/media/" + image.id, url.origin).href } }, 200, cors);
       }
       if (url.pathname === "/api/file" && request.method === "PATCH") {
-        const user = await currentUser(request, env);
+        const user = contributor;
         if (!user) return response({ error: "파일 이름을 변경하려면 로그인하세요." }, 401, cors);
         await ensureImageSchema(env);
         const body = await readJsonBody(request);

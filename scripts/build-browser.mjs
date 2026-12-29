@@ -28,7 +28,7 @@ const iconMap = {
   "eye-off": "faEyeSlash", "rotate-ccw": "faRotateLeft", quote: "faQuoteRight", send: "faPaperPlane",
   heading: "faHeading", underline: "faUnderline", list: "faListUl", table: "faTable", code: "faCode",
   "refresh-cw": "faRotate", ellipsis: "faEllipsis", check: "faCheck", "table-of-contents": "faListOl",
-  "user-plus": "faUserPlus", star: "faStar", unlock: "faLockOpen", save: "faFloppyDisk",
+  "user-plus": "faUserPlus", "user-minus": "faUserMinus", star: "faStar", unlock: "faLockOpen", save: "faFloppyDisk",
   "arrow-left": "faArrowLeft", "arrow-down": "faArrowDown", "arrow-up": "faArrowUp"
 };
 const iconNames = Object.keys(iconMap);
