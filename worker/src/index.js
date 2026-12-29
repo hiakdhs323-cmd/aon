@@ -1713,6 +1713,7 @@ async function renderFullWikiDocument(request, env, title) {
   const ssrEditDenied = found ? await checkPageEditPermission(env, ssrEditUser, actualTitle) : null;
   const state = {
     title: actualTitle,
+    updatedAt: found ? page.updated_at : "",
     content: found ? String(page.content || "") : "",
     metadata: found ? mergeNamuRenderMetadata(rendered.metadata, page.content || "") : { categories: [], backlinks: [] },
     protection: { level: protection?.level || "none", reason: protection?.reason || "" },
@@ -1755,7 +1756,7 @@ async function renderFullWikiDocument(request, env, title) {
     html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
   // Choose the same reader skin before first paint as loadPage does on navigation.
-  if (actualTitle !== FRONT_PAGE) html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
+  html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
   html = html
     .replace("<body>", '<body data-ssr-page="true">')
     .replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">')
@@ -1767,16 +1768,10 @@ async function renderFullWikiDocument(request, env, title) {
     .replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + '</div>' : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>')
     .replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "이 문서는 아직 존재하지 않습니다. 로그인 후 새 문서를 작성할 수 있습니다.") + '</div>')
     .replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + (rendered.html || textFallbackHtml) + '</article>')
-    .replace('id="edit" class="nav-item" type="button" hidden', found && !state.canEdit ? 'id="edit" class="nav-item" type="button" hidden' : 'id="edit" class="nav-item" type="button"')
-    .replace('id="history" class="nav-item" type="button" hidden', 'id="history" class="nav-item" type="button"' + (found ? "" : ' hidden'))
-    .replace('id="upload" class="nav-item" type="button" hidden', 'id="upload" class="nav-item" type="button"' + (found ? "" : ' hidden'))
+    .replace('id="edit" class="title-button" type="button" hidden>편집', () =>
+      'id="edit" class="title-button" type="button">' + (!found ? "문서 만들기" : state.canEdit ? "편집" : "편집요청"))
+    .replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : ' hidden'))
     .replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : ' hidden'));
-  if (!state.canEdit) {
-    html = html.replace('id="heading-edit" class="title-button" type="button"', 'id="heading-edit" class="title-button" type="button" hidden');
-  }
-  if (!found) {
-    html = html.replace('<button id="edit" class="nav-item" type="button">문서 편집</button>', '<button id="edit" class="nav-item" type="button">문서 만들기</button>');
-  }
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
   const appScriptMatch = html.match(appScriptPattern);
   if (!appScriptMatch) throw new Error("프런트엔드 app.bundle.js/app.js 스크립트 위치를 찾을 수 없습니다.");

@@ -128,8 +128,7 @@ assert.ok(app.includes('return loadPage(FRONT_PAGE, push)') && !app.includes('ap
 assert.match(html, /id="editor-summary"[\s\S]*id="editor-cancel"[\s\S]*id="editor-save"/,
   "summary and form actions should follow the source editor");
 const loadPageSource = app.slice(app.indexOf("async function loadPage("));
-// A normal article must reach the original style.css on the first response
-// and after a client-side navigation, even though the front page uses the same slots.
+// The front page and any other article must share one reader on first load and navigation.
 const start = app.indexOf("function applyWorkspaceTheme(");
 const end = app.indexOf("function setWorkspace(", start);
 assert.ok(start >= 0 && end > start);
@@ -142,14 +141,15 @@ const mockDocument = {
 const front = "아온위키:대문";
 for (const [title, workspace, reader] of [
   ["한강", "", true], ["한강", "editor", false], ["한강", "member", false],
-  ["한강", undefined, true], [front, "", false], ["한강", "search", false],
+  ["한강", undefined, true], [front, "", true], [front, undefined, true], [front, "member", false], [front, "editor", false], ["한강", "search", false],
   ["최근 변경", "directory", false], ["한강", "discussion", false]
 ]) {
   applyTheme(mockDocument, title, front, workspace);
   assert.equal(mockDocument.documentElement["data-reader"], reader);
   assert.equal(mockDocument.body.dataset.workspace, workspace || undefined);
 }
-assert.match(worker, /actualTitle !== FRONT_PAGE[^\n]*<html lang="ko" data-reader>/);
+assert.match(worker, /^  html = html\.replace\('<html lang="ko">', '<html lang="ko" data-reader>'\);/m,
+  "every server-rendered page, including the front page, uses the document skin");
 assert.ok(css.includes(":where(:root:not([data-reader])) .layout") &&
           css.replace(/\r\n/g, "\n").includes(":where(:root:not([data-reader])) {\n  .document-view {"),
   "the shared layout and article styles should leave the original reader alone");
@@ -163,7 +163,7 @@ const editorCss = fs.readFileSync("next-editor/editor.css", "utf8").replace(/\r\
 const embeddedCss = html.match(/<style id="aonwiki-editor-styles">([\s\S]*?)<\/style>/);
 assert.equal(embeddedCss?.[1].replace(/\r\n/g, "\n").trim(), editorCss,
   "run the editor build after changing next-editor/editor.css");
-for (const mode of ["write", "raw", "preview"]) {
+for (const mode of ["write", "raw", "preview", "compare"]) {
   const tab = html.match(new RegExp('<button [^>]*id="editor-tab-' + mode + '"[^>]*>'))?.[0];
   const panel = tab?.match(/aria-controls="([^"]+)"/)?.[1];
   assert.ok(tab?.includes('role="tab"') && panel && html.includes('id="' + panel + '"'),

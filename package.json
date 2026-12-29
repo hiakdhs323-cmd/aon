@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "description": "Pinned build dependencies for AonWiki's Cloudflare Worker and Monaco editor assets",
   "devDependencies": {
+    "@fortawesome/free-solid-svg-icons": "6.7.2",
     "esbuild": "0.25.0",
     "highlight.js": "11.8.0",
-    "lucide-static": "1.84.0",
     "monaco-editor": "0.57.0",
     "next": "16.4.6",
     "react": "19.3.1",

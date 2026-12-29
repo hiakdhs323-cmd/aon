@@ -3,6 +3,35 @@ const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { buildSync } = require("esbuild");
 
+// Check that client diffs preserve both revisions and monotonically numbered source lines.
+const diffSource = fs.readFileSync("app.js", "utf8");
+const startDiff = diffSource.indexOf("function diffRevisionTokens(");
+const endDiff = diffSource.indexOf("function revisionDiffRow(", startDiff);
+assert.ok(startDiff >= 0 && endDiff > startDiff);
+const { diffRevisionLines, markRevisionEdits } = new Function(
+  diffSource.slice(startDiff, endDiff) + "\nreturn {diffRevisionLines, markRevisionEdits};"
+)();
+function verifyDiff(left, right) {
+  const rows = diffRevisionLines(left.join("\n"), right.join("\n"));
+  for (const [key, source] of [["left", left], ["right", right]]) {
+    const lines = rows.filter(row => row[key] !== undefined);
+    assert.deepEqual(lines.map(row => row.text), source);
+    assert.ok(lines.every((row, index) => row[key] === index + 1));
+  }
+  return rows;
+}
+verifyDiff([], ["아온위키", ""]);
+verifyDiff(["첫째", "", "첫째"], ["첫째", "둘째"]);
+const inline = verifyDiff(["문서 📝"], ["문서 📗"]);
+markRevisionEdits(inline[0], inline[1]);
+assert.equal(inline[0].parts.at(-1).text, "📝");
+assert.equal(inline[1].parts.at(-1).text, "📗");
+const longSource = Array.from({length: 5000}, (_, i) => "문단 " + i);
+const revised = longSource.slice();
+revised[3] = "첫 변경";
+revised[4900] = "마지막 변경";
+assert.equal(verifyDiff(longSource, revised).filter(row => row.type !== "same").length, 4);
+
 // Run the two public activity feeds against the deployed schema, including legacy revisions.
 const sqlite = new DatabaseSync(":memory:");
 sqlite.exec(fs.readFileSync("worker/schema.sql", "utf8"));

@@ -3,12 +3,25 @@ import EditorHelp from "./editor-help";
 const tools = [
   ["bold", "bold", "굵게", "B"],
   ["italic", "italic", "기울임", "I"],
+  ["underline", "underline", "밑줄"],
   ["strike", "strikethrough", "취소선"],
+  ["heading", "heading", "문단 제목"],
+  ["list", "list", "글머리 목록"],
+  ["toc", "table-of-contents", "목차"],
   ["link", "link-2", "문서 링크", "K"],
   ["image", "file-image", "파일 올리기"],
   ["footnote", "superscript", "각주"],
+  ["table", "table", "표 삽입"],
+  ["code", "code", "코드 블록"],
   ["template", "braces", "틀 삽입"],
   ["autocorrect", "spell-check", "오타 수정"],
+];
+
+const tabs = [
+  ["write", "pencil-line", "편집기", "editor-code-pane"],
+  ["raw", "code", "RAW 편집", "editor-code-pane"],
+  ["preview", "eye", "미리보기", "editor-preview-pane"],
+  ["compare", "git-compare", "비교", "editor-compare-pane"],
 ];
 
 function Icon({ name }) {
@@ -28,14 +41,16 @@ function EditorHeading() {
           <Icon name="book-open" />문법 도움말
         </button>
         <details className="editor-context-actions">
-          <summary aria-label="문서 작업" title="문서 작업"><span aria-hidden="true" /></summary>
+          <summary aria-label="문서 작업" title="문서 작업"><Icon name="ellipsis" /></summary>
           <div>
             <button id="editor-backlinks-action" type="button"><Icon name="link-2" />역링크</button>
             <button id="editor-move-action" type="button"><Icon name="file-pen-line" />문서 이동</button>
             <button id="editor-delete-action" type="button"><Icon name="trash-2" />문서 삭제</button>
           </div>
         </details>
-        <button id="editor-jump" type="button" aria-controls="editor-publish">저장으로 이동</button>
+        <button id="editor-jump" type="button" aria-controls="editor-publish">
+          <Icon name="arrow-down-to-line" />저장으로 이동
+        </button>
       </div>
     </header>
   );
@@ -45,16 +60,16 @@ function Toolbar() {
   return (
     <div className="editor-toolbar-line">
       <div className="editor-tabs" role="tablist" aria-label="편집 화면">
-        {["write", "raw", "preview"].map((mode, index) => (
+        {tabs.map(([mode, icon, label, panel], index) => (
           <button
             key={mode} type="button" role="tab"
             id={`editor-tab-${mode}`}
             className={index === 0 ? "active" : undefined}
             aria-selected={index === 0}
             tabIndex={index === 0 ? 0 : -1}
-            aria-controls={mode === "preview" ? "editor-preview-pane" : "editor-code-pane"}
+            aria-controls={panel}
           >
-            {["편집", "RAW 편집", "미리보기"][index]}
+            <Icon name={icon} />{label}
           </button>
         ))}
       </div>
@@ -68,7 +83,7 @@ function Toolbar() {
               aria-label={label}
               aria-keyshortcuts={shortcut ? `Control+${shortcut} Meta+${shortcut}` : undefined}
               title={shortcut ? `${label} (Ctrl+${shortcut})` : label}>
-              <Icon name={icon} /><span className="editor-tool-label">{label}</span>
+              <Icon name={icon} />
             </button>
           );
         })}
@@ -82,7 +97,7 @@ function PublishPanel() {
     <section id="editor-publish" aria-labelledby="editor-publish-title">
       <h2 id="editor-publish-title">저장하기</h2>
       <div className="editor-field editor-summary-field">
-        <label htmlFor="editor-summary">요약 <span>(선택)</span></label>
+        <label htmlFor="editor-summary">요약</label>
         <input id="editor-summary" maxLength={200} placeholder="수정한 내용을 간단히 적어 주세요." />
       </div>
       <div className="editor-terms-block">
@@ -101,10 +116,10 @@ function PublishPanel() {
       <p id="editor-status" className="editor-status" role="status"></p>
       <div className="editor-actions">
         <p id="editor-save-note">저장하려면 기여 조건에 동의해 주세요.</p>
-        <button id="editor-cancel" className="button" type="button">취소</button>
+        <button id="editor-cancel" className="button" type="button"><Icon name="x" />취소</button>
         <button id="editor-save" className="button button-primary" type="submit"
           disabled aria-describedby="editor-save-note">
-          저장
+          <Icon name="check" />저장
         </button>
       </div>
     </section>
@@ -190,13 +205,13 @@ export default function EditorPage() {
                         type="button"
                         title="미리보기 새로고침"
                       >
-                        새로고침
+                        <Icon name="refresh-cw" />새로고침
                       </button>
                     </div>
                   </div>
                   <div className="editor-preview-page">
                     <div className="breadcrumbs editor-preview-breadcrumbs">
-                      <span>AonWiki</span>
+                      <span>아온위키</span>
                       <span className="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span>
                       <span id="editor-preview-crumb"></span>
                     </div>
@@ -225,12 +240,21 @@ export default function EditorPage() {
                         className="namumark-content-host editor-preview"
                         hidden
                       ></article>
-                      <footer className="article-footer">
-                        <span>AonWiki</span>
-                        <span>저장 전 문서 렌더링 미리보기입니다.</span>
-                      </footer>
                     </section>
                   </div>
+                </section>
+                <section
+                  id="editor-compare-pane"
+                  role="tabpanel"
+                  aria-labelledby="editor-tab-compare"
+                  tabIndex={0}
+                  hidden
+                >
+                  <div className="editor-preview-head">
+                    <strong>변경 사항</strong>
+                    <span>편집 전 원문과 현재 내용을 비교합니다.</span>
+                  </div>
+                  <div id="editor-comparison" />
                 </section>
               </div>
               <div className="editor-counterbar">

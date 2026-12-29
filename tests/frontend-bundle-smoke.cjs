@@ -9,13 +9,17 @@ const ignored = fs.readFileSync(".assetsignore", "utf8");
 const bundle = fs.readFileSync("app.bundle.js", "utf8");
 const icons = fs.readFileSync("icons.css", "utf8");
 
-assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261229-reader-9a43b5e"><\/script>/);
+assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261229-wiki-actions-v1"><\/script>/);
 assert.doesNotMatch(html, /highlight\.min\.js|highlightjs-line-numbers\.min\.js/);
 assert.doesNotMatch(html, /src="app\.js(?:\?|")/);
 assert.match(html, /href="icons\.css\?v=[^"]+"/);
-assert.match(icons, /Generated from Lucide/);
+assert.match(icons, /Font Awesome Free/);
 for (const [, name] of html.matchAll(/data-aon-icon="([a-z0-9-]+)"/g)) {
-  assert.ok(icons.includes(`--aon-icon-${name}: url("data:image/svg+xml,`), `missing Lucide asset for ${name}`);
+  assert.ok(icons.includes(`--aon-icon-${name}: url("data:image/svg+xml,`), `missing button asset for ${name}`);
+}
+
+for (const [, name] of app.matchAll(/(?:createAonUiIcon\(|setAonIconLabel\([^,]+,|makeHistoryButton\([^,]+,[^,]+,)\s*"([a-z0-9-]+)"/g)) {
+  assert.ok(icons.includes(`--aon-icon-${name}: url("data:image/svg+xml,`), `missing runtime icon for ${name}`);
 }
 
 assert.match(app, /import hljs from "highlight\.js"/);

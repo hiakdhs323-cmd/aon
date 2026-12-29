@@ -112,9 +112,8 @@ function setEditRequestAction(element){
 function applyDocumentActionIcons(){
  const controls=[
   ["page-protection","shield-lock","편집 보호"],
-  ["official-document","badge-check","공식 문서 지정"],
-  ["heading-edit","pencil-line","편집"],
-  ["edit","pencil-line",($("edit")?.textContent||"편집").trim()||"편집"],
+  ["official-document","badge-check",currentOfficial?"공식 문서 해제":"공식 문서 지정"],
+  ["edit-requests","clipboard-list","편집 요청 관리"],
   ["discussion-tab","messages-square","토론"],
   ["history-tab","history","역사"],
   ["backlinks-tab","link-2","역링크"],
@@ -174,7 +173,7 @@ function decorateExternalLinks(root){
  });
 }
 function syncDocumentEditControls(){
- const hasDocument=Boolean(currentTitle&&!$("document-view").hidden);
+ const hasDocument=Boolean(currentTitle&&!$("document-view").hidden&&!$("backlinks-tab").hidden);
  const authenticated=Boolean(loggedInName||isWikiAdmin);
  let canEdit=false;
  if(currentTitle===FRONT_PAGE)canEdit=Boolean(isWikiAdmin);
@@ -185,14 +184,13 @@ function syncDocumentEditControls(){
  else if(currentProtection.level==="registered")canEdit=authenticated;
  else canEdit=true;
  applyDocumentActionIcons();
- const setAction=element=>{
-  if(!element)return;element.hidden=!hasDocument;if(!hasDocument)return;
+ if(hasDocument){
+  const element=$("edit");
+  element.hidden=false;
   if(canEdit){setAonIconLabel(element,"pencil-line","편집");element.classList.remove("edit-request-button");element.onclick=()=>editPage(currentTitle,currentContent);}
   else{setEditRequestAction(element);element.onclick=()=>startEditRequest();}
- };
- setAction($("edit"));setAction($("heading-edit"));
+ }
  if (currentTitle === FRONT_PAGE && hasDocument) {
-  $("discussion-tab").hidden = false;
   $("page-protection").hidden = true;
   $("official-document").hidden = true;
   $("delete-page").hidden = true;
@@ -229,12 +227,14 @@ async function refreshIdentity(){
  $("editor-linkcolor-example").hidden=!isWikiAdmin;
  $("file-manager").hidden=!loggedInName;
  $("upload").hidden=false;
- $("delete-page").hidden=!isWikiAdmin||!currentTitle;
+ $("delete-page").hidden=!isWikiAdmin||!currentTitle||currentProtection.level==="admin";
   const protectionButton=$("page-protection");
   const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!/^(?:분류|category):/i.test(currentTitle)&&!$("message").textContent.includes("이 문서는 아직 존재하지 않습니다");
+  $("official-document").hidden = !isWikiAdmin || currentTitle === FRONT_PAGE || !isArticleView;
   if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||!isArticleView;
   identityResolved=true;
   syncDocumentEditControls();
+  for (const notice of document.querySelectorAll("#discussion-view .discussion-ip-notice")) notice.hidden = Boolean(loggedInName || isWikiAdmin);
   if (!$("editor-view").hidden) syncEditorIdentity();
 }
 
@@ -249,7 +249,7 @@ function showNewPageNotice(page){
  const info=document.createElement("div");info.className="live-notice-info";
  addText(info,"strong","새 문서 등록");
  addText(info,"span",page.title+" 문서가 새로 올라왔습니다.");
- const open=document.createElement("button");open.type="button";open.className="button button-primary";open.textContent="열기";
+ const open=document.createElement("button");open.type="button";open.className="button button-primary";setAonIconLabel(open,"arrow-right","열기");
  open.addEventListener("click",()=>{card.remove();openPage(page.title)});
  const close=document.createElement("button");close.type="button";close.className="live-notice-close";close.append(createAonUiIcon("x"));close.setAttribute("aria-label","알림 닫기");
  close.addEventListener("click",()=>card.remove());
@@ -289,7 +289,7 @@ function ensureDocumentViewTargets(){
  if(!message){message=document.createElement("div");message.id="message";message.className="notice";message.setAttribute("role","status");view.append(message)}
  let article=$("article");
  if(!article){article=document.createElement("article");article.id="article";article.className="namumark-content-host";view.append(article)}
- return {title,crumb,message,article,protection:$("page-protection"),headingEdit:$("heading-edit")};
+ return {title,crumb,message,article,protection:$("page-protection")};
 }
 function setArticleTitleLink(host,title,label){
  if(!host)return;
@@ -325,6 +325,43 @@ function renderBreadcrumbTrail(){
   host.append(label);
  });
 }
+// The reading list stays in this browser and never changes document data.
+const savedPagesKey = "aonwiki-saved-pages";
+function savedPageTitles() {
+  try {
+    const titles = JSON.parse(localStorage.getItem(savedPagesKey) || "[]");
+    return Array.isArray(titles) ? titles.filter(title => typeof title === "string" && title) : [];
+  } catch { return []; }
+}
+function syncSavedPageButton() {
+  const saved = savedPageTitles().includes(currentTitle);
+  const button = $("save-page");
+  button.setAttribute("aria-pressed", String(saved));
+  button.title = saved ? "내 문서함에서 삭제" : "내 문서함에 추가";
+  button.setAttribute("aria-label", button.title);
+}
+function syncReaderDetails(updatedAt) {
+  syncSavedPageButton();
+  const label = $("document-updated");
+  const date = new Date(updatedAt || "");
+  label.hidden = !Number.isFinite(date.getTime());
+  if (!label.hidden) {
+    const time = label.querySelector("time");
+    time.dateTime = date.toISOString();
+    time.textContent = discussionDate(updatedAt);
+  }
+}
+$("save-page").onclick = () => {
+  if (!currentTitle) return;
+  const titles = savedPageTitles();
+  const next = titles.includes(currentTitle) ? titles.filter(title => title !== currentTitle) : [currentTitle, ...titles];
+  try { localStorage.setItem(savedPagesKey, JSON.stringify(next)); }
+  catch { alert("이 브라우저에 문서 목록을 저장할 수 없습니다."); }
+  syncSavedPageButton();
+};
+window.addEventListener("storage", event => {
+  if (event.key === savedPagesKey) syncSavedPageButton();
+});
 function syncAccountButton() {
   const toggle = $("account-toggle");
   const label = loggedInName ? loggedInName + " 계정 및 설정" : "계정 및 설정";
@@ -338,7 +375,7 @@ function syncAccountButton() {
 function applyWorkspaceTheme(name) {
   if (name) document.body.dataset.workspace = name;
   else delete document.body.dataset.workspace;
-  document.documentElement.toggleAttribute("data-reader", !name && !!currentTitle && currentTitle !== FRONT_PAGE);
+  document.documentElement.toggleAttribute("data-reader", !name && !!currentTitle);
   document.body.classList.toggle("editor-active", name === "editor");
 }
 function setWorkspace(name, currentNav = null) {
@@ -1453,11 +1490,13 @@ function appendChange(list, change) {
   actions.className = "change-actions";
   const history = addText(actions, "button", "역사");
   history.type = "button";
+  history.prepend(createAonUiIcon("history"));
   history.setAttribute("aria-label", change.title + " 문서 역사");
   history.onclick = () => openPageHistory(change.title);
   if (change.previous_id) {
     const compare = addText(actions, "button", "비교");
     compare.type = "button";
+    compare.prepend(createAonUiIcon("git-compare"));
     compare.setAttribute("aria-label", change.title + " 이전 버전과 비교");
     compare.onclick = () => openPageHistory(change.title, change.previous_id, change.id);
   }
@@ -1521,7 +1560,7 @@ async function loadBacklinks(title,pushRoute=true){
  currentTitle=title;currentContent="";
  $("search-view").hidden=true; $("document-view").hidden=false; $("discussion-view").hidden=true;$("editor-view").hidden=true;
  $("home").classList.remove("active");$("new").classList.remove("active");
- $("edit").hidden=true;$("history").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("heading-edit").hidden=true;$("backlinks-tab").hidden=true;$("backlinks-tab").hidden=true;
+ $("edit").hidden=true;$("history-tab").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("backlinks-tab").hidden=true;
  $("title").textContent=title+" — 역링크";$("crumb").textContent=title+" — 역링크";$("message").textContent="";
  const article=$("article");article.replaceChildren();
  try{
@@ -1539,9 +1578,9 @@ async function loadBacklinks(title,pushRoute=true){
 function discussionDate(value){
  const date=value?new Date(value):null;
  if (!date || Number.isNaN(date.getTime())) return "시간 정보 없음";
- return date.toLocaleString("ko-KR", {
-   year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false
- });
+ const pair = n => String(n).padStart(2, "0");
+ return [date.getFullYear(), pair(date.getMonth()+1), pair(date.getDate())].join("-") + " " +
+  [date.getHours(), date.getMinutes(), date.getSeconds()].map(pair).join(":");
 }
 function discussionText(host,value,className="discussion-body",docTitle="토론"){
  const box=document.createElement("div");
@@ -1561,8 +1600,9 @@ function discussionText(host,value,className="discussion-body",docTitle="토론"
   box.replaceChildren();
   const fallback=document.createElement("p");
   fallback.className="discussion-render-warning";
-  fallback.textContent="토론 내용을 문법으로 표시하지 못했습니다: "+String(error?.message||error);
+  fallback.textContent="토론 내용을 표시하지 못해 원문을 보여 드립니다.";
   box.append(fallback);
+  addText(box,"div",source).className="discussion-raw";
  }).finally(()=>{
   box.removeAttribute("aria-busy");
  });
@@ -1577,6 +1617,7 @@ function prepareDiscussionView(route,pushRoute, currentNav = route.startsWith("#
  $("document-view").hidden=true; $("editor-view").hidden=true;
  $("search-view").hidden=true;
  $("discussion-view").hidden=false;
+ delete $("discussion-view").dataset.talk;
  $("home").classList.remove("active");
  $("new").classList.remove("active");
  $("discussion-view").replaceChildren();
@@ -1597,6 +1638,79 @@ function workspaceDocumentLink(title,label){
  link.addEventListener("click",event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();openPage(title)});
  return link;
 }
+function discussionActions(pageTitle) {
+  const actions = document.createElement("div");
+  actions.className = "discussion-page-actions";
+  if (pageTitle) {
+    const page = workspaceDocumentLink(pageTitle, "문서");
+    setAonIconLabel(page, "file-text", "문서");
+    const historyLink = document.createElement("a");
+    historyLink.href = historyRoute(pageTitle);
+    setAonIconLabel(historyLink, "history", "역사");
+    actions.append(page, historyLink);
+  }
+  return actions;
+}
+function discussionSubmit(form, editor, footer, label, title) {
+  const {textarea} = editor;
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "primary-button";
+  setAonIconLabel(submit, "send", label);
+  submit.title = label + " (Ctrl + Enter)";
+  submit.setAttribute("aria-keyshortcuts","Control+Enter Meta+Enter");
+  const preview = document.createElement("button");
+  preview.type = "button";
+  preview.className = "title-button";
+  preview.setAttribute("aria-expanded", "false");
+  setAonIconLabel(preview, "eye", "미리보기");
+  const output = document.createElement("div");
+  output.className = "discussion-body discussion-preview";
+  output.setAttribute("aria-label", "토론 미리보기");
+  output.setAttribute("aria-live", "polite");
+  output.hidden = true;
+  const closePreview = () => {
+    output.hidden = true;
+    preview.setAttribute("aria-expanded", "false");
+  };
+  preview.addEventListener("click", async () => {
+    if (!output.hidden) return closePreview();
+    if (!textarea.reportValidity()) return;
+    preview.setAttribute("aria-expanded", "true");
+    output.hidden = false;
+    output.textContent = "미리보기 불러오는 중…";
+    try {
+      await renderNamuMarkup(textarea.value, output, title);
+    } catch {
+      // renderNamuMarkup already places the error inside the preview.
+    }
+  });
+  textarea.addEventListener("input", closePreview);
+  textarea.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      if (!submit.disabled) form.requestSubmit(submit);
+    }
+  });
+  const count = addText(footer, "small", "");
+  count.className = "discussion-count";
+  const update = () => { count.textContent = textarea.value.length + " / " + textarea.maxLength; };
+  update();
+  textarea.addEventListener("input", update);
+  if (!form.classList.contains("discussion-inline-edit-form")) {
+    const notice = addText(form, "p", "로그인하지 않고 작성하면 IP 주소가 공개되며 수정하거나 삭제할 수 없습니다.");
+    notice.className = "discussion-ip-notice";
+    notice.prepend(createAonUiIcon("circle-alert"));
+    notice.hidden = Boolean(loggedInName || isWikiAdmin);
+    textarea.addEventListener("focus", () => { notice.hidden = Boolean(loggedInName || isWikiAdmin); });
+  }
+  footer.append(preview, submit);
+  const status = document.createElement("p");
+  status.className = "discussion-form-status";
+  status.setAttribute("role", "status");
+  form.append(output, footer, status);
+  return {submit, status};
+}
 function buildDiscussionCreateForm(pageTitle=""){
  const form=document.createElement("form");
  form.className="discussion-create-form";
@@ -1607,7 +1721,7 @@ function buildDiscussionCreateForm(pageTitle=""){
  titleLabel.className="discussion-field";
  titleLabel.append(document.createTextNode("토론 제목"));
  const titleInput=document.createElement("input");
- titleInput.type="text";titleInput.maxLength=120;titleInput.required=true;
+ titleInput.type="text";titleInput.minLength=2;titleInput.maxLength=120;titleInput.required=true;
  titleInput.placeholder="토론 주제를 입력하세요.";
  titleLabel.append(titleInput);
  const pageLabel=document.createElement("label");
@@ -1615,8 +1729,8 @@ function buildDiscussionCreateForm(pageTitle=""){
  pageLabel.append(document.createTextNode("연결할 문서 (선택)"));
  const pageInput=document.createElement("input");
  pageInput.type="text";pageInput.maxLength=120;pageInput.value=pageTitle;
- pageInput.placeholder="예: AonWiki";
- if(pageTitle)pageInput.readOnly=true;
+ pageInput.placeholder="문서 제목";
+ if(pageTitle){pageInput.readOnly=true;pageLabel.hidden=true}
  pageLabel.append(pageInput);
  const bodyLabel=document.createElement("label");
  bodyLabel.className="discussion-field";
@@ -1628,19 +1742,20 @@ function buildDiscussionCreateForm(pageTitle=""){
  const bodyInput=bodyEditor.textarea;
  bodyLabel.append(bodyEditor.wrap);
  const footer=document.createElement("div");footer.className="discussion-form-actions";
- const cancel=document.createElement("button");cancel.type="button";cancel.className="title-button";cancel.textContent="취소";
- const submit=document.createElement("button");submit.type="submit";submit.className="primary-button";submit.textContent="토론 생성";
+ const cancel=document.createElement("button");cancel.type="button";cancel.className="title-button";
+ setAonIconLabel(cancel,"x","취소");
  cancel.addEventListener("click",()=>{form.hidden=true;});
- footer.append(cancel,submit);
- const status=addText(form,"p","");status.className="discussion-form-status";status.setAttribute("role","status");
- form.append(titleLabel,pageLabel,bodyLabel,footer,status);
+ footer.append(cancel);
+ form.append(titleLabel,pageLabel,bodyLabel);
+ const {submit,status}=discussionSubmit(form,bodyEditor,footer,"토론 생성","토론:"+(pageTitle||"새 토론"));
  form.addEventListener("submit",async event=>{
   event.preventDefault();
+  if (submit.disabled) return;
+  const requestId=pageNavigationSequence;
   submit.disabled=true;status.textContent="토론을 생성하고 있습니다…";
   try{
    const result=await api("/api/discussions",{method:"POST",body:JSON.stringify({title:titleInput.value,pageTitle:pageInput.value,body:bodyInput.value})});
-   await loadDiscussionDetail(result.id,true);
-   loadGlobalRail();
+   if(requestId===pageNavigationSequence)await loadDiscussionDetail(result.id,true);
   }catch(error){status.textContent=error.message;submit.disabled=false}
  });
  return form;
@@ -1654,24 +1769,25 @@ function discussionListUrl({pageTitle, q, status}) {
   if (status && status !== "open") params.set("status", status);
   return "#/discussions" + (params.size ? "?" + params : "");
 }
-function appendTopic(list, topic, status) {
+function appendTopic(list, topic, {status, pageTitle}) {
   const row = list.insertRow();
   row.className = "discussion-list-item";
   const main = row.insertCell();
   main.className = "activity-name";
   const link = addText(main, "a", topic.title);
+  link.className = "discussion-topic-link";
   link.href = "#/discussion/" + topic.id;
   link.addEventListener("click", event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     loadDiscussionDetail(topic.id, true);
   });
-  if (topic.page_title) {
-    main.append(" (");
+  if (topic.page_title && !pageTitle) {
     const related = addText(main, "a", topic.page_title);
+    related.className = "discussion-related";
+    related.prepend(createAonUiIcon("file-text"));
     related.href = discussionListUrl({pageTitle: topic.page_title, status});
     related.title = topic.page_title + " 문서의 토론 목록";
-    main.append(")");
   }
   if (status === "all" && topic.status === "closed") addText(main, "small", "닫힘").className = "topic-closed";
   const count = row.insertCell();
@@ -1691,25 +1807,29 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   document.title = title + " - AonWiki";
   const requestId = prepareDiscussionView(discussionListUrl(state), pushRoute);
   const article = $("discussion-view");
+  article.dataset.talk = pageTitle ? "page" : "recent";
   article.setAttribute("aria-label", title);
   const head = document.createElement("div");
   head.className = "discussion-page-heading";
   const heading = addText(head, "h1", title);
   if (pageTitle) heading.replaceChildren(workspaceDocumentLink(pageTitle), " (토론)");
-  const actions = document.createElement("div");
-  actions.className = "discussion-page-actions";
+  const actions = discussionActions(pageTitle);
   const create = document.createElement("button");
   create.type = "button";
   create.className = "primary-button";
-  create.append(createAonUiIcon("plus"), "새 토론");
+  setAonIconLabel(create, "plus", "새 토론");
   const form = buildDiscussionCreateForm(pageTitle);
   form.id = "discussion-create-form";
+  form.hidden = !pageTitle || status !== "open" || Boolean(query);
   create.setAttribute("aria-controls", form.id);
-  create.setAttribute("aria-expanded", "false");
+  create.setAttribute("aria-expanded", String(!form.hidden));
   create.addEventListener("click", () => {
-    form.hidden = !form.hidden;
+    form.hidden = pageTitle ? false : !form.hidden;
     create.setAttribute("aria-expanded", String(!form.hidden));
-    if (!form.hidden) form.querySelector("input")?.focus();
+    if (!form.hidden) {
+      form.scrollIntoView({block: "nearest"});
+      form.querySelector("input")?.focus({preventScroll: true});
+    }
   });
   form.querySelector('button[type="button"]').addEventListener("click", () => {
     create.setAttribute("aria-expanded", "false");
@@ -1717,7 +1837,8 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   });
   actions.append(create);
   head.append(actions);
-  article.append(head, form);
+  article.append(head);
+  if (!pageTitle) article.append(form);
   const listWrap = document.createElement("section");
   listWrap.className = "discussion-list-section";
   const tabs = activityTabs("토론 상태", topicTabs, status,
@@ -1726,6 +1847,7 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   if (pageTitle) {
     const all = addText(tabs, "a", "최근 토론");
     all.href = "#/discussions";
+    all.prepend(createAonUiIcon("messages-square"));
   } else {
     const requests = addText(tabs, "a", "열린 편집 요청");
     requests.id = "discussion-requests";
@@ -1753,7 +1875,7 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   const submit = document.createElement("button");
   submit.type = "submit";
   submit.className = "discussion-search-submit";
-  submit.textContent = "검색";
+  setAonIconLabel(submit, "search", "검색");
   toolbar.append(search, submit);
   toolbar.addEventListener("submit", event => {
     event.preventDefault();
@@ -1763,6 +1885,7 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   list.className = "discussion-list";
   listWrap.append(tabs, toolbar, list);
   article.append(listWrap);
+  if (pageTitle) article.append(form);
   const params = new URLSearchParams({limit: "40", status: status === "oldest" ? "open" : status});
   if (status === "oldest") params.set("sort", "oldest");
   if (pageTitle) params.set("title", pageTitle);
@@ -1777,7 +1900,7 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   async function fetchTopics() {
     if (more.disabled) return;
     more.disabled = true;
-    more.textContent = "불러오는 중…";
+    setAonIconLabel(more, "clock", "불러오는 중…");
     params.set("offset", String(offset));
     try {
       const data = await api("/api/discussions?" + params);
@@ -1786,7 +1909,7 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
       const total = Number(data.total ?? topics.length);
       totalLabel.textContent = "전체 " + total.toLocaleString("ko-KR") + "건";
       if (!offset && !topics.length) {
-        notice.textContent = query ? "검색 결과가 없습니다." : "해당하는 토론이 없습니다.";
+        notice.textContent = query ? "검색 결과가 없습니다." : status === "open" ? "열린 토론이 없습니다." : "해당하는 토론이 없습니다.";
         more.hidden = true;
         return;
       }
@@ -1794,16 +1917,16 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
       if (!rows) rows = activityTable(list, "topic-table", "토론 목록", [
         ["토론", "activity-name"], ["답글", "discussion-reply-count"], ["발제자", "activity-author"], ["수정 시간", "activity-time"]
       ]);
-      for (const topic of topics) appendTopic(rows, topic, status);
+      for (const topic of topics) appendTopic(rows, topic, state);
       offset += topics.length;
       more.hidden = !topics.length || offset >= total;
-      more.textContent = "토론 더 보기";
+      setAonIconLabel(more, "chevron-down", "토론 더 보기");
     } catch (error) {
       if (requestId !== pageNavigationSequence) return;
       notice.textContent = error.message;
       list.append(notice);
       more.hidden = false;
-      more.textContent = "다시 시도";
+      setAonIconLabel(more, "history", "다시 시도");
     } finally {
       more.disabled = false;
     }
@@ -1811,7 +1934,14 @@ async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}
   more.onclick = fetchTopics;
   await fetchTopics();
 }
-function discussionPostHeader(card, post, number, topicId) {
+function focusDiscussionPost(card) {
+  if (!card) return;
+  for (const selected of $("discussion-view").querySelectorAll(".discussion-selected")) selected.classList.remove("discussion-selected");
+  card.classList.add("discussion-selected");
+  card.scrollIntoView({block: "start"});
+  card.querySelector(".discussion-post-number")?.focus({preventScroll: true});
+}
+function discussionPostHeader(card, post, number, topicId, starter) {
   card.id = "post-" + number;
   const header = document.createElement("div");
   header.className = "discussion-post-header";
@@ -1822,36 +1952,60 @@ function discussionPostHeader(card, post, number, topicId) {
   anchor.addEventListener("click", event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    history.replaceState(null, "", anchor.href);
-    card.scrollIntoView({block: "start"});
+    history.replaceState(history.state, "", anchor.href);
+    focusDiscussionPost(card);
   });
   addText(header, "strong", post.author || "알 수 없음");
+  if (starter) {
+    card.classList.add("discussion-starter");
+    addText(header, "span", "발제자").className = "discussion-author-role";
+  }
   const time = addText(header, "time", discussionDate(post.created_at) + (post.edited_at ? " · 수정됨" : ""));
   time.dateTime = post.created_at || "";
   card.append(header);
 }
-function buildDiscussionPostCard(post,index=0,docTitle="토론",allowQuote=true){
+function discussionQuote(post, number) {
+  const quote = document.createElement("button");
+  quote.type = "button";
+  quote.className = "text-action";
+  setAonIconLabel(quote, "quote", "인용");
+  quote.addEventListener("click", () => {
+    const form = $("discussion-reply-form");
+    const textarea = form?.querySelector("textarea");
+    if (!textarea) return;
+    const status = form.querySelector(".discussion-form-status");
+    const quoted = String(post.body || "").split(/\r?\n/).map(line => "> " + line).join("\n");
+    const heading = "> #" + number + " " + String(post.author || "사용자") + "님의 의견\n";
+    const prefix = textarea.selectionStart ? "\n\n" : "";
+    const addition = prefix + heading + quoted + "\n\n";
+    if (textarea.value.length + addition.length > textarea.maxLength) {
+      status.textContent = "인용할 내용이 답글의 글자 수 제한을 초과합니다.";
+    } else {
+      status.textContent = "";
+      textarea.setRangeText(addition, textarea.selectionStart, textarea.selectionStart, "end");
+      textarea.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    textarea.focus();
+    form.scrollIntoView({block:"nearest"});
+  });
+  return quote;
+}
+function buildDiscussionPostCard(post,index,docTitle,topic){
+ const requestId=pageNavigationSequence;
  const card=document.createElement("article");card.className="discussion-post-card";
- discussionPostHeader(card, post, index + 2, post.discussion_id);
- if(Number(post.is_deleted)){discussionText(card,"삭제된 답글입니다.","discussion-body is-deleted",docTitle);return card}
+ discussionPostHeader(card, post, index + 2, topic.id, topic.author === post.author);
+ if(Number(post.is_deleted)){
+  addText(card,"p","삭제된 답글입니다.").className="discussion-body is-deleted";
+  return card;
+ }
  discussionText(card,post.body,"discussion-body",docTitle);
  const actions=document.createElement("div");actions.className="discussion-post-actions";
- if(allowQuote){
-  const quote=document.createElement("button");quote.type="button";quote.className="text-action";quote.textContent="인용";
-  quote.addEventListener("click",()=>{
-   const textarea=document.querySelector(".discussion-reply-form textarea");if(!textarea)return;
-   const quoted=String(post.body||"").split(/\r?\n/).map(line=>"> "+line).join("\n");
-   const prefix=textarea.value.trim()?"\n\n":"";
-   const addition=prefix+"> "+String(post.author||"사용자")+"님의 의견\n"+quoted+"\n\n";
-   const position=textarea.selectionStart??textarea.value.length;
-   textarea.value=textarea.value.slice(0,position)+addition+textarea.value.slice(position);
-   textarea.focus();const caret=position+addition.length;textarea.setSelectionRange(caret,caret);
-   textarea.dispatchEvent(new Event("input",{bubbles:true}));
-  });
-  actions.append(quote);
- }
- if(isWikiAdmin||currentDisplayName()===post.author){
-  const edit=document.createElement("button");edit.type="button";edit.className="text-action";edit.textContent="수정";
+ if(topic.status==="open")actions.append(discussionQuote(post,index+2));
+ if(isWikiAdmin||(loggedInName && loggedInName===post.author)){
+  const edit=document.createElement("button");edit.type="button";edit.className="text-action";
+  setAonIconLabel(edit,"pencil-line","수정");
+  const age = Date.now() - Date.parse(post.created_at);
+  edit.hidden = !isWikiAdmin && !(age >= 0 && age <= 30*60*1000);
   edit.addEventListener("click",()=>{
    const existing=card.querySelector(".discussion-inline-edit-form");
    if(existing){existing.remove();return}
@@ -1859,31 +2013,39 @@ function buildDiscussionPostCard(post,index=0,docTitle="토론",allowQuote=true)
     heading:"답글 수정",value:post.body,maxLength:6000,rows:5,
     onSave:async nextBody=>{
      await api("/api/discussion/post",{method:"PATCH",body:JSON.stringify({id:post.id,body:nextBody})});
-     await loadDiscussionDetail(post.discussion_id,false);
+     if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,index+2);
     }
    });
    card.append(editorForm);
    editorForm.querySelector("textarea")?.focus();
   });
-  const remove=document.createElement("button");remove.type="button";remove.className="text-action danger-text";remove.textContent="삭제";
-  remove.addEventListener("click",async()=>{if(!confirm("이 답글을 삭제할까요?"))return;try{await api("/api/discussion/post?id="+post.id,{method:"DELETE"});await loadDiscussionDetail(post.discussion_id,false);loadGlobalRail()}catch(error){alert(error.message)}});
+  const remove=document.createElement("button");remove.type="button";remove.className="text-action danger-text";
+  setAonIconLabel(remove,"trash-2","삭제");
+  remove.addEventListener("click",async()=>{
+    if(!confirm("이 답글을 삭제할까요?"))return;
+    try{
+      await api("/api/discussion/post?id="+post.id,{method:"DELETE"});
+      if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,index+2);
+    }catch(error){alert(error.message)}
+  });
   actions.append(edit,remove);
  }
  if(actions.childElementCount)card.append(actions);
  return card;
 }
-async function loadDiscussionDetail(id,pushRoute=true,postNumber=0){
+async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
  id=Number(id);if(!Number.isSafeInteger(id)||id<1){loadDiscussionList(pushRoute);return}
+ const fromList = pushRoute && location.hash.startsWith("#/discussions");
  const requestId=prepareDiscussionView("#/discussion/"+id,pushRoute);
+ if(fromList)history.replaceState({discussionList:lastDiscussionListState},"");
  document.title="토론 #"+id+" - AonWiki";
  const article=$("discussion-view");
+ article.dataset.talk = "thread";
  const loading=addText(article,"p","토론 내용을 불러오는 중입니다…");loading.className="discussion-loading";loading.setAttribute("role","status");
  try{
   const [data]=await Promise.all([
    api("/api/discussion?id="+id),
-   !loggedInName&&!isWikiAdmin&&!currentVisitorIp
-    ? api("/api/me").then(identity=>{currentVisitorIp=String(identity.ip||"")}).catch(()=>{})
-    : null
+   !identityResolved ? refreshIdentity() : null
   ]);
   if(requestId!==pageNavigationSequence)return;
   const topic=data.discussion,posts=data.posts||[];
@@ -1892,22 +2054,46 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0){
   article.setAttribute("aria-label", topic.title);
   const head = document.createElement("div");
   head.className = "discussion-page-heading thread-heading";
-  addText(head, "h1", topic.title);
+  const heading=addText(head, "h1", topic.title);
+  if(topic.page_title)heading.replaceChildren(workspaceDocumentLink(topic.page_title), " (토론)");
+  const actions=discussionActions(topic.page_title);
+  if(topic.status==="open"){
+   const jump=document.createElement("button");
+   jump.type="button";
+   jump.className="primary-button";
+   setAonIconLabel(jump,"messages-square","답글 작성");
+   jump.onclick=()=>$("discussion-reply-form")?.querySelector("textarea")?.focus();
+   actions.append(jump);
+  }
+  if(actions.childElementCount)head.append(actions);
   const nav = document.createElement("nav");
+  nav.setAttribute("aria-label","토론 이동");
   nav.className = "discussion-breadcrumb";
-  const back = addText(nav, "a", "토론 목록");
-  back.href = discussionListUrl(lastDiscussionListState);
-  if (topic.page_title) nav.append(workspaceDocumentLink(topic.page_title, topic.page_title + " 문서"));
+  const sourceList = history.state?.discussionList;
+  const back = addText(nav, "a", sourceList?.pageTitle || !sourceList ? "토론 목록" : "최근 토론");
+  back.prepend(createAonUiIcon("clipboard-list"));
+  back.href = discussionListUrl(sourceList || {pageTitle:topic.page_title});
+  if(topic.page_title && sourceList && sourceList.pageTitle !== topic.page_title){
+    const local = addText(nav,"a","이 문서의 토론");
+    local.href = discussionListUrl({pageTitle:topic.page_title});
+  }
   const state = addText(nav, "span", (topic.status === "closed" ? "닫힌 토론" : "열린 토론") + " · 답글 " + Number(topic.reply_count || 0));
   state.className = "discussion-state";
+  state.prepend(createAonUiIcon(topic.status === "closed" ? "lock-keyhole" : "messages-square"));
   const original=document.createElement("section");
   original.className="discussion-original";
-  discussionPostHeader(original, topic, 1, id);
-  discussionText(original,topic.body,"discussion-body","토론:"+String(topic.title||topic.page_title||id));
-  article.append(head, nav, original);
+  const docTitle="토론:"+String(topic.title||topic.page_title||id);
+  discussionPostHeader(original, topic, 1, id, true);
+  discussionText(original,topic.body,"discussion-body",docTitle);
+  article.append(head, nav);
+  if(topic.page_title)addText(article,"h2",topic.title).className="discussion-topic-heading";
+  article.append(original);
   const controls=document.createElement("div");controls.className="discussion-topic-actions";
-  if(isWikiAdmin||currentDisplayName()===topic.author){
-   const editTopic=document.createElement("button");editTopic.type="button";editTopic.className="title-button";editTopic.textContent="토론 수정";
+  if(topic.status==="open")controls.append(discussionQuote(topic,1));
+  if(isWikiAdmin||(loggedInName && loggedInName===topic.author)){
+   const editTopic=document.createElement("button");editTopic.type="button";editTopic.className="title-button";
+   setAonIconLabel(editTopic,"pencil-line","토론 수정");
+   editTopic.hidden=!isWikiAdmin && topic.status!=="open";
    editTopic.addEventListener("click",()=>{
     const existing=article.querySelector(".discussion-inline-edit-form.topic-edit-form");
     if(existing){existing.remove();return}
@@ -1915,7 +2101,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0){
      heading:"토론 원문 수정",titleValue:topic.title,value:topic.body,maxLength:10000,rows:7,
      onSave:async(nextBody,nextTitle)=>{
       await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action:"edit",title:nextTitle,body:nextBody})});
-      await loadDiscussionDetail(topic.id,false);loadGlobalRail();
+      if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false);
      }
     });
     editorForm.classList.add("topic-edit-form");
@@ -1924,18 +2110,19 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0){
    });
    controls.append(editTopic);
    const statusButton=document.createElement("button");statusButton.type="button";statusButton.className="title-button";
-   statusButton.textContent=topic.status==="closed"?"토론 다시 열기":"토론 종료";
+   setAonIconLabel(statusButton,topic.status==="closed"?"messages-square":"lock-keyhole",topic.status==="closed"?"토론 다시 열기":"토론 종료");
    statusButton.addEventListener("click",async()=>{
     const action=topic.status==="closed"?"reopen":"close";
-    try{await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action})});await loadDiscussionDetail(topic.id,false);loadGlobalRail()}
+    try{await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action})});if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false)}
     catch(error){alert(error.message)}
    });
    controls.append(statusButton);
    if(isWikiAdmin||Number(topic.reply_count)===0){
-    const remove=document.createElement("button");remove.type="button";remove.className="title-button danger-button";remove.textContent="토론 삭제";
+    const remove=document.createElement("button");remove.type="button";remove.className="title-button danger-button";
+    setAonIconLabel(remove,"trash-2","토론 삭제");
     remove.addEventListener("click",async()=>{
      if(!confirm("토론을 삭제할까요? 삭제한 토론은 목록에서 숨겨집니다."))return;
-     try{await api("/api/discussions?id="+topic.id,{method:"DELETE"});loadDiscussionList(true,topic.page_title||"");loadGlobalRail()}
+     try{await api("/api/discussions?id="+topic.id,{method:"DELETE"});if(requestId===pageNavigationSequence)loadDiscussionList(true,topic.page_title||"")}
      catch(error){alert(error.message)}
     });
     controls.append(remove);
@@ -1945,24 +2132,36 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0){
   const replySection=document.createElement("section");replySection.className="discussion-replies";
   replySection.setAttribute("aria-label", "답글");
   const replyList=document.createElement("div");replyList.className="discussion-post-list";
-  if(!posts.length)makeDiscussionNotice(replyList,"아직 답글이 없습니다. 첫 의견을 남겨 보세요.");
-  else posts.forEach((post,index)=>replyList.append(buildDiscussionPostCard({...post, discussion_id: id},index,"토론:"+String(topic.title||topic.page_title||id),topic.status==="open")));
+  posts.forEach((post,index)=>replyList.append(buildDiscussionPostCard(post,index,docTitle,topic)));
   replySection.append(replyList);article.append(replySection);
+  if(newPostId){
+   const index=posts.findIndex(post=>post.id===newPostId);
+   if(index>=0){
+    postNumber=index+2;
+    history.replaceState(history.state,"","#/discussion/"+id+"?post="+postNumber);
+   }
+  }
   if (Number.isSafeInteger(postNumber) && postNumber > 0) requestAnimationFrame(() => {
-    if (requestId === pageNavigationSequence) $("post-" + postNumber)?.scrollIntoView({block: "start"});
+    if (requestId === pageNavigationSequence) focusDiscussionPost($("post-" + postNumber));
   });
   if(topic.status==="open"){
    const form=document.createElement("form");form.className="discussion-reply-form";
+   form.id="discussion-reply-form";
    addText(form,"h2","답글 작성").className="discussion-form-heading";
    const replyEditor=createDiscussionSyntaxEditor({required:true,maxLength:6000,rows:5,placeholder:"토론에 대한 의견을 작성하세요."});
    const textarea=replyEditor.textarea;
    textarea.setAttribute("aria-label", "답글 내용");
    const footer=document.createElement("div");footer.className="discussion-form-actions";
-   const submit=document.createElement("button");submit.type="submit";submit.className="primary-button";submit.textContent="답글 등록";
-   footer.append(submit);const status=addText(form,"p","");status.className="discussion-form-status";
-   form.append(replyEditor.wrap,footer,status);form.addEventListener("submit",async event=>{
-    event.preventDefault();submit.disabled=true;status.textContent="답글을 등록하고 있습니다…";
-    try{await api("/api/discussion/reply",{method:"POST",body:JSON.stringify({id:topic.id,body:textarea.value})});await loadDiscussionDetail(topic.id,false);loadGlobalRail()}
+   form.append(replyEditor.wrap);
+   const {submit,status}=discussionSubmit(form,replyEditor,footer,"답글 등록",docTitle);
+   form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(submit.disabled)return;
+    submit.disabled=true;status.textContent="답글을 등록하고 있습니다…";
+    try{
+     const result=await api("/api/discussion/reply",{method:"POST",body:JSON.stringify({id:topic.id,body:textarea.value})});
+     if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,0,result.id);
+    }
     catch(error){status.textContent=error.message;submit.disabled=false}
    });
    article.append(form);
@@ -1972,7 +2171,20 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0){
  }catch(error){
   if(requestId!==pageNavigationSequence)return;
   article.replaceChildren();makeDiscussionNotice(article,error.message);
+  const retry=addText(article,"button","");
+  retry.type="button";retry.className="discussion-load-more";
+  setAonIconLabel(retry,"history","다시 시도");
+  retry.onclick=()=>loadDiscussionDetail(id,false,postNumber);
+  addText(article,"a","최근 토론").href="#/discussions";
  }
+}
+function appendRailTime(row, value) {
+  const date = new Date(value || "");
+  if (!Number.isFinite(date.getTime())) return;
+  const formatted = discussionDate(value);
+  const time = addText(row, "time", formatted.slice(11,16));
+  time.dateTime = date.toISOString();
+  time.title = formatted;
 }
 async function loadGlobalRail(){
  const pagesHost=$("rail-recent-pages"),talkHost=$("rail-recent-discussions");
@@ -1983,13 +2195,18 @@ async function loadGlobalRail(){
    api("/api/discussions?limit=6").catch(()=>({discussions:[]}))
   ]);
   pagesHost.replaceChildren();talkHost.replaceChildren();
-  const changes=(recent.changes||[]).slice(0,15);
+  const titles = new Set();
+  const changes=(recent.changes||[]).filter(item=>{
+   if(!item.title || titles.has(item.title)) return false;
+   titles.add(item.title);
+   return true;
+  }).slice(0, 10);
   if(!changes.length){const li=addText(pagesHost,"li","아직 변경 기록이 없습니다.");li.className="rail-muted"}
   changes.forEach(item=>{
    const li=document.createElement("li");
    const link=document.createElement("a");link.href=routeFor(item.title);link.textContent=item.title;
    link.addEventListener("click",event=>{event.preventDefault();openPage(item.title)});
-   li.append(link);pagesHost.append(li);
+   li.append(link);appendRailTime(li,item.created_at);pagesHost.append(li);
   });
   const discussions=talks.discussions||[];
   if(!discussions.length){const li=addText(talkHost,"li","아직 토론이 없습니다.");li.className="rail-muted"}
@@ -1997,7 +2214,7 @@ async function loadGlobalRail(){
    const li=document.createElement("li");
    const link=document.createElement("a");link.href="#/discussion/"+item.id;link.textContent=item.title;
    link.addEventListener("click",event=>{event.preventDefault();loadDiscussionDetail(item.id,true)});
-   li.append(link);talkHost.append(li);
+   li.append(link);appendRailTime(li,item.last_post_at || item.updated_at);talkHost.append(li);
   });
  }catch(error){console.warn("활동 패널을 불러오지 못했습니다.",error)}
 }
@@ -2033,7 +2250,7 @@ async function loadSpecialPage(type,pushRoute=true){
  if(type==="license"){
   const toolbar=document.createElement("div");toolbar.className="special-list-toolbar";
   if(isWikiAdmin){
-   const editButton=document.createElement("button");editButton.type="button";editButton.className="button";editButton.textContent="라이선스 편집";
+   const editButton=document.createElement("button");editButton.type="button";editButton.className="button";setAonIconLabel(editButton,"pencil-line","라이선스 편집");
    editButton.onclick=async()=>{
     try{
      const data=await api("/api/page?title="+encodeURIComponent("라이선스"));
@@ -2176,6 +2393,7 @@ function initHeaderMenu(toggle, menu) {
 
 initHeaderMenu($("special-menu-toggle"), $("special-menu"));
 initHeaderMenu($("account-toggle"), $("account-menu"));
+initHeaderMenu($("document-menu-toggle"), $("document-menu"));
 document.addEventListener("pointerdown", event => {
   if (activeHeaderMenu && !activeHeaderMenu.toggle.parentElement.contains(event.target)) closeHeaderMenu();
 });
@@ -2286,10 +2504,9 @@ async function loadCategoryIndex(pushRoute = true) {
   $("home").classList.remove("active");
   $("new").classList.remove("active");
   $("edit").hidden = true;
-  $("history").hidden = true;
+  $("history-tab").hidden = true;
   $("upload").hidden = true;
   $("delete-page").hidden = true;
-  $("heading-edit").hidden = true;
   $("backlinks-tab").hidden = true;
   $("title").textContent = "분류 목록";
   $("crumb").textContent = "분류 목록";
@@ -2440,7 +2657,7 @@ async function renderCategoryPage(name, offset = 0, articleHost = $("article"), 
     const previous = document.createElement("button");
     previous.type = "button";
     previous.className = "button";
-    previous.textContent = "이전";
+    setAonIconLabel(previous, "arrow-left", "이전");
     previous.disabled = offset <= 0;
     previous.addEventListener("click", () => renderCategoryPage(name, Math.max(0, offset - pageSize))
       .catch(error => { $("message").textContent = error.message; }));
@@ -2448,7 +2665,7 @@ async function renderCategoryPage(name, offset = 0, articleHost = $("article"), 
     const next = document.createElement("button");
     next.type = "button";
     next.className = "button";
-    next.textContent = "다음";
+    setAonIconLabel(next, "arrow-right", "다음");
     next.disabled = offset + pages.length >= total;
     next.addEventListener("click", () => renderCategoryPage(name, offset + pageSize)
       .catch(error => { $("message").textContent = error.message; }));
@@ -2499,6 +2716,11 @@ async function loadPage(title,pushRoute=true,anchor=""){
  if (title === FRONT_PAGE || currentTitle === FRONT_PAGE) breadcrumbTrail = [];
  currentTitle = title;
  setWorkspace("");
+ syncReaderDetails();
+ $("edit").disabled=true;
+ $("official-status").hidden=true;
+ $("protection-notice").hidden=true;
+ $("protection-status").hidden=true;
  const requestId=++pageNavigationSequence;
  if(pushRoute){
   const existing=breadcrumbTrail.lastIndexOf(title);
@@ -2511,7 +2733,7 @@ async function loadPage(title,pushRoute=true,anchor=""){
   else breadcrumbTrail=[title];
  }
  renderBreadcrumbTrail();
- $("search-view").hidden=true; $("document-view").hidden=false;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("home").classList.remove("active");$("new").classList.remove("active");$("edit").hidden=false;$("history").hidden=false;$("upload").hidden=false;$("delete-page").hidden=!isWikiAdmin;$("file-manager").hidden=!loggedInName;$("backlinks-tab").hidden=false;$("discussion-tab").hidden=true;
+ $("search-view").hidden=true; $("document-view").hidden=false;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("home").classList.remove("active");$("new").classList.remove("active");$("edit").hidden=false;$("history-tab").hidden=false;$("upload").hidden=false;$("delete-page").hidden=!isWikiAdmin;$("file-manager").hidden=!loggedInName;$("backlinks-tab").hidden=false;$("discussion-tab").hidden=true;
  const displayTitle=/^(?:category|분류):/i.test(title)?"분류:"+title.replace(/^(?:category|분류):/i,""):title;
  document.title=displayTitle+" - AonWiki";
  const targets=ensureDocumentViewTargets();
@@ -2521,7 +2743,6 @@ async function loadPage(title,pushRoute=true,anchor=""){
  if(templateStatus)templateStatus.hidden=true;
  setArticleTitleLink(targets.title,title,displayTitle);targets.crumb.textContent=displayTitle;targets.message.textContent="문서를 불러오는 중입니다…";targets.article.replaceChildren();const categoryHost=$("wiki-categories");if(categoryHost){categoryHost.replaceChildren();categoryHost.hidden=true;}
  if(targets.protection)targets.protection.hidden=true;
- if(targets.headingEdit)targets.headingEdit.hidden=false;
  window.scrollTo({top:0,behavior:"auto"});
  try{
   if (/^(?:category|분류):/i.test(title)) {
@@ -2531,11 +2752,12 @@ async function loadPage(title,pushRoute=true,anchor=""){
    await renderCategoryPage(name,0,staging,requestId);
    if(requestId!==pageNavigationSequence)return;
     $("article").replaceChildren(...staging.childNodes);
-   $("edit").hidden=true;$("history").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("page-protection").hidden=true;$("official-document").hidden=true;$("heading-edit").hidden=true;$("backlinks-tab").hidden=true;
+   $("edit").hidden=true;$("history-tab").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("page-protection").hidden=true;$("official-document").hidden=true;$("backlinks-tab").hidden=true;
    return;
   }
   const data=await getRenderedDocument(title);
   if(requestId!==pageNavigationSequence)return;
+  $("edit").disabled=false;
   if(!data.page){
    currentContent="";currentProtection={level:"none",reason:""};currentOfficial=false;currentCanEdit=null;
    $("protection-status").hidden=true;$("protection-notice").hidden=true;$("protection-notice").replaceChildren();$("page-protection").hidden=true;$("official-document").hidden=true;
@@ -2543,17 +2765,19 @@ async function loadPage(title,pushRoute=true,anchor=""){
    const notice=document.createElement("div");notice.className="missing-page-panel";
    const title=document.createElement("strong");title.textContent="아직 작성되지 않은 문서입니다.";
    const detail=document.createElement("p");detail.textContent="이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.";
-   const create=document.createElement("button");create.type="button";create.className="primary-button missing-page-create";create.textContent="이 문서 지금 만들기";
-   create.addEventListener("click",()=>{const missingTitle=currentTitle;editPage("","");$("editor-title").value=missingTitle;});
+   const create=document.createElement("button");create.type="button";create.className="primary-button missing-page-create";setAonIconLabel(create,"plus","이 문서 지금 만들기");
+   create.addEventListener("click",()=>{editPage("","",{initialTitle:currentTitle});});
    notice.append(title,detail,create);$("message").append(notice);
-   $("edit").textContent="문서 만들기";
-   $("edit").onclick=()=>{const missingTitle=currentTitle;editPage("","");$("editor-title").value=missingTitle;};
-   $("history").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("backlinks-tab").hidden=true;$("discussion-tab").hidden=true;
+   $("edit").classList.remove("edit-request-button");
+   setAonIconLabel($("edit"),"plus","문서 만들기");
+   $("edit").onclick=()=>{editPage("","",{initialTitle:currentTitle});};
+   $("history-tab").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("backlinks-tab").hidden=true;$("discussion-tab").hidden=true;
    return;
   }
   if(data.page.title&&data.page.title!==title){history.replaceState(null,"",routeFor(data.page.title,anchor));return loadPage(data.page.title,false,anchor)}
   if(templateStatus)templateStatus.hidden=!/^(?:틀|template):/i.test(data.page.title||title);
   $("discussion-tab").hidden=false;
+  syncReaderDetails(data.page.updated_at);
   currentContent=data.page.content||"";
   currentProtection={level:data.page.protectionLevel||"none",reason:data.page.protectionReason||""};
   currentCanEdit=typeof data.page.canEdit==="boolean" ? data.page.canEdit : null;
@@ -2589,7 +2813,7 @@ async function loadPage(title,pushRoute=true,anchor=""){
   if(templateStatusAfterLoad) templateStatusAfterLoad.hidden=!(currentOfficial&&/^(?:틀|template):/i.test(title));
   $("page-protection").hidden=!isWikiAdmin||currentTitle===FRONT_PAGE;
   $("official-document").hidden=!isWikiAdmin||currentTitle===FRONT_PAGE;
-  $("official-document").textContent=currentOfficial?"공식 문서 해제":"공식 문서 지정";
+  $("official-status").hidden=!currentOfficial;
   $("message").textContent="";
   const redirect=currentContent.match(/^\s*#redirect\s+(?:\[\[)?([^\]\n]+?)(?:\]\])?\s*$/im);
   if(redirect&&redirect[1].trim()!==title){loadPage(redirect[1].trim(),true);return}
@@ -2622,6 +2846,7 @@ async function loadPage(title,pushRoute=true,anchor=""){
   });
  }catch(error){
   if(requestId!==pageNavigationSequence)return;
+  $("edit").hidden=true;
   $("message").textContent=error.message;$("article").replaceChildren()
  }
 }
@@ -2631,7 +2856,7 @@ function showDialog(title,fields,onSave,label="저장"){
  $("save").hidden=false;
  $("dialog-title").textContent=title;const body=$("dialog-body");body.replaceChildren();
  for(const field of fields){addText(body,"label",field.label).htmlFor=field.id;const input=document.createElement(field.multiline?"textarea":"input");input.id=field.id;input.value=field.value||"";if(field.type)input.type=field.type;if(field.placeholder)input.placeholder=field.placeholder;body.append(input)}
- $("dialog-status").textContent="";$("save").textContent=label;$("dialog").showModal();$("save").onclick=async()=>{try{await onSave()}catch(error){$("dialog-status").textContent=error.message}}
+ $("dialog-status").textContent="";setAonIconLabel($("save"),label==="닫기"?"x":label==="업로드"?"upload":"check",label);$("dialog").showModal();$("save").onclick=async()=>{try{await onSave()}catch(error){$("dialog-status").textContent=error.message}}
 }
 // History, file management and edit requests use the same page column as special lists.
 function openRecordView(title, route, push, documentName = "") {
@@ -2688,8 +2913,8 @@ async function loadEditRequests(push, confirmation = "") {
     addText(details,"summary","제안한 전체 문서 원문 보기");
     const pre=addText(details,"pre",item.proposed_content||"");details.append(pre);card.append(details);
     const actions=document.createElement("div");actions.className="edit-request-actions";
-    const reject=document.createElement("button");reject.type="button";reject.className="is-reject";reject.textContent="반려";
-    const accept=document.createElement("button");accept.type="button";accept.className="is-accept";accept.textContent="승인 및 반영";
+    const reject=document.createElement("button");reject.type="button";reject.className="is-reject";setAonIconLabel(reject,"x","반려");
+    const accept=document.createElement("button");accept.type="button";accept.className="is-accept";setAonIconLabel(accept,"check","승인 및 반영");
     reject.addEventListener("click",async()=>{
      reject.disabled=true;accept.disabled=true;status.textContent="요청을 반려하는 중입니다…";
      try{await api("/api/edit-request",{method:"PATCH",body:JSON.stringify({id:item.id,action:"reject"})});if(body.isConnected && requestId === pageNavigationSequence) await loadEditRequests(false, "편집 요청 #" + item.id + "을 반려했습니다.");}
@@ -2716,7 +2941,7 @@ $("edit-requests").addEventListener("click", openEditRequests);
 // discussion forms mounted so returning never reconstructs or loses a draft.
 let memberReturn = null;
 const memberTitles = {
-  login: "로그인", signup: "회원가입", password: "비밀번호 변경", settings: "설정", info: "엔진 정보"
+  saved: "내 문서함", login: "로그인", signup: "회원가입", password: "비밀번호 변경", settings: "설정", info: "엔진 정보"
 };
 function clearMemberView() {
   const previous = memberReturn;
@@ -2767,7 +2992,26 @@ function memberField(form, id, label, options = {}) {
   input.value = options.value || "";
   if (options.limit) input.maxLength = options.limit;
   if (options.min) input.minLength = options.min;
-  group.append(input);
+  if (input.type === "password" && id !== "admin-token") {
+    const wrap = document.createElement("div");
+    wrap.className = "member-secret";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.setAttribute("aria-controls", id);
+    const update = () => {
+      const visible = input.type === "text";
+      toggle.title = label + (visible ? " 숨기기" : " 표시");
+      toggle.setAttribute("aria-label", toggle.title);
+      toggle.replaceChildren(createAonUiIcon(visible ? "eye-off" : "eye"));
+    };
+    toggle.onclick = () => {
+      input.type = input.type === "password" ? "text" : "password";
+      update();
+    };
+    update();
+    wrap.append(input, toggle);
+    group.append(wrap);
+  } else group.append(input);
   if (options.help) {
     const help = addText(group, "small", options.help);
     help.id = id + "-help";
@@ -2824,6 +3068,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     const link = addText(actions, "a", memberTitles[next]);
     link.href = "#/member/" + next;
     link.className = "auth-switch";
+    link.prepend(createAonUiIcon(next === "login" ? "log-in" : "user-plus"));
     link.addEventListener("click", event => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
@@ -2844,6 +3089,9 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     const confirm = signup && memberField(form, "auth-confirm", "비밀번호 확인", {
       type: "password", autocomplete: "new-password", min: 8, limit: 200
     });
+    name.placeholder = "아이디";
+    password.placeholder = "비밀번호";
+    if (signup) confirm.placeholder = "비밀번호 확인";
     focus = name.value ? password : name;
     label = title;
     switchLink(signup ? "login" : "signup");
@@ -2882,6 +3130,19 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       await refreshIdentity();
       if (form.isConnected) alert(result.message || "비밀번호가 변경되었습니다.");
     };
+  } else if (mode === "saved") {
+    const titles = savedPageTitles();
+    addText(form, "p", titles.length ? "이 브라우저에 저장한 문서입니다." : "문서 제목 옆의 별표를 눌러 이 브라우저에 문서를 저장할 수 있습니다.");
+    const list = document.createElement("ul");
+    list.className = "saved-page-list";
+    for (const name of titles) {
+      const item = document.createElement("li");
+      item.append(workspaceDocumentLink(name));
+      list.append(item);
+    }
+    form.append(list);
+    heading.focus({preventScroll: true});
+    return;
   } else if (mode === "settings") {
     addText(form, "h2", "서버 연결");
     memberField(form, "api-url", "Cloudflare Worker API 주소", {type: "url", value: apiBase(), optional: true});
@@ -2893,6 +3154,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       const rotate = addText(form, "button", "초기 키 폐기 및 새 토큰 발급");
       rotate.type = "button";
       rotate.id = "admin-token-rotate";
+      rotate.prepend(createAonUiIcon("refresh-cw"));
       rotate.onclick = rotateAdminToken;
     }
     label = "저장";
@@ -2913,6 +3175,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
   }
   const submit = addText(actions, "button", label);
   submit.id = "member-submit";
+  setAonIconLabel(submit, ({login: "log-in", signup: "user-plus", password: "lock-keyhole"})[mode] || "save", label);
   submit.type = "submit";
   form.append(status, actions);
   form.addEventListener("submit", async event => {
@@ -2952,6 +3215,7 @@ $("login").onclick = async () => {
   else readRoute();
 };
 $("change-password").onclick = () => openMemberPage("password");
+$("saved-pages").onclick = () => openMemberPage("saved");
 $("settings").onclick = () => openMemberPage("settings");
 $("labs").onclick = () => openMemberPage("info");
 async function saveMemberSettings() {
@@ -2986,8 +3250,8 @@ async function rotateAdminToken() {
   ],async()=>{$("dialog").close()},"확인");
   const note=document.createElement("p");note.className="dialog-help";note.textContent="새 토큰을 안전한 장소에 보관하세요. 이전 토큰은 더 이상 작동하지 않습니다. Cloudflare의 ADMIN_TOKEN 비밀 변수도 더 이상 필요하지 않으므로 별도로 삭제하세요.";
   $("dialog-body").append(note);
-  const copy=document.createElement("button");copy.type="button";copy.className="button";copy.textContent="토큰 복사";
-  copy.onclick=async()=>{try{await navigator.clipboard.writeText(data.token);copy.textContent="복사 완료"}catch{ $("generated-admin-token").focus();$("generated-admin-token").select();copy.textContent="토큰을 선택했습니다." }};
+  const copy=document.createElement("button");copy.type="button";copy.className="button";setAonIconLabel(copy,"copy","토큰 복사");
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(data.token);setAonIconLabel(copy,"check","복사 완료")}catch{ $("generated-admin-token").focus();$("generated-admin-token").select();copy.textContent="토큰을 선택했습니다." }};
   $("dialog-body").append(copy);
  }catch(error){status.textContent=error.message}
 };
@@ -3014,7 +3278,6 @@ $("official-document").onclick=async()=>{
  try{
   const result=await api("/api/page/official",{method:"PUT",body:JSON.stringify({title:currentTitle,official:next})});
   currentOfficial=Boolean(result.official);
-  $("official-document").textContent=currentOfficial?"공식 문서 해제":"공식 문서 지정";
   $("official-status").hidden=!currentOfficial;
   if(currentOfficial)setAonIconLabel($("official-status"),"badge-check","공식 문서");
   applyDocumentActionIcons();
@@ -3028,6 +3291,7 @@ $("delete-page").onclick=async()=>{
 };
 
 let editorOriginalTitle = "";
+let editorOriginalSource = "";
 let editorReturnTitle = "";
 let editorIsNew = false;
 let editorDraftTimer = 0;
@@ -3048,8 +3312,8 @@ function syncEditorIdentity() {
   $("editor-ip-warning").hidden = !anonymousEditing;
   $("editor-login-note").hidden = anonymousEditing;
   $("editor-ip-warning").textContent = editorRequestMode
-    ? "비로그인 상태로 편집 요청을 제출하면, 요청 기록에 본인이 사용하는 IP(" + (currentVisitorIp||"확인할 수 없음") + ") 주소 전체가 기록됩니다."
-    : "비로그인 상태로 편집합니다. 로그인하지 않은 상태로 문서 편집을 저장하면, 편집 역사에 본인이 사용하는 IP(" + (currentVisitorIp||"확인할 수 없음") + ") 주소 전체가 영구히 기록됩니다.";
+    ? "로그인하지 않고 편집 요청을 제출하면 요청 기록에 본인이 사용하는 IP(" + (currentVisitorIp||"확인할 수 없음") + ") 주소 전체가 기록됩니다."
+    : "로그인하지 않고 저장하면 편집 역사에 본인이 사용하는 IP(" + (currentVisitorIp||"확인할 수 없음") + ") 주소 전체가 영구히 기록됩니다.";
   if (!anonymousEditing) $("editor-login-note").textContent = "로그인 계정이 편집 기록에 표시됩니다.";
   $("editor-public-ack").setAttribute("aria-describedby", "editor-terms " + (anonymousEditing ? "editor-ip-warning" : "editor-login-note"));
 }
@@ -3057,6 +3321,9 @@ function syncEditorIdentity() {
 function syncEditorSaveButton() {
   const accepted = $("editor-public-ack").checked;
   $("editor-save").disabled = !accepted || editorSavePending;
+  const label = editorRequestMode ? "편집 요청 제출" : editorIsNew ? "문서 등록" : "저장";
+  const pendingLabel = editorRequestMode ? "요청 제출 중…" : "저장 중…";
+  setAonIconLabel($("editor-save"), editorSavePending ? "clock" : "check", editorSavePending ? pendingLabel : label);
   $("editor-save-note").hidden = accepted;
   if (accepted) $("editor-save").removeAttribute("aria-describedby");
   else $("editor-save").setAttribute("aria-describedby", "editor-save-note");
@@ -3098,7 +3365,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("editor-breadcrumb").textContent = editorRequestMode ? "(편집 요청)" : "(편집)";
   $("editor-breadcrumb").hidden = editorIsNew;
   $("editor-publish-title").textContent = editorRequestMode ? "편집 요청" : editorIsNew ? "문서 등록" : "변경 사항 저장";
-  $("editor-jump").textContent = editorRequestMode ? "제출로 이동" : editorIsNew ? "등록으로 이동" : "저장으로 이동";
+  setAonIconLabel($("editor-jump"), "arrow-down-to-line", editorRequestMode ? "제출로 이동" : editorIsNew ? "등록으로 이동" : "저장으로 이동");
   $("editor-save-note").textContent = editorRequestMode ? "편집 요청을 제출하려면 기여 조건에 동의해 주세요." : "저장하려면 기여 조건에 동의해 주세요.";
   editorMenu.open = false;
   $("editor-title-wrap").hidden = false;
@@ -3111,7 +3378,9 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("editor-title").disabled = false;
   $("editor-public-ack").checked = false;
   syncEditorIdentity();
-  let editorText = String(content || "");
+  // Keep the fetched revision as the comparison baseline, even when a draft is restored.
+  editorOriginalSource = String(content || "").replace(/\r\n?/g, "\n");
+  let editorText = editorOriginalSource;
   try {
     const draft = JSON.parse(sessionStorage.getItem("aonwiki-draft") || "null");
     const draftHasChanges = draft && draft.originalTitle === editorOriginalTitle &&
@@ -3122,6 +3391,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
       if (!$("editor-title").readOnly && typeof draft.title === "string") $("editor-title").value = draft.title;
     }
   } catch {}
+  if (options.appendMarkup) editorText += (editorText ? "\n\n" : "") + options.appendMarkup;
   $("editor-content").value = editorText;
   resetEditorHighlightState();
   updateEditorHighlight({immediate:true});
@@ -3129,9 +3399,10 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("editor-summary").value = "";
   $("editor-status").textContent = "";
   $("editor-preview").replaceChildren();
+  $("editor-comparison").replaceChildren();
   setEditorMode("write", { render: false });
   $("editor-draft-indicator").textContent = "초안 자동 저장";
-  $("editor-save").textContent = editorRequestMode ? "편집 요청 제출" : editorIsNew ? "문서 등록" : "저장";
+  if (options.appendMarkup) scheduleEditorDraftSave();
   if ($("editor-help").open) $("editor-help").close();
   $("editor-help-toggle").setAttribute("aria-expanded", "false");
   syncEditorSaveButton();
@@ -3204,21 +3475,24 @@ editorTabs.forEach((tab, i) => tab.addEventListener("keydown", event => {
   editorTabs[next].click();
 }));
 function setEditorMode(mode, { render = true } = {}) {
-  const nextMode = ["write", "raw", "preview"].includes(mode) ? mode : "write";
+  const nextMode = ["write", "raw", "preview", "compare"].includes(mode) ? mode : "write";
   const codePane = $("editor-code-pane");
   const previewPane = $("editor-preview-pane");
+  const comparePane = $("editor-compare-pane");
   const workspace = $("editor-workspace");
   const codeWrap = $("editor-code-wrap");
   if (!codePane || !previewPane || !workspace || !codeWrap) return;
   workspace.dataset.mode = nextMode;
-  codePane.hidden = nextMode === "preview";
+  codePane.hidden = nextMode === "preview" || nextMode === "compare";
   previewPane.hidden = nextMode !== "preview";
+  comparePane.hidden = nextMode !== "compare";
   $("editor-preview").hidden = nextMode !== "preview";
   codeWrap.classList.toggle("raw-mode", nextMode === "raw");
   [
     ["editor-tab-write", "write"],
     ["editor-tab-raw", "raw"],
-    ["editor-tab-preview", "preview"]
+    ["editor-tab-preview", "preview"],
+    ["editor-tab-compare", "compare"]
   ].forEach(([id, value]) => {
     const active = value === nextMode;
     const button = $(id);
@@ -3226,8 +3500,11 @@ function setEditorMode(mode, { render = true } = {}) {
     button.tabIndex = active ? 0 : -1;
     button.setAttribute("aria-selected", active ? "true" : "false");
   });
-  if (nextMode !== "preview") updateEditorHighlight({ immediate: true });
+  if (!codePane.hidden) updateEditorHighlight({ immediate: true });
   if (render && nextMode === "preview") renderEditorPreview();
+  if (nextMode === "compare") {
+    renderSourceDiff($("editor-comparison"), editorOriginalSource, $("editor-content").value, "원문", "편집 중");
+  }
 }
 let editorPreviewTimer = null;
 async function renderEditorPreview() {
@@ -3257,6 +3534,7 @@ function scheduleServerEditorPreview() {
 $("editor-tab-write").onclick = () => setEditorMode("write", { render: false });
 $("editor-tab-raw").onclick = () => setEditorMode("raw", { render: false });
 $("editor-tab-preview").onclick = () => setEditorMode("preview");
+$("editor-tab-compare").onclick = () => setEditorMode("compare");
 $("editor-preview-refresh").onclick = () => renderEditorPreview();
 $("editor-content").addEventListener("keydown", event => {
   const field = event.currentTarget;
@@ -3289,7 +3567,6 @@ $("editor-form").onsubmit = async event => {
   const content = $("editor-content").value;
   const summary = $("editor-summary").value.trim();
   const status = $("editor-status");
-  const saveButton = $("editor-save");
   status.textContent = "";
   if (!$("editor-public-ack").checked) {
     status.textContent = EDITOR_CONSENT_REQUIRED;
@@ -3301,7 +3578,6 @@ $("editor-form").onsubmit = async event => {
   if (content.length > 200000) { status.textContent = "문서는 200,000자 이하로 작성해 주세요."; return; }
   editorSavePending = true;
   syncEditorSaveButton();
-  saveButton.textContent = editorRequestMode ? "요청 제출 중…" : "저장 중…";
   try {
     if(editorRequestMode){
       const requestResult=await api("/api/edit-request",{method:"POST",body:JSON.stringify({title:editorOriginalTitle,content,summary,consent:true})});
@@ -3327,7 +3603,6 @@ $("editor-form").onsubmit = async event => {
   } finally {
     editorSavePending = false;
     syncEditorSaveButton();
-    saveButton.textContent = editorRequestMode ? "편집 요청 제출" : editorIsNew ? "문서 등록" : "저장";
   }
 };
 function saveEditorDraft() {
@@ -3353,6 +3628,8 @@ $("editor-title").addEventListener("input", () => {
 });
 $("editor-content").addEventListener("input", () => {
   const content=$("editor-content").value;
+  // A file upload can finish while the comparison is visible.
+  if (!$("editor-compare-pane").hidden) setEditorMode("write", { render: false });
   $("editor-counter").textContent=content.length.toLocaleString("ko-KR")+" / 200,000자";
   $("editor-status").textContent=content.length>200000?"문서가 200,000자를 초과했습니다.":"";
   scheduleEditorDraftSave();
@@ -3827,7 +4104,7 @@ function createDiscussionSyntaxEditor(options={}){
 function buildDiscussionBodyEditForm(options={}){
  const form=document.createElement("form");
  form.className="discussion-inline-edit-form";
- const heading=addText(form,"h4",options.heading||"내용 수정");
+ const heading=addText(form,"h3",options.heading||"내용 수정");
  heading.className="discussion-form-heading";
  if(options.titleValue!==undefined){
   const titleLabel=document.createElement("label");
@@ -3836,6 +4113,7 @@ function buildDiscussionBodyEditForm(options={}){
   const titleInput=document.createElement("input");
   titleInput.type="text";
   titleInput.required=true;
+  titleInput.minLength=2;
   titleInput.maxLength=120;
   titleInput.value=String(options.titleValue||"");
   titleLabel.append(titleInput);
@@ -3854,17 +4132,14 @@ function buildDiscussionBodyEditForm(options={}){
  const footer=document.createElement("div");
  footer.className="discussion-form-actions";
  const cancel=document.createElement("button");
- cancel.type="button";cancel.className="title-button";cancel.textContent="취소";
+ cancel.type="button";cancel.className="title-button";
+ setAonIconLabel(cancel,"x","취소");
  cancel.addEventListener("click",()=>form.remove());
- const submit=document.createElement("button");
- submit.type="submit";submit.className="primary-button";submit.textContent="수정 저장";
- footer.append(cancel,submit);
- const status=addText(form,"p","");
- status.className="discussion-form-status";
- form.append(footer,status);
+ footer.append(cancel);
+ const {submit,status}=discussionSubmit(form,editor,footer,"수정 저장","토론:"+(options.titleValue||"답글"));
  form.addEventListener("submit",async event=>{
   event.preventDefault();
-  if(!form.reportValidity())return;
+  if(submit.disabled||!form.reportValidity())return;
   submit.disabled=true;status.textContent="수정 내용을 저장하고 있습니다…";
   try{
    await options.onSave(editor.textarea.value,form._discussionTitleInput?.value);
@@ -4065,7 +4340,6 @@ function insertEditorMarkup(kind){
  const start=field.selectionStart,end=field.selectionEnd;
  const selected=field.value.slice(start,end);
  const templates={
-  heading:["== "," ==","문단 제목"],
   bold:["'''","'''","굵게"],
   italic:["''","''","기울임"],
   underline:["__","__","밑줄"],
@@ -4073,7 +4347,6 @@ function insertEditorMarkup(kind){
   sup:["^^","^^","위첨자"],
   sub:[",,",",,","아래첨자"],
   link:["[[","]]","문서 제목"],
-  list:["* ","","목록 항목"],
   footnote:["[* ","]","각주 내용"],
   category:["[[분류:","]]","분류명"],
   external:["[https://example.com|","]","표시문구"],
@@ -4086,19 +4359,25 @@ function insertEditorMarkup(kind){
   if(selectFrom!==null)field.setSelectionRange(start+selectFrom,start+(selectTo??selectFrom));
   focusAonWikiEditor();
  };
- if(kind==="category"||kind==="external"||kind==="file"||kind==="template"){
-  const item=templates[kind],value=item[0]+(selected||item[2])+item[1];
-  insert(value,selected?null:item[0].length,selected?null:item[0].length+item[2].length);
-  return;
- }
- if(kind==="toc"){insert((selected?"":"\n")+"[목차]\n");return}
- if(kind==="hr"||kind==="table"){
-  const value=kind==="hr"?"\n----\n":"\n||항목 1||항목 2||\n||내용||내용||\n";
-  insert(value);return;
- }
- if(kind==="code"){
-  const before="{{{\n",placeholder="코드를 입력하세요";
-  insert(before+(selected||placeholder)+"\n}}}",selected?null:before.length,selected?null:before.length+placeholder.length);
+ // Block markup must start on its own line. Keep selected source when adding a table or TOC.
+ if (["heading", "list", "toc", "hr", "table", "code"].includes(kind)) {
+  const leading = start && field.value[start - 1] !== "\n" ? "\n" : "";
+  const trailing = field.value[end] === "\n" ? "" : "\n";
+  const block = (text, placeholder = "") => {
+   const from = !selected && placeholder ? leading.length + text.indexOf(placeholder) : null;
+   insert(leading + text + trailing, from, from === null ? null : from + placeholder.length);
+  };
+  if (kind === "toc") block("[목차]" + (selected ? "\n" + selected : ""));
+  if (kind === "hr") block("----");
+  if (kind === "heading") block("== " + (selected || "문단 제목").replace(/\n/g, " ") + " ==", "문단 제목");
+  if (kind === "list") block((selected || "목록 항목").replace(/^/gm, " * "), "목록 항목");
+  if (kind === "table") {
+   const rows = selected
+    ? selected.split("\n").map(line => "||" + line.replace(/\t/g, "||") + "||").join("\n")
+    : "||항목 1||항목 2||\n||내용||내용||";
+   block(rows, "항목 1");
+  }
+  if (kind === "code") block("{{{\n" + (selected || "코드를 입력하세요") + "\n}}}", "코드를 입력하세요");
   return;
  }
  if(kind==="folding"){
@@ -4125,7 +4404,7 @@ $("categories").onclick=()=>loadCategoryIndex(true);
 $("random-page").onclick=()=>openRandomPage();
 $("new").onclick=()=>editPage("","");
 $("edit").onclick=()=>editPage(initialSsrState&&!initialSsrState.exists?"":currentTitle,initialSsrState&&!initialSsrState.exists?"":currentContent);
-$("heading-edit").onclick=()=>editPage();
+
 function searchPageUrl(query,scope="all"){
  const params=new URLSearchParams();
  params.set("q",String(query||"").trim());
@@ -4142,7 +4421,7 @@ function showSearchView(query){
  currentTitle="";currentContent="";currentDiscussionView=false;
  $("document-view").hidden=true;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("search-view").hidden=false;
  $("home").classList.remove("active");$("new").classList.remove("active");
- $("edit").hidden=true;$("heading-edit").hidden=true;$("history").hidden=true;
+ $("edit").hidden=true;$("history-tab").hidden=true;
  $("upload").hidden=true;$("file-manager").hidden=true;$("delete-page").hidden=true;
  $("page-protection").hidden=true;$("official-document").hidden=true;$("protection-status").hidden=true;
 }
@@ -4243,7 +4522,7 @@ function renderSearchState(host,title,description,action){
  state.querySelector("p").textContent=description;
  if(action){
   const button=addText(state.querySelector(".search-state-actions"),"button","다시 시도");
-  button.type="button";button.className="search-retry";button.onclick=action;
+  button.type="button";button.className="search-retry";button.prepend(createAonUiIcon("refresh-cw"));button.onclick=action;
  }
  host.replaceChildren(state);
 }
@@ -4254,7 +4533,7 @@ const searchMoreButton=$("search-more-results");
 function updateSearchMoreButton(){
  searchMoreButton.hidden=!activeSearchState.hasMore;
  searchMoreButton.disabled=activeSearchState.loading;
- searchMoreButton.textContent=activeSearchState.loading?"불러오는 중…":"결과 더 보기";
+ setAonIconLabel(searchMoreButton,"chevron-down",activeSearchState.loading?"불러오는 중…":"결과 더 보기");
 }
 function appendSearchPageResults(host,data,state){
  const pages=data.pages||[],files=data.files||[];
@@ -4558,35 +4837,165 @@ $("search-clear").onclick = () => {
   searchPageInput.focus();
 };
 searchMoreButton.onclick=loadMoreSearchResults;
-function diffRevisionLines(beforeText, afterText) {
-  const before = String(beforeText || "").split("\n"), after = String(afterText || "").split("\n");
-  const n = before.length, m = after.length;
-  if ((n + 1) * (m + 1) > 1800000) {
-    let prefix = 0;
-    while (prefix < n && prefix < m && before[prefix] === after[prefix]) prefix++;
-    let suffix = 0;
-    while (suffix < n - prefix && suffix < m - prefix && before[n - 1 - suffix] === after[m - 1 - suffix]) suffix++;
-    return [
-      ...before.slice(0, prefix).map(text => ({ type: "same", text })),
-      ...before.slice(prefix, n - suffix).map(text => ({ type: "remove", text })),
-      ...after.slice(prefix, m - suffix).map(text => ({ type: "add", text })),
-      ...before.slice(n - suffix).map(text => ({ type: "same", text }))
-    ];
+// Bound the LCS matrix to the changed region, both for lines and inline edits.
+function diffRevisionTokens(before, after, maxCells, alignLines = false) {
+  let n = before.length, m = after.length, start = 0;
+  while (start < n && start < m && before[start] === after[start]) start++;
+  while (n > start && m > start && before[n - 1] === after[m - 1]) { n--; m--; }
+  const width = m - start + 1, size = (n - start + 1) * width;
+  const dp = size <= maxCells ? new Uint32Array(size) : null;
+  const cell = (i, j) => (i - start) * width + j - start;
+  if (dp) {
+    for (let i = n - 1; i >= start; i--) for (let j = m - 1; j >= start; j--) {
+      const at = cell(i, j);
+      dp[at] = before[i] === after[j] ? 1 + dp[at + width + 1] : Math.max(dp[at + width], dp[at + 1]);
+    }
   }
-  const width = m + 1, dp = new Uint32Array((n + 1) * width);
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-    dp[i * width + j] = before[i] === after[j] ? 1 + dp[(i + 1) * width + j + 1] :
-      Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
-  }
-  const result = []; let i = 0, j = 0;
+  const result = before.slice(0, start).map(text => ({ type: "same", text }));
+  let i = start, j = start;
   while (i < n && j < m) {
     if (before[i] === after[j]) { result.push({ type: "same", text: before[i++] }); j++; }
-    else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) result.push({ type: "remove", text: before[i++] });
+    else if (!dp && alignLines) {
+      // Keep distant edits in a large document separate without a quadratic matrix.
+      const next = new Map();
+      const endI = Math.min(n, i + 64), endJ = Math.min(m, j + 64);
+      for (let k = endJ - 1; k >= j; k--) next.set(after[k], k);
+      let anchorI = endI, anchorJ = endJ;
+      for (let k = i; k < endI; k++) {
+        const match = next.get(before[k]);
+        if (match !== undefined && k + match < anchorI + anchorJ) { anchorI = k; anchorJ = match; }
+      }
+      while (i < anchorI) result.push({ type: "remove", text: before[i++] });
+      while (j < anchorJ) result.push({ type: "add", text: after[j++] });
+    }
+    else if (!dp || dp[cell(i + 1, j)] >= dp[cell(i, j + 1)]) result.push({ type: "remove", text: before[i++] });
     else result.push({ type: "add", text: after[j++] });
   }
   while (i < n) result.push({ type: "remove", text: before[i++] });
   while (j < m) result.push({ type: "add", text: after[j++] });
+  while (i < before.length) result.push({ type: "same", text: before[i++] });
   return result;
+}
+function diffRevisionLines(beforeText, afterText) {
+  const split = text => text ? String(text).split(/\r?\n/) : [];
+  const rows = diffRevisionTokens(split(beforeText), split(afterText), 1800000, true);
+  let left = 0, right = 0;
+  for (const row of rows) {
+    if (row.type !== "add") row.left = ++left;
+    if (row.type !== "remove") row.right = ++right;
+  }
+  return rows;
+}
+
+function markRevisionEdits(removed, added) {
+  // Array.from keeps surrogate pairs intact. Coalesce runs into text nodes, never parse wiki source as HTML.
+  const edits = diffRevisionTokens(Array.from(removed.text), Array.from(added.text), 65536);
+  for (const row of [removed, added]) {
+    const parts = [];
+    for (const edit of edits) {
+      if (edit.type !== "same" && edit.type !== row.type) continue;
+      const last = parts[parts.length - 1];
+      if (last && last.type === edit.type) last.text += edit.text;
+      else parts.push({...edit});
+    }
+    row.parts = parts;
+  }
+}
+function revisionDiffRow(line) {
+  const row = document.createElement("tr");
+  row.className = "revision-diff-line diff-" + line.type;
+  addText(row, "td", line.left || "");
+  addText(row, "td", line.right || "");
+  const sign = line.type === "add" ? "+" : line.type === "remove" ? "−" : "";
+  addText(row, "td", sign).className = "revision-diff-sign";
+  const code = document.createElement("code");
+  if (line.parts) {
+    for (const part of line.parts) {
+      if (part.type === "same") code.append(part.text);
+      else addText(code, part.type === "add" ? "ins" : "del", part.text);
+    }
+  } else code.textContent = line.text;
+  row.insertCell().append(code);
+  return row;
+}
+
+// Shared by saved revisions and the editor's unsaved changes view.
+function renderSourceDiff(panel, beforeText, afterText, beforeLabel = "원본", afterLabel = "수정") {
+  panel.replaceChildren();
+  const lines = diffRevisionLines(beforeText, afterText);
+  const counts = addText(panel, "p", "");
+  counts.className = "revision-counts";
+  let added = 0, removed = 0;
+  const visible = [];
+  for (let i = 0; i < lines.length;) {
+    const start = i;
+    if (lines[i].type === "same") {
+      while (lines[i]?.type === "same") i++;
+      const first = start === 0 ? start : start + 3;
+      const last = i === lines.length ? i : i - 3;
+      if (last - first > 2) {
+        for (let k = start; k < first; k++) visible.push(lines[k]);
+        visible.push({first, last});
+        for (let k = last; k < i; k++) visible.push(lines[k]);
+      } else for (let k = start; k < i; k++) visible.push(lines[k]);
+      continue;
+    }
+    while (lines[i]?.type === "remove") i++;
+    const middle = i;
+    while (lines[i]?.type === "add") i++;
+    removed += middle - start;
+    added += i - middle;
+    for (let k = 0; k < Math.min(middle - start, i - middle); k++) {
+      markRevisionEdits(lines[start + k], lines[middle + k]);
+    }
+    for (let k = start; k < i; k++) visible.push(lines[k]);
+  }
+  if (!added && !removed) {
+    counts.textContent = "변경된 내용이 없습니다.";
+    return;
+  }
+  addText(counts, "span", "추가 " + added + "줄").className = "revision-plus";
+  addText(counts, "span", "삭제 " + removed + "줄").className = "revision-minus";
+  const table = document.createElement("table");
+  table.className = "revision-diff";
+  table.setAttribute("aria-label", beforeLabel + "과 " + afterLabel + "의 원문 차이");
+  const header = table.createTHead().insertRow();
+  for (const name of [beforeLabel, afterLabel, "±", "변경 내용"]) addText(header, "th", name).scope = "col";
+  const body = table.createTBody();
+  // Avoid creating thousands of hidden DOM rows for long documents.
+  function showMore(rows, first, last, label) {
+    const row = body.insertRow();
+    row.className = "diff-fold";
+    const cell = row.insertCell();
+    cell.colSpan = 4;
+    const button = makeHistoryButton("", () => {
+      const end = Math.min(first + 500, last);
+      while (first < end) row.before(revisionDiffRow(rows[first++]));
+      if (first === last) row.remove();
+      else update();
+    }, "chevron-down");
+    const update = () => setAonIconLabel(button, "chevron-down", label + " " + (last - first) + "줄 펼치기");
+    update();
+    cell.append(button);
+  }
+  let index = 0;
+  function appendBatch() {
+    const end = Math.min(index + 500, visible.length);
+    while (index < end) {
+      const line = visible[index++];
+      if (line.type) body.append(revisionDiffRow(line));
+      else showMore(lines, line.first, line.last, "변경 없는");
+    }
+    if (index < visible.length) {
+      const more = body.insertRow();
+      more.className = "diff-fold";
+      const cell = more.insertCell();
+      cell.colSpan = 4;
+      cell.append(makeHistoryButton("다음 변경 내용 더 보기", () => { more.remove(); appendBatch(); }, "chevron-down"));
+    }
+  }
+  appendBatch();
+  panel.append(table);
 }
 let historyItemsForCompare = [];
 let historyDocumentTitle = "";
@@ -4594,13 +5003,17 @@ let revisionA = null, revisionB = null;
 
 function formatRevisionDate(value) {
   const date = new Date(value || "");
-  return Number.isNaN(date.getTime()) ? String(value || "날짜 정보 없음") : date.toLocaleString("ko-KR", {hourCycle:"h23", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+  if (Number.isNaN(date.getTime())) return String(value || "날짜 정보 없음");
+  const pair = n => String(n).padStart(2, "0");
+  return [date.getFullYear(), pair(date.getMonth() + 1), pair(date.getDate())].join("-") + " " +
+    [date.getHours(), date.getMinutes(), date.getSeconds()].map(pair).join(":");
 }
-function makeHistoryButton(label, action, extraClass = "") {
+function makeHistoryButton(label, action, icon, extraClass = "") {
   const button = document.createElement("button");
   button.type = "button";
   button.className = ("button " + extraClass).trim();
-  button.textContent = label;
+  if (icon) setAonIconLabel(button, icon, label);
+  else button.textContent = label;
   button.addEventListener("click", action);
   return button;
 }
@@ -4611,6 +5024,12 @@ function historyRoute(title, options = {}) {
 function syncHistoryRoute(options = {}) {
   if (memberReturn || $("discussion-view").hidden || !location.hash.startsWith("#/history?")) return;
   history.replaceState(history.state, "", historyRoute(historyDocumentTitle, options));
+  const suffix = options.from ? "비교" : options.to ? "r" + options.to + " 판" : "역사";
+  const title = historyDocumentTitle + " (" + suffix + ")";
+  document.title = title + " - AonWiki";
+  $("discussion-view").setAttribute("aria-label", title);
+  $("record-heading").replaceChildren(workspaceDocumentLink(historyDocumentTitle), " (" + suffix + ")");
+  $("record-status").textContent = "";
   window.scrollTo({top: 0, behavior: "instant"});
 }
 function showHistoryList() {
@@ -4624,8 +5043,8 @@ function showHistoryList() {
   }
   const tools = document.createElement("div");
   tools.className = "history-compare-actions";
-  const source = makeHistoryButton("문법 차이 비교", () => renderRevisionComparison(revisionA, revisionB), "button-primary");
-  const rendered = makeHistoryButton("렌더 결과 비교", () => renderRevisionComparison(revisionA, revisionB, "render"));
+  const source = makeHistoryButton("선택한 리비전 비교", () => renderRevisionComparison(revisionA, revisionB), "git-compare", "button-primary");
+  const rendered = makeHistoryButton("미리보기 비교", () => renderRevisionComparison(revisionA, revisionB, "render"), "eye");
   const label = addText(tools, "span", "");
   label.className = "history-selection-label";
   label.setAttribute("role", "status");
@@ -4636,7 +5055,8 @@ function showHistoryList() {
   body.append(list);
   const syncSelection = () => {
     source.disabled = rendered.disabled = !revisionA || !revisionB || revisionA === revisionB;
-    label.textContent = source.disabled ? "서로 다른 두 버전을 선택하세요." : "비교할 버전  r" + revisionA + " → r" + revisionB;
+    label.textContent = historyItemsForCompare.length < 2 ? "비교할 이전 버전이 없습니다." :
+      source.disabled ? "서로 다른 두 버전을 선택하세요." : "기준 r" + revisionA + " → 비교 r" + revisionB;
   };
   historyItemsForCompare.forEach((item, index) => {
     const row = document.createElement("li");
@@ -4656,22 +5076,30 @@ function showHistoryList() {
         else revisionB = item.id;
         syncSelection();
       };
-      controls.append(choice);
+      const target = document.createElement("label");
+      target.append(choice);
+      controls.append(target);
     }
     const info = document.createElement("div");
     info.className = "history-version-info";
-    const number = makeHistoryButton("r" + item.id, () => showRevisionRendered(item.id), "history-number");
-    number.title = "이 버전 보기";
-    info.append(number);
+    const number = makeHistoryButton("r" + item.id, () => showRevisionRendered(item.id), "eye", "history-number");
+    number.title = "r" + item.id + " 판 보기";
+    number.setAttribute("aria-label", number.title);
     addText(info, "time", formatRevisionDate(item.created_at)).dateTime = item.created_at;
+    info.append(number);
     addText(info, "strong", item.editor || "알 수 없음");
     if (item.summary) addText(info, "span", item.summary).className = "change-summary";
     const actions = document.createElement("div");
     actions.className = "history-version-actions";
-    actions.append(makeHistoryButton("원문", () => showRevisionSource(item.id)));
+    actions.append(makeHistoryButton("원문", () => showRevisionSource(item.id), "file-code"));
     const previous = historyItemsForCompare[index + 1];
-    if (previous) actions.append(makeHistoryButton("비교", () => renderRevisionComparison(previous.id, item.id)));
-    if (historyCanRestore) actions.append(makeHistoryButton("복원", () => restoreRevision(item.id)));
+    if (previous) {
+      const compare = makeHistoryButton("비교", () => renderRevisionComparison(previous.id, item.id), "git-compare");
+      compare.title = "이전 판 r" + previous.id + "과 비교";
+      actions.append(compare);
+    }
+    if (historyCanRestore) actions.append(makeHistoryButton("복원", () => restoreRevision(item.id), "rotate-ccw"));
+    for (const button of actions.children) button.setAttribute("aria-label", "r" + item.id + " " + button.textContent);
     row.append(controls, info, actions);
     list.append(row);
   });
@@ -4704,168 +5132,123 @@ async function restoreRevision(id) {
 
   }
 }
-async function showRevisionSource(id) {
-  syncHistoryRoute({to: id, display: "source"});
-  const body = $("record-body");
-  body.replaceChildren();
-  addText(body, "p", "문서 원문 문법을 불러오는 중입니다.").className = "compare-intro";
+async function copyRevisionSource(text, status) {
   try {
-    const revision = await fetchHistoryRevision(id);
-    body.replaceChildren();
-    addText(body, "p", "버전 #" + revision.id + " · " + formatRevisionDate(revision.created_at) + " · " + (revision.editor || "알 수 없음")).className = "compare-intro";
-    if (revision.summary) addText(body, "p", "편집 요약: " + revision.summary).className = "compare-intro";
-    const source = document.createElement("pre");
-    source.className = "revision-source-code";
-    source.tabIndex = 0;
-    source.textContent = String(revision.content || "");
-    body.append(source);
-    const actions = document.createElement("div");
-    actions.className = "revision-preview-actions";
-    actions.append(
-      makeHistoryButton("원문 복사", async () => {
-        try {
-          await navigator.clipboard.writeText(String(revision.content || ""));
-          $("record-status").textContent = "원문을 클립보드에 복사했습니다.";
-        } catch {
-          const temporary = document.createElement("textarea");
-          temporary.value = String(revision.content || "");
-          temporary.style.position = "fixed";
-          temporary.style.opacity = "0";
-          document.body.append(temporary);
-          temporary.select();
-          const copied = document.execCommand("copy");
-          temporary.remove();
-          $("record-status").textContent = copied ? "원문을 복사했습니다." : "원문을 직접 선택해 복사하세요.";
-        }
-      }),
-      ...(historyCanRestore ? [makeHistoryButton("이 버전으로 복원", () => restoreRevision(id), "button-primary")] : []),
-      makeHistoryButton("역사 목록", showHistoryList)
-    );
-    body.append(actions);
-  } catch (error) {
-    body.replaceChildren();
-    addText(body, "p", error.message).className = "dialog-status";
-    body.append(makeHistoryButton("역사 목록", showHistoryList));
+    await navigator.clipboard.writeText(text);
+    status.textContent = "원문을 클립보드에 복사했습니다.";
+  } catch {
+    const temporary = document.createElement("textarea");
+    temporary.value = text;
+    temporary.style.position = "fixed";
+    temporary.style.opacity = "0";
+    document.body.append(temporary);
+    temporary.select();
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch {} finally { temporary.remove(); }
+    status.textContent = copied ? "원문을 복사했습니다." : "원문을 직접 선택해 복사하세요.";
   }
 }
-async function showRevisionRendered(id) {
-  syncHistoryRoute({to: id, display: "render"});
-  const body = $("record-body");
-  body.replaceChildren();
-  addText(body, "p", "선택한 버전을 Worker에서 렌더링하고 있습니다.").className = "compare-intro";
-  try {
-    const revision = await fetchHistoryRevision(id);
-    body.replaceChildren();
-    addText(body, "p", "버전 #" + revision.id + " · " + formatRevisionDate(revision.created_at) + " · " + (revision.editor || "알 수 없음")).className = "compare-intro";
-    const preview = document.createElement("article");
-     preview.className = "namumark-content-host revision-single-preview";
-    body.append(preview);
-    await renderNamuMarkup(revision.content, preview, historyDocumentTitle || revision.title);
-    const actions = document.createElement("div");
-    actions.className = "revision-preview-actions";
-    actions.append(
-      makeHistoryButton("문법 보기", () => showRevisionSource(id)),
-      ...(historyCanRestore ? [makeHistoryButton("이 버전으로 복원", () => restoreRevision(id), "button-primary")] : []),
-      makeHistoryButton("역사 목록", showHistoryList)
-    );
-    body.append(actions);
-  } catch (error) {
-    body.replaceChildren();
-    addText(body, "p", error.message).className = "dialog-status";
-    body.append(makeHistoryButton("역사 목록", showHistoryList));
-  }
+function showRevisionSource(id) {
+  return displayRevisions([id], "source");
 }
-async function renderRevisionComparison(idA, idB, mode = "source") {
+function showRevisionRendered(id) {
+  return displayRevisions([id], "render");
+}
+function renderRevisionComparison(idA, idB, mode = "source") {
   revisionA = idA;
   revisionB = idB;
+  return displayRevisions([idA, idB], mode);
+}
+async function displayRevisions(ids, mode) {
+  const comparing = ids.length === 2;
+  const options = comparing ? {from: ids[0], to: ids[1]} : {to: ids[0]};
+  syncHistoryRoute({...options, display: mode});
   const body = $("record-body");
+  const status = $("record-status");
+  const back = makeHistoryButton("역사 목록", showHistoryList, "history", "history-back");
   body.replaceChildren();
-  addText(body, "p", "두 버전의 원문을 불러오고 있습니다.").className = "compare-intro";
+  const loading = addText(body, "p", "문서 이력을 불러오는 중…");
+  loading.className = "compare-intro";
+  loading.setAttribute("role", "status");
+  body.append(back);
+  let revisions;
   try {
-    const [a, b] = await Promise.all([fetchHistoryRevision(idA), fetchHistoryRevision(idB)]);
-    if (!body.isConnected || $("discussion-view").hidden) return;
-    body.replaceChildren();
-    addText(body, "p", "r" + a.id + " (" + formatRevisionDate(a.created_at) + ") → r" + b.id + " (" + formatRevisionDate(b.created_at) + ")").className = "compare-intro";
-    const toolbar = document.createElement("div");
-    toolbar.className = "revision-compare-toolbar";
-    const sourceButton = makeHistoryButton("문법 차이", () => showSourceComparison(), "button-primary");
-    const renderButton = makeHistoryButton("렌더 결과", () => showRenderedComparison());
-    const back = makeHistoryButton("버전 선택으로", showHistoryList);
-    toolbar.append(sourceButton, renderButton);
-    if (historyCanRestore) {
-      toolbar.append(
-        makeHistoryButton("A 버전 복원", () => restoreRevision(idA)),
-        makeHistoryButton("B 버전 복원", () => restoreRevision(idB))
-      );
-    }
-    toolbar.append(back);
-    body.append(toolbar);
-    const panel = document.createElement("div");
-    panel.className = "revision-compare-panel";
-    body.append(panel);
-    function showSourceComparison() {
-      syncHistoryRoute({from: idA, to: idB, display: "source"});
-      sourceButton.classList.add("button-primary");
-      renderButton.classList.remove("button-primary");
-      panel.replaceChildren();
-      const diff = document.createElement("div");
-      diff.className = "revision-diff";
-      const rows = diffRevisionLines(a.content, b.content);
-      let added = 0, removed = 0;
-      rows.forEach(line => {
-        if (line.type === "add") added++;
-        if (line.type === "remove") removed++;
-        const row = document.createElement("div");
-        row.className = "revision-diff-line diff-" + line.type;
-        const sign = document.createElement("span");
-        sign.className = "revision-diff-sign";
-        sign.textContent = line.type === "add" ? "+" : line.type === "remove" ? "−" : " ";
-        const content = document.createElement("code");
-        content.textContent = line.text || " ";
-        row.append(sign, content);
-        diff.append(row);
-      });
-      addText(panel, "p", "추가 " + added + "줄 · 삭제 " + removed + "줄 · 변경된 원문 문법").className = "compare-summary";
-      panel.append(diff);
-    }
-    async function showRenderedComparison() {
-      syncHistoryRoute({from: idA, to: idB, display: "render"});
-      sourceButton.classList.remove("button-primary");
-      renderButton.classList.add("button-primary");
-      panel.replaceChildren();
-      const grid = document.createElement("div");
-      grid.className = "revision-render-grid";
-      const makePane = (label, revision) => {
-        const pane = document.createElement("section");
-        pane.className = "revision-render-pane";
-        addText(pane, "h3", label + " · " + formatRevisionDate(revision.created_at));
-        const article = document.createElement("article");
-         article.className = "namumark-content-host revision-rendered-content";
-        pane.append(article);
-        grid.append(pane);
-        return article;
-      };
-      const left = makePane("A 기준", a);
-      const right = makePane("B 비교", b);
-      panel.append(grid);
-      await Promise.all([
-        renderNamuMarkup(a.content, left, historyDocumentTitle || a.title),
-        renderNamuMarkup(b.content, right, historyDocumentTitle || b.title)
-      ]);
-    }
-    if (mode === "render") await showRenderedComparison();
-    else showSourceComparison();
+    revisions = await Promise.all(ids.map(fetchHistoryRevision));
   } catch (error) {
-    body.replaceChildren();
-    addText(body, "p", error.message).className = "dialog-status";
-    body.append(makeHistoryButton("버전 선택으로", showHistoryList));
+    loading.textContent = error.message;
+    return;
   }
+  if (!loading.isConnected) return;
+  body.replaceChildren();
+  for (const revision of revisions) {
+    const meta = document.createElement("p");
+    meta.className = "compare-intro revision-meta";
+    addText(meta, "strong", "r" + revision.id);
+    addText(meta, "time", formatRevisionDate(revision.created_at)).dateTime = revision.created_at;
+    addText(meta, "span", revision.editor || "알 수 없음");
+    if (revision.summary) addText(meta, "span", revision.summary).className = "change-summary";
+    body.append(meta);
+  }
+  const toolbar = document.createElement("div");
+  toolbar.className = comparing ? "revision-compare-toolbar" : "revision-preview-actions";
+  const sourceButton = makeHistoryButton(comparing ? "원문 비교" : "원문", () => select("source"), comparing ? "git-compare" : "file-code");
+  const renderButton = makeHistoryButton(comparing ? "미리보기 비교" : "미리보기", () => select("render"), "eye");
+  toolbar.append(sourceButton, renderButton);
+  const [a, b] = revisions;
+  const copy = makeHistoryButton("원문 복사", () => copyRevisionSource(String(a.content || ""), status), "copy");
+  if (!comparing) toolbar.append(copy);
+  if (historyCanRestore) {
+    for (const id of ids) toolbar.append(makeHistoryButton("r" + id + " 복원", () => restoreRevision(id), "rotate-ccw"));
+  }
+  toolbar.append(back);
+  const source = document.createElement("div");
+  source.className = "revision-compare-panel";
+  const rendered = document.createElement("div");
+  if (comparing) rendered.className = "revision-render-grid";
+  body.append(toolbar, source, rendered);
+  function select(display) {
+    syncHistoryRoute({...options, display});
+    const preview = display === "render";
+    copy.hidden = source.hidden = preview;
+    rendered.hidden = !preview;
+    for (const [button, active] of [[sourceButton, !preview], [renderButton, preview]]) {
+      button.classList.toggle("button-primary", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    if (!preview && !source.childElementCount) {
+      if (comparing) renderSourceDiff(source, a.content, b.content, "r" + a.id, "r" + b.id);
+      else {
+        const code = addText(source, "pre", String(a.content || ""));
+        code.className = "revision-source-code";
+        code.tabIndex = 0;
+      }
+    }
+    if (preview && !rendered.childElementCount) {
+      const tasks = revisions.map(revision => {
+        const pane = document.createElement("section");
+        if (comparing) {
+          pane.className = "revision-render-pane";
+          addText(pane, "h3", "r" + revision.id + " · " + formatRevisionDate(revision.created_at));
+        }
+        const article = document.createElement("article");
+        article.className = "namumark-content-host " + (comparing ? "revision-rendered-content" : "revision-single-preview");
+        addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
+        pane.append(article);
+        rendered.append(pane);
+        return renderNamuMarkup(revision.content, article, revision.title);
+      });
+      // The renderer displays failures inside each pane, leaving the other version and source accessible.
+      return Promise.allSettled(tasks);
+    }
+  }
+  return select(mode);
 }
 
 async function openPageHistory(title, previousId = null, revisionId = null, push = true, display = "source") {
   if (!title) return showHome(false);
   const options = previousId && revisionId ? {from: previousId, to: revisionId, display} : revisionId ? {to: revisionId, display} : {};
-  const {status, requestId} = openRecordView(title + " (역사)", historyRoute(title, options), push, title);
+  const {body, status, requestId} = openRecordView(title + " (역사)", historyRoute(title, options), push, title);
+  body.classList.add("wiki-history");
   historyCanRestore = false;
   try {
     const data = await api("/api/history?title=" + encodeURIComponent(title));
@@ -4883,8 +5266,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     if (requestId === pageNavigationSequence) status.textContent = error.message;
   }
 }
-$("history").onclick=()=>openPageHistory(currentTitle);
-$("history-tab").onclick=()=>$("history").click();
+$("history-tab").onclick=()=>openPageHistory(currentTitle);
 $("backlinks-tab").onclick=()=>loadBacklinks(currentTitle,true);
 async function openFileManager(push = true) {
  const {body, status, requestId} = openRecordView("파일 관리", "#/files", push);
@@ -4906,7 +5288,7 @@ async function openFileManager(push = true) {
    addText(info, "small", [file.content_type || "이미지", uploaded && new Date(uploaded).toLocaleDateString("ko-KR")].filter(Boolean).join(" · "));
    if(data.isAdmin&&file.owner)addText(info,"small","업로더: "+file.owner);
    const actions=document.createElement("div");actions.className="file-manager-actions";
-   const rename=document.createElement("button");rename.type="button";rename.className="button";rename.textContent="이름 변경";
+   const rename=document.createElement("button");rename.type="button";rename.className="button";setAonIconLabel(rename,"pencil-line","이름 변경");
    rename.onclick=()=>{
     const base=file.filename.replace(/\.[^.]+$/,"");
     showDialog("파일 이름 변경",[{id:"rename-file-name",label:"새 파일 이름",value:base}],async()=>{
@@ -4917,10 +5299,10 @@ async function openFileManager(push = true) {
      $("dialog").close();await openFileManager(false)
     },"변경");
    };
-   const insert=document.createElement("button");insert.type="button";insert.className="button";insert.textContent="문법 복사";
+   const insert=document.createElement("button");insert.type="button";insert.className="button";setAonIconLabel(insert,"copy","문법 복사");
    insert.onclick=async()=>{
     const markup="[[파일:"+file.filename+"|width=500]]";
-    try{await navigator.clipboard.writeText(markup);insert.textContent="복사됨"}catch{insert.textContent="복사 권한 없음"}
+    try{await navigator.clipboard.writeText(markup);setAonIconLabel(insert,"check","복사됨")}catch{setAonIconLabel(insert,"circle-alert","복사 권한 없음")}
    };
    actions.append(rename,insert);row.append(image,info,actions);list.append(row)
   });
@@ -4999,14 +5381,19 @@ $("file").onchange=async()=>{
    const field=$("editor-content");field.setRangeText(markup,field.selectionStart,field.selectionEnd,"end");field.dispatchEvent(new Event("input",{bubbles:true}));focusAonWikiEditor();
    $("editor-status").textContent=compressionNote;
   }else if(currentTitle && !document.body.dataset.workspace){
-   $("dialog").close();editPage(currentTitle,currentContent+(currentContent?"\n\n":"")+markup);return
+   $("dialog").close();
+   await editPage(currentTitle, currentContent, {
+    appendMarkup: markup,
+    request: $("edit").classList.contains("edit-request-button")
+   });
+   return;
   }else{
    $("dialog").close();
    showDialog("이미지 업로드 완료",[{id:"uploaded-image-markup",label:"문서에 붙여넣을 나무마크",value:markup}],async()=>{$("dialog").close()},"닫기");
    addText($("dialog-body"),"p",compressionNote+" 이미지는 파일 관리에서 확인할 수 있습니다.").className="dialog-help";
    addText($("dialog-body"),"p","아래 문법을 복사해 대문이나 문서에 붙여넣으세요.").className="dialog-help";
-   const copy=document.createElement("button");copy.type="button";copy.className="button";copy.textContent="문법 복사";
-   copy.onclick=async()=>{try{await navigator.clipboard.writeText(markup);copy.textContent="복사 완료"}catch{const field=$("uploaded-image-markup");field.focus();field.select();copy.textContent="선택 완료"}};
+   const copy=document.createElement("button");copy.type="button";copy.className="button";setAonIconLabel(copy,"copy","문법 복사");
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(markup);setAonIconLabel(copy,"check","복사 완료")}catch{const field=$("uploaded-image-markup");field.focus();field.select();setAonIconLabel(copy,"check","선택 완료")}};
    $("dialog-body").append(copy);return
   }
   $("dialog").close()
@@ -5027,6 +5414,8 @@ window.addEventListener("hashchange", event => {
 });
 if(document.body.dataset.ssrPage==="true"){
  if(initialSsrState?.exists){
+  syncReaderDetails(initialSsrState.updatedAt);
+  syncDocumentEditControls();
   if($("article")?.dataset.clientRenderPending==="true"){
    if(location.hash.startsWith("#/"))requestAnimationFrame(readRoute);
    else requestAnimationFrame(()=>loadPage(currentTitle,false,location.hash?location.hash.slice(1):""));
@@ -5040,6 +5429,7 @@ if(document.body.dataset.ssrPage==="true"){
  }else{
   // A missing or malformed SSR state must never leave an inert document shell.
   // Re-read the canonical /w/<title> route through the normal API path.
+  currentTitle="";
   requestAnimationFrame(readRoute);
  }
 }else{

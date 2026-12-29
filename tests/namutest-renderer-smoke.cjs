@@ -166,10 +166,13 @@ assert.match(app, /rewriteClientNamuImageUrls/, "browser fallback must rewrite N
 assert.match(app, /wiki-link-external/, "browser fallback must flatten nested external image links");
 assert.match(worker, /NamuMark can emit an invalid nested anchor/, "Worker SSR must flatten nested external image links");
 assert.match(app, /normalizeCategoryName/, "document category labels must remove repeated prefixes");
-assert.match(read("index.html"), /data-aon-icon="clock"/, "recent changes must display the Lucide clock icon");
-assert.match(read("index.html"), /data-aon-icon="messages-square"/, "recent discussion must display the Lucide discussion icon");
-assert.match(read("index.html"), /data-aon-icon="archive"/, "category menus must display the Lucide archive icon");
-assert.match(read("index.html"), /class="current-tab"><span class="aon-ui-icon article-tab-icon" data-aon-icon="file-text"/, "document view must have an icon-led current tab");
+assert.match(read("index.html"), /data-aon-icon="clock"/, "recent changes must display the clock icon");
+assert.match(read("index.html"), /data-aon-icon="messages-square"/, "recent discussion must display the discussion icon");
+assert.match(read("index.html"), /data-aon-icon="archive"/, "category menus must display the archive icon");
+for (const id of ["save-page","edit","discussion-tab","history-tab","document-menu-toggle","backlinks-tab"]) {
+  assert.equal(html.split('id="' + id + '"').length, 2, "one document action required: " + id);
+}
+assert.ok(!html.includes('id="heading-edit"'), "do not duplicate the edit action");
 assert.doesNotMatch(read("style.css"), /html\[data-theme=["'](?:dark|light)["']\][^{}]*\.wiki-content/i, "site skin must not override NamuMark theme colors");
 
 assert.match(read("index.html"), /id="editor-tab-raw"/, "editor must offer plain RAW edit mode");

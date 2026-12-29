@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const app = fs.readFileSync("app.js", "utf8");
-const css = fs.readFileSync("style.css", "utf8");
+const css = fs.readFileSync("style.css", "utf8").replace(/\r\n/g, "\n");
 const start = app.indexOf("function escapeHighlightText(");
 const end = app.indexOf("function handleNamuSquareBracketKeydown(", start);
 assert.ok(start >= 0 && end > start, "production highlighter source must be extractable");

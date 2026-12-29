@@ -23,10 +23,13 @@ ${editorCss}</style>
 );
 
 const html = await readFile(page, "utf8");
-const slot = /(    <!-- editor:start -->\n)[\s\S]*?(    <!-- editor:end -->)/;
+const slot = /(    <!-- editor:start -->\r?\n)[\s\S]*?(    <!-- editor:end -->)/;
 if (!slot.test(html)) throw new Error("index.html is missing the editor slot.");
 
 await writeFile(
   page,
-  html.replace(slot, (_, start, end) => `${start}    ${styledEditor}\n${end}`),
+  html.replace(slot, (_, start, end) => {
+    const newline = start.endsWith("\r\n") ? "\r\n" : "\n";
+    return start + "    " + styledEditor.replace(/\r?\n/g, newline) + newline + end;
+  }),
 );
