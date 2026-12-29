@@ -2341,7 +2341,7 @@ async function renderFullWikiDocument(request, env, title) {
   await ensureOfficialDocumentSchema(env);
   const official = found ? await env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(actualTitle).first() : null;
   const titleText = found ? actualTitle : actualTitle + (deleted ? " (\uC0AD\uC81C\uB41C \uBB38\uC11C)" : " (\uBB38\uC11C \uC5C6\uC74C)");
-  const missingMessage = deleted ? "\uC0AD\uC81C\uB41C \uBB38\uC11C\uC785\uB2C8\uB2E4. \uBB38\uC11C \uC5ED\uC0AC\uC5D0\uC11C \uC774\uC804 \uBC84\uC804\uC744 \uD655\uC778\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : "\uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
+  const missingMessage = deleted ? "\uD574\uB2F9 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." : "\uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
   const renderedPreviewText = found && rendered.html ? renderedHtmlToPreviewText(rendered.html) : "";
   const sourcePreviewText = found && (!renderedPreviewText || clientRenderPending) ? namuSourceToPreviewText(sourceText, clientRenderPending) : "";
   const textFallbackHtml = found && clientRenderPending ? buildWikiTextFallbackHtml(sourcePreviewText) : "";
@@ -2728,6 +2728,12 @@ var index_default = {
         if (!user?.isAdmin) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+        const body = request.body && request.headers.get("Content-Length") !== "0" ? await readJsonBody(request) : {};
+        if (body.reason != null && typeof body.reason !== "string") {
+          return response({ error: "\uC0AD\uC81C \uC0AC\uC720\uB97C \uBB38\uC790\uC5F4\uB85C \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
+        }
+        const summary = body.reason?.trim() || "\uBB38\uC11C \uC0AD\uC81C";
+        if (summary.length > 200) return response({ error: "\uC0AD\uC81C \uC0AC\uC720\uB294 200\uC790 \uC774\uD558\uB85C \uC791\uC131\uD574 \uC8FC\uC138\uC694." }, 400, cors);
         await ensureRevisionSchema(env);
         await ensurePageLinkColorsSchema(env);
         await ensureOfficialDocumentSchema(env);
@@ -2735,7 +2741,7 @@ var index_default = {
         const [, marker] = await db.batch([
           preserveLiveRevision(db, title, "\uC0AD\uC81C \uC9C1\uC804 \uC790\uB3D9 \uBCF4\uC874"),
           db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary, is_deleted)
-            SELECT title, '', ?, ?, '\uBB38\uC11C \uC0AD\uC81C', 1 FROM pages WHERE title = ?`).bind(user.username, (/* @__PURE__ */ new Date()).toISOString(), title),
+            SELECT title, '', ?, ?, ?, 1 FROM pages WHERE title = ?`).bind(user.username, (/* @__PURE__ */ new Date()).toISOString(), summary, title),
           db.prepare("DELETE FROM page_link_colors WHERE title IN (SELECT title FROM pages WHERE title = ?)").bind(title),
           db.prepare("DELETE FROM official_documents WHERE title IN (SELECT title FROM pages WHERE title = ?)").bind(title),
           db.prepare("DELETE FROM pages WHERE title = ?").bind(title)

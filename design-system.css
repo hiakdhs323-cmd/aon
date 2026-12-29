@@ -34,9 +34,9 @@ html[data-theme] {
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --wiki-bg: #000;
-  --wiki-panel: #000;
-  --wiki-panel-soft: #151515;
+  --wiki-bg: #222;
+  --wiki-panel: #151515;
+  --wiki-panel-soft: #111;
   --wiki-text: #eee;
   --wiki-muted: #b3b3b3;
   --wiki-border: #555;
@@ -2958,7 +2958,7 @@ html[data-reader] #document-view .title-actions {
   &:not([hidden]):not(:empty) { margin-bottom: 18px; }
   & .wiki-categories {
     display: flex; flex-wrap: wrap; align-items: center; padding: 5px 10px; gap: 4px;
-    background: var(--wiki-panel); border: 1px solid var(--wiki-border-strong); border-radius: 6px;
+    background: light-dark(var(--wiki-panel), var(--wiki-panel-soft)); border: 1px solid var(--wiki-border-strong); border-radius: 6px;
     font: inherit;
   }
   & .wiki-categories-label { font-weight: 400; color: var(--wiki-ink); }
@@ -3348,6 +3348,50 @@ body[data-workspace=discussion] #discussion-view[data-talk] {
   }
 }
 
+/* A deleted title keeps its history in the reading view, including on narrow screens. */
+#document-view:has(.deleted-notice) {
+  & #save-page { display: none; }
+  & #history-tab { border-radius: 0 6px 6px 0; }
+  & #document-menu-toggle { margin-left: 5px; border-radius: 6px; width: 42px; }
+  & .article-titlebar { align-items: flex-start; }
+  & .title-actions { display: none; }
+  & #message { margin-top: 1.5rem; min-height: 0; }
+  & #message .deleted-notice {
+    color: var(--wiki-ink); font: 400 .95rem/1.5 var(--wiki-font);
+    & p { margin: 0 0 1rem; font: inherit; color: inherit; }
+    & .missing-page-create {
+      display: inline; min-height: 0; height: auto; border: 0; padding: 0; margin: 0;
+      background: transparent; color: var(--wiki-link); font: inherit; text-decoration: none;
+      &:hover { text-decoration: underline; }
+    }
+  }
+  & #article .deleted-history {
+    margin: 40px 0 0; padding: 0; min-width: 0; color: var(--wiki-ink); font: 400 .95rem/1.5 var(--wiki-font);
+    letter-spacing: normal; word-break: normal; overflow-wrap: anywhere;
+    & h3 { margin: 0 0 1em; padding: 0; border: 0; font: inherit; font-size: 1.17em; font-weight: 700; }
+    & ul { padding: 0 0 0 40px; margin: 1em 0 1rem; list-style: disc; }
+    & li { display: list-item; list-style: disc; font: inherit; margin: 0; padding: 0; }
+    & li > :not(:last-child) { margin-inline-end: .28em; }
+    & li time { margin-inline-end: .5em; }
+    & time, & .history-delta { white-space: nowrap; }
+    & > a { color: var(--wiki-link); }
+    & .history-number { font-weight: 700; color: var(--wiki-ink); }
+    & .history-author { color: var(--wiki-link); }
+    & .change-summary { color: var(--wiki-muted); }
+    & a:hover { text-decoration: underline; }
+  }
+}
+@media (max-width: 830px) {
+  html[data-reader] #document-view:has(.deleted-notice) {
+    & #title, & #title > a { font-size: 1.8rem; }
+    & .article-titlebar { row-gap: 13px; }
+    & .article-tools > button { padding-inline: clamp(7px, 3vw, 12px); gap: 4px; min-height: 36px; font-size: .875rem; }
+    & .article-tools .aon-ui-icon { width: 15px; height: 15px; }
+    & #document-menu-toggle { min-height: 36px; }
+    & #message { margin-top: 14px; }
+  }
+}
+
 /* Revision history and the source comparison shared with the editor. */
 #discussion-view .record-heading:has(.history-kind) {
   align-items: start; padding-bottom: 0; border: 0; margin: 0 0 30px; min-height: 40px;
@@ -3411,7 +3455,7 @@ body[data-workspace=discussion] #discussion-view[data-talk] {
   }
   & .history-version-info > :not(:last-child) { margin-inline-end: 4px; }
   & .history-version-info time { font-variant-numeric: normal; white-space: nowrap; }
-  & .history-version-info strong { color: var(--wiki-link); font-weight: 500; }
+  & .history-version-info .history-author { color: var(--wiki-link); font-weight: 500; }
   & .history-version-info :is(.change-summary, .history-delta, .history-action) {
     font-size: inherit; color: var(--wiki-muted); line-height: inherit;
   }
@@ -3507,6 +3551,48 @@ body[data-workspace=discussion] #discussion-view[data-talk] {
 }
 @media (hover: none) {
   :is(#record-body, #editor-view) table.revision-diff .diff-fold .button > * { opacity: 1; }
+}
+
+#record-body.wiki-history.deleted-page-history {
+  & .history-version-list { font-size: .95rem; padding-left: .5rem; margin: .4em 0 1rem 1.5em; }
+  & .history-version-row { margin: .4em 0; font-size: .9rem; font-weight: 400; word-break: normal; }
+  & .history-version-info .history-version-actions {
+    font-size: .6667rem; white-space: normal; overflow-wrap: anywhere; font-weight: 400;
+    & :is(a, button) { white-space: normal; font: inherit; }
+    & button { max-width: 100%; cursor: pointer; }
+    & .history-restore[aria-disabled] { color: var(--wiki-muted); font: inherit; cursor: default; }
+  }
+  & .history-version-info .history-action { color: var(--wiki-ink); }
+  & .history-version-info .history-delta { white-space: nowrap; }
+  & .history-version-info .history-number { white-space: nowrap; }
+  & .history-compare-actions .button-primary { font-weight: 400; padding-inline: 12px; }
+  & .history-pagination .button, & .history-search input { font-weight: 400; }
+  & .history-search input[type=search], & .history-pagination .button:disabled {
+    background: light-dark(#eee, #2d2d2d);
+  }
+}
+:is(#document-view .deleted-notice, #document-view .deleted-history, #record-body.wiki-history.deleted-page-history) {
+  --wiki-link: light-dark(#0275d8, #94a7fc);
+  & .history-number, & .history-state { white-space: nowrap; }
+  & .history-action { font-synthesis: style; font-style: italic; }
+  & .history-delta.revision-plus { color: light-dark(green, #00db00); }
+  & .history-delta.revision-minus { color: light-dark(#d00000, #ff5454); }
+}
+@media (max-width: 980px) {
+  html[data-theme] .layout:has(#discussion-view:not([hidden]) .deleted-page-history, #document-view:not([hidden]) .deleted-notice) > .global-rail {
+    gap: 18px !important;
+    & .rail-panel:not(.rail-scroll-tools) { padding: 24px; border-width: 1px 0; }
+  }
+  html[data-theme] .layout:has(#discussion-view:not([hidden]) .deleted-page-history) > .global-rail { margin-top: 42px !important; }
+}
+@media (max-width: 740px) {
+  #discussion-view:has(.deleted-page-history) .record-heading .history-heading-actions .button { padding-inline: 12px; }
+  #record-body.wiki-history.deleted-page-history {
+    & .history-pagination { width: 100%; min-width: 0; }
+    & .history-navigation > .history-pagination { width: auto; }
+    & .history-search input[type=search] { font-size: 1rem; }
+    & .history-version-actions :is(a, button) { padding-block: 3px; touch-action: manipulation; }
+  }
 }
 
 /* Recent changes use the same article sheet as other directory pages. */

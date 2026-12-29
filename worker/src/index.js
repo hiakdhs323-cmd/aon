@@ -1875,7 +1875,7 @@ async function renderFullWikiDocument(request, env, title) {
     : null;
   const titleText = found ? actualTitle : actualTitle + (deleted ? " (삭제된 문서)" : " (문서 없음)");
   const missingMessage = deleted
-    ? "삭제된 문서입니다. 문서 역사에서 이전 버전을 확인할 수 있습니다."
+    ? "해당 문서를 찾을 수 없습니다."
     : "아직 작성되지 않은 문서입니다.";
   // Social previews and search snippets must use visible rendered text, never raw NamuMark source.
   const renderedPreviewText = found && rendered.html ? renderedHtmlToPreviewText(rendered.html) : "";
@@ -2298,6 +2298,12 @@ export default {
         if (!user?.isAdmin) return response({ error: "문서를 삭제하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
+        const body = request.body && request.headers.get("Content-Length") !== "0" ? await readJsonBody(request) : {};
+        if (body.reason != null && typeof body.reason !== "string") {
+          return response({ error: "삭제 사유를 문자열로 입력하세요." }, 400, cors);
+        }
+        const summary = body.reason?.trim() || "문서 삭제";
+        if (summary.length > 200) return response({ error: "삭제 사유는 200자 이하로 작성해 주세요." }, 400, cors);
         await ensureRevisionSchema(env);
         await ensurePageLinkColorsSchema(env);
         await ensureOfficialDocumentSchema(env);
@@ -2307,8 +2313,8 @@ export default {
         const [, marker] = await db.batch([
           preserveLiveRevision(db, title, "삭제 직전 자동 보존"),
           db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary, is_deleted)
-            SELECT title, '', ?, ?, '문서 삭제', 1 FROM pages WHERE title = ?`)
-            .bind(user.username, new Date().toISOString(), title),
+            SELECT title, '', ?, ?, ?, 1 FROM pages WHERE title = ?`)
+            .bind(user.username, new Date().toISOString(), summary, title),
           db.prepare("DELETE FROM page_link_colors WHERE title IN (SELECT title FROM pages WHERE title = ?)").bind(title),
           db.prepare("DELETE FROM official_documents WHERE title IN (SELECT title FROM pages WHERE title = ?)").bind(title),
           db.prepare("DELETE FROM pages WHERE title = ?").bind(title)

@@ -175,11 +175,11 @@ function syncDocumentEditControls(){
  if (currentRevisionId && !$("document-view").hidden) {
   for (const id of ["delete-page", "upload", "page-protection", "official-document"]) $(id).hidden = true;
   $("edit").onclick = () => editLatestDocument(currentTitle, $("edit"), $("message"));
-  setAonIconLabel($("edit"), historyDeleted ? "plus" : historyCanEdit ? "pencil-line" : "file-pen-line",
-    historyDeleted ? "새 문서 만들기" : historyCanEdit ? "편집" : "편집 요청");
+  setAonIconLabel($("edit"), historyDeleted || historyCanEdit ? "pencil-line" : "file-pen-line",
+    historyDeleted || historyCanEdit ? "편집" : "편집 요청");
   return;
  }
- const hasDocument=Boolean(currentTitle&&!$("document-view").hidden&&!$("backlinks-tab").hidden);
+ const hasDocument=Boolean(currentTitle&&!$("document-view").hidden&&!$("backlinks-tab").hidden&&!$("message").querySelector(".missing-page-panel"));
  const authenticated=Boolean(loggedInName||isWikiAdmin);
  let canEdit=false;
  if(currentTitle===FRONT_PAGE)canEdit=Boolean(isWikiAdmin);
@@ -3786,11 +3786,17 @@ $("delete-page").onclick=async()=>{
  if(!isWikiAdmin || !currentTitle || currentRevisionId) return;
  const title = currentTitle;
  const fromEditor = !$("editor-view").hidden;
- if(!confirm("‘"+title+"’ 문서를 삭제할까요? 문서 역사와 이전 판은 남으며 역사에서 복원할 수 있습니다." +
-   (fromEditor ? "\n저장하지 않은 편집 내용은 사라집니다." : ""))) return;
+ const reason = window.prompt("‘"+title+"’ 문서를 삭제할까요? 문서 역사와 이전 판은 남습니다." +
+   (fromEditor ? "\n저장하지 않은 편집 내용은 사라집니다." : "") +
+   "\n삭제 사유 (선택, 최대 200자) · 문서 역사에 공개됩니다.", "");
+ if (reason === null) return;
+ if (reason.trim().length > 200) {
+  window.alert("삭제 사유는 200자 이하로 작성해 주세요.");
+  return;
+ }
  const requestId = pageNavigationSequence;
  try {
-  await api("/api/page?title="+encodeURIComponent(title),{method:"DELETE"});
+  await api("/api/page?title="+encodeURIComponent(title),{method:"DELETE",body:JSON.stringify({reason})});
   invalidateNamuDatabaseCache();
   if(requestId !== pageNavigationSequence) return;
   if (fromEditor) {
@@ -5648,38 +5654,42 @@ async function showMissingDocument(title, deleted, requestId) {
   const create = () => editPage("", "", {initialTitle: title});
   const notice = document.createElement("div");
   notice.className = "missing-page-panel";
-  addText(notice, "strong", deleted ? "삭제된 문서입니다." : "아직 작성되지 않은 문서입니다.");
-  addText(notice, "p", deleted ? "이전 판은 문서 역사에서 볼 수 있습니다." : "이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.");
-  notice.append(makeHistoryButton("새 문서 만들기", create, "plus", "primary-button missing-page-create"));
+  if (deleted) {
+    notice.classList.add("deleted-notice");
+    addText(notice, "p", "해당 문서를 찾을 수 없습니다.");
+    notice.append(makeHistoryButton("[새 문서 만들기]", create, null, "missing-page-create"));
+    setAonIconLabel($("edit"), "pencil-line", "편집");
+  } else {
+    addText(notice, "strong", "아직 작성되지 않은 문서입니다.");
+    addText(notice, "p", "이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.");
+    notice.append(makeHistoryButton("새 문서 만들기", create, "plus", "primary-button missing-page-create"));
+    setAonIconLabel($("edit"), "plus", "새 문서 만들기");
+  }
   $("message").replaceChildren(notice);
   $("edit").classList.remove("edit-request-button");
-  setAonIconLabel($("edit"), "plus", "새 문서 만들기");
   $("edit").onclick = create;
-  for (const id of ["upload", "delete-page", "backlinks-tab"]) $(id).hidden = true;
-  $("history-tab").hidden = $("discussion-tab").hidden = !deleted;
+  $("upload").hidden = $("delete-page").hidden = true;
+  $("backlinks-tab").hidden = $("history-tab").hidden = $("discussion-tab").hidden = !deleted;
   if (!deleted) return;
   const section = document.createElement("section");
   section.className = "deleted-history";
-  const heading = addText(section, "h2", "이 문서의 역사");
-  const more = addText(heading, "a", "더보기");
+  addText(section, "h3", "이 문서의 역사");
+  const list = document.createElement("ul");
+  section.append(list);
+  const more = addText(section, "a", "[더보기]");
   more.href = historyRoute(title);
   $("article").append(section);
   try {
-    const data = await api("/api/history?" + new URLSearchParams({title, limit: 5}));
+    const data = await api("/api/history?" + new URLSearchParams({title, limit: 3}));
     if (requestId !== pageNavigationSequence) return;
-    const list = document.createElement("ol");
-    for (const item of data.revisions.slice(0, 5)) {
+    for (const item of data.revisions) {
       const row = document.createElement("li");
       addText(row, "time", formatRevisionDate(item.created_at)).dateTime = item.created_at;
-      const link = addText(row, "a", "r" + item.id + " 보기");
-      link.href = historyRoute(title, {to: item.id, display: "render"});
-      addText(row, "span", item.editor || "알 수 없음");
-      addText(row, "span", item.is_deleted ? "문서 삭제" : item.summary || "");
+      appendRevisionDetails(row, item, title, true);
       list.append(row);
     }
-    section.append(list);
   } catch (error) {
-    if (requestId === pageNavigationSequence) addText(section, "p", error.message);
+    if (requestId === pageNavigationSequence) more.before(document.createTextNode(error.message));
   }
 }
 
@@ -5707,7 +5717,7 @@ function syncHistoryRoute(options = {}) {
   if (!options.to) {
     const actions = document.createElement("div");
     actions.className = "history-heading-actions";
-    const edit = makeHistoryButton(historyDeleted ? "새 문서 만들기" : historyCanEdit ? "편집" : "편집 요청",
+    const edit = makeHistoryButton(historyDeleted || historyCanEdit ? "편집" : "편집 요청",
       () => editLatestDocument(historyDocumentTitle, edit, $("record-status")), "file-pen-line");
     actions.append(edit, makeHistoryButton("역링크", () => loadBacklinks(historyDocumentTitle), "anchor"));
     header.append(actions);
@@ -5736,10 +5746,24 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
     link("보기", "render", () => showRevisionRendered(item.id));
     link("RAW", "source", () => showRevisionSource(item.id));
     link("Blame", "blame", () => showRevisionBlame(item.id));
-    if (historyCanRestore && !item.is_deleted) {
-      const restore = makeHistoryButton("이 리비전으로 되돌리기", () => restoreRevision(item.id), "rotate-ccw");
+    if (historyDeleted || (historyCanRestore && !item.is_deleted)) {
+      const label = "이 리비전으로 되돌리기";
+      let restore;
+      if (item.is_deleted) {
+        restore = addText(actions, "span", label);
+        restore.setAttribute("role", "button");
+        restore.setAttribute("aria-disabled", "true");
+        restore.title = "이미 삭제된 문서입니다.";
+      } else if (!historyCanRestore && !loggedInName && !isWikiAdmin) {
+        restore = addText(actions, "a", label);
+        restore.href = "#/member/login";
+        restore.title = "로그인 후 되돌릴 수 있습니다.";
+      } else {
+        restore = makeHistoryButton(label, () => restoreRevision(item.id), "rotate-ccw");
+        actions.append(restore);
+      }
+      restore.classList.add("history-restore");
       restore.setAttribute("aria-label", "r" + item.id + " 리비전으로 되돌리기");
-      actions.append(restore);
     }
     if (previousId) {
       const compare = link("비교", "source", () => renderRevisionComparison(previousId, item.id), previousId);
@@ -5748,27 +5772,43 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
     info.append(actions);
   }
   if (controls) info.append(controls);
-  const restored = /^이전 버전 #(\d+) 복원$/.exec(item.summary);
-  const action = item.is_deleted ? "문서 삭제" : item.moved_from ? item.moved_from + "에서 이동" : item.previous_id === null ? "새 문서" : restored ? "r" + restored[1] + "으로 되돌림" : "";
-  if (action) addText(info, "span", "(" + action + ")").className = "history-action";
+  appendRevisionDetails(info, item, historyDocumentTitle);
+  return info;
+}
+
+// The deleted article and the full list share revision data, in different reading orders.
+function appendRevisionDetails(info, item, title, preview = false) {
+  const restored = !item.is_deleted && /^이전 버전 #(\d+) 복원$/.exec(item.summary);
+  const action = item.is_deleted ? "삭제" : item.moved_from ? item.moved_from + "에서 이동" :
+    restored ? "r" + restored[1] + "으로 되돌림" : item.previous_id === null ? "새 문서" : "";
   const number = addText(info, "a", "r" + item.id);
   number.className = "history-number";
-  number.href = historyRoute(historyDocumentTitle, {to: item.id, display: "render"});
+  number.href = historyRoute(title, {to: item.id, display: "render"});
   number.title = "r" + item.id + " 판 보기";
-  number.onclick = event => {
+  if (!preview) number.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     showRevisionRendered(item.id);
   };
+  if (action) {
+    const label = addText(info, "em", "(" + action + ")");
+    label.className = item.is_deleted || action === "새 문서" ? "history-action history-state" : "history-action";
+    if (!preview) number.before(label);
+  }
   if (Number.isFinite(item.delta)) {
-    const amount = item.delta.toLocaleString("ko-KR", {signDisplay: "exceptZero"});
+    const amount = item.delta.toLocaleString("ko-KR", {signDisplay: "exceptZero", useGrouping: false});
     const delta = addText(info, "span", "(" + amount + ")");
     delta.className = "history-delta " + (item.delta > 0 ? "revision-plus" : item.delta < 0 ? "revision-minus" : "");
     delta.title = "글자 수 변화 " + amount + "자";
   }
-  addText(info, "strong", item.editor || "알 수 없음");
-  if (item.summary && !restored && action !== item.summary) addText(info, "span", "(" + item.summary + ")").className = "change-summary";
-  return info;
+  if (item.editor) {
+    const author = addText(info, "a", item.editor);
+    author.className = "history-author";
+    author.href = recentRoute("all", item.editor);
+  } else addText(info, "span", "알 수 없음");
+  const automatic = item.is_deleted ? item.summary === "문서 삭제" : restored || action === item.summary;
+  const summary = automatic ? "" : item.summary || "";
+  if (summary || preview) addText(info, "span", "(" + summary + ")").className = "change-summary";
 }
 function changeHistoryPage(type, offset = 0, rev = 0) {
   return openPageHistory(historyDocumentTitle, null, null, false, "source", {type, offset, rev, keepSelection: true});
@@ -5894,7 +5934,7 @@ function showHistoryList() {
   syncSelection();
   const sections = body.querySelector(".history-sections");
   if (!sections.open) body.append(sections);
-  if (historyView.total > historyPageSize) list.after(historyPagination());
+  if (historyDeleted || historyView.total > historyPageSize) list.after(historyPagination());
   const target = list.querySelector(".history-target");
   if (target) {
     target.focus({preventScroll: true});
@@ -6197,6 +6237,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     historyCanRestore = data.canRestore === true;
     historyCanEdit = data.canEdit === true;
     historyDeleted = data.deleted === true;
+    body.classList.toggle("deleted-page-history", historyDeleted);
     status.textContent = "";
     historyItemsForCompare = (data.revisions || []).map(item => ({...item, id: Number(item.id)}));
     historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, revMissing: data.revMissing};

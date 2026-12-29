@@ -63,7 +63,7 @@ async function test() {
   const save = (content, createOnly, headers = admin, extra = {}, status = 200) => api(
     "page", "PUT", { title, content, createOnly, consent: true, ...extra }, headers, status
   );
-  const remove = (headers = admin, status = 200) => api("page" + query, "DELETE", undefined, headers, status);
+  const remove = (headers = admin, status = 200, body) => api("page" + query, "DELETE", body, headers, status);
   const restore = (id, headers = admin, status = 200) => api("revision/restore", "POST", { id, title }, headers, status);
   const history = (headers, params = "") => api("history" + query + params, "GET", undefined, headers);
 
@@ -94,6 +94,9 @@ async function test() {
   assert.deepEqual(preview.clientRender, reader.clientRender);
   const [second, first] = (await history()).revisions;
   await remove({}, 403);
+  await remove({}, 403, { reason: "권한 없음" });
+  await remove(admin, 400, { reason: 1 });
+  await remove(admin, 400, { reason: "가".repeat(201) });
   await api("page?title=대문", "DELETE", undefined, admin, 400);
   await remove();
   await remove(admin, 404);
@@ -105,6 +108,7 @@ async function test() {
   const [marker, ...earlier] = deleted.revisions;
   assert.deepEqual(earlier, [second, first]);
   assert.equal(marker.is_deleted, 1);
+  assert.equal(marker.summary, "문서 삭제");
   assert.equal(marker.previous_id, second.id);
   assert.equal(marker.delta, -content.length);
   assert.equal((await history({}, "&limit=1&offset=2")).deleted, true);
@@ -123,6 +127,7 @@ async function test() {
   assert.equal(ssr.status, 404);
   const html = await ssr.text();
   assert.match(html, /"deleted":true/);
+  assert.match(html, /id="message"[^>]*>해당 문서를 찾을 수 없습니다\.<\/div>/);
   assert.doesNotMatch(html, /두 번째 ==/);
   await restore(marker.id, admin, 400);
   await restore(second.id, {}, 401);
@@ -137,7 +142,13 @@ async function test() {
   assert.equal(live.page.official, false);
   assert.equal((await history()).deleted, false);
   assert.equal((await history()).revisions[0].previous_id, marker.id);
-  await remove();
+  const reason = "'연습장' 문서와 중복";
+  await remove(admin, 200, { reason: "  " + reason + "  " });
+  const custom = (await history()).revisions[0];
+  assert.equal(custom.is_deleted, 1);
+  assert.equal(custom.summary, reason);
+  assert.equal((await api("revision" + query + "&id=" + custom.id)).revision.summary, reason);
+  assert.equal((await api("recent?details=1&type=delete")).changes[0].summary, reason);
   await save("", true, admin, { summary: "문서 삭제" });
   const recreated = await history();
   assert.equal(recreated.deleted, false);
@@ -161,9 +172,10 @@ async function test() {
   const moved = "새 이름";
   await save(content, false, admin, { title: moved, originalTitle: title });
   assert.equal((await api("page" + query)).page.title, moved);
-  await api("page?title=" + moved, "DELETE", undefined, admin);
+  await api("page?title=" + moved, "DELETE", { reason: "   " }, admin);
   const archived = await api("history?title=" + moved);
   assert.equal(archived.deleted, true);
+  assert.equal(archived.revisions[0].summary, "문서 삭제");
   assert.equal(archived.canEdit, false);
   assert.equal(archived.revisions.at(-1).id, first.id);
   assert.equal(archived.revisions[1].moved_from, title);
