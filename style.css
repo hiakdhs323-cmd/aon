@@ -22,7 +22,7 @@
   font-synthesis:none;
 }
 @media (prefers-color-scheme:dark){
-  :root{
+  :root:not([data-theme]){
     color-scheme:dark;
     --wiki-bg:#111315;
     --wiki-panel:#1a1d20;
@@ -4274,7 +4274,7 @@ html[data-theme="dark"] .article{border-color:#454b50}
 .protection-notice{background:#fff8e1!important;color:#59451b!important}
 .protection-notice *{color:inherit!important}
 @media(prefers-color-scheme:dark){
-  .protection-notice{background:#332e1e!important;color:#f7e7b0!important}
+  :where(html:not([data-theme])) .protection-notice{background:#332e1e!important;color:#f7e7b0!important}
 }
 html[data-theme="dark"] .protection-notice{background:#332e1e!important;color:#f7e7b0!important}
 
@@ -4333,8 +4333,9 @@ html[data-theme="dark"] .protection-notice{background:#332e1e!important;color:#f
   .article-titlebar h1{font-size:20px}
 }
 
-/* Automatic light mode: the shell must follow the same palette as the engine. */
+/* Use the OS palette only while the explicit theme is unavailable. */
 @media (prefers-color-scheme: light){
+  @scope (:root:not([data-theme])) {
   :root{
     --wiki-shell:#f3f4f5;
     --wiki-shell-soft:#fff;
@@ -4381,6 +4382,7 @@ html[data-theme="dark"] .protection-notice{background:#332e1e!important;color:#f
   .article > .wiki-categories .wiki-categories-label{color:#20252a}
   .article > .wiki-categories a{color:#1769c2}
   .protection-notice{background:#fff8e1!important;color:#59451b!important}
+  }
 }
 
 html[data-theme="light"]{

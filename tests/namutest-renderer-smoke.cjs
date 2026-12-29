@@ -31,6 +31,12 @@ assert.match(worker, /Worker Assets index\.html returned/, "a missing local shel
 assert.match(worker, /AonWiki document SSR failed; serving client-side route fallback/, "a failed full-document SSR must fall back to the normal client-side document route");
 assert.match(worker, /X-AonWiki-SSR-Fallback/, "client-side fallback responses must be identifiable in the response headers");
 assert.match(worker, /url\.pathname === "\/favicon\.ico"/, "the default browser favicon request must redirect to the AonWiki SVG mark");
+assert.ok(html.match(/<link rel="icon"[^>]*href="([^"]+)"/)?.[1]?.startsWith("aonwiki-mark.svg?") &&
+  html.match(/<link rel="icon"[^>]*href="([^"]+)"/)[1] === html.match(/class="brand-symbol" src="([^"]+)"/)[1],
+  "the tab icon must use the actual header logo");
+assert.ok(app.includes("loadPage(historyDocumentTitle, false, \"\", id)") && app.includes('renderDocumentMetadata(article, metadata, title, content)'),
+  "use the document reader and its category bar for individual revisions");
+assert.ok(app.includes('scrollToAnchor(anchor, host || $("article"))'), "scope section links to their own preview");
 assert.match(read("wrangler.toml"), /\[observability\][\s\S]*enabled = true/, "Worker observability must be enabled for server-side exception diagnostics");
 assert.match(html, /<meta name="google-site-verification" content="[^"]+"/, "existing Search Console ownership verification tag must be retained");
 assert.match(html, /<link rel="canonical" href="https:\/\/aon\.hiakdhs323\.workers\.dev\/">/, "homepage canonical URL must use the production Worker host");
@@ -186,7 +192,7 @@ assert.match(app, /function scheduleServerEditorPreview\(/, "editor preview must
 assert.match(app, /file:\["\[\[파일:/, "editor must support inserting file markup");
 assert.match(app, /template:\["\[\[틀:/, "editor must support inserting template markup");
 assert.match(app, /if \(data\.clientRender\)/, "editor preview must consume browser WASM fallback payloads");
-assert.match(worker, /if \(content\.length > 6000\)/, "long editor previews must bypass Worker parsing");
+assert.ok(worker.includes('if (content.length > 6000 || title === "아온")'), "long and heavy documents must use the same browser fallback in the reader and preview");
 assert.match(worker, /editor preview switched to browser WASM/, "failed short previews must fall back to browser WASM");
 assert.match(app, /editor-draft-indicator/, "editor must report draft autosave state");
 assert.match(read("style.css"), /\.editor-code-pane\[hidden\].*display:none!important/, "hidden editor and preview panels must remain hidden");
@@ -327,15 +333,15 @@ const clientRenderer = app.slice(app.indexOf("async function renderClientParsedD
 assert.match(clientRenderer, /extractClientNamuCategoryNames\(sourceForCategories\)/, "browser fallback categories must come from the original page source");
 assert.doesNotMatch(clientRenderer, /result\?\.categories/, "browser parser metadata must not add categories from included documents");
 assert.match(app, /renderClientParsedDocument\(data\.clientRender, staging, docTitle, source\)/, "editor preview must pass its unexpanded source for category metadata");
-assert.match(app, /renderClientParsedDocument\(data\.clientRender,staging,data\.page\.title\|\|title,data\.page\.content\|\|""\)/, "document rendering must pass its unexpanded source for category metadata");
+assert.ok(app.includes('renderNamuMarkup(currentContent, article, data.page.title || title, data,'), "use the same document renderer for GET and preview");
 
 assert.match(app, /categoryValues=categorySource == null \? \(metadata\?\.categories\|\|\[\]\) : extractClientNamuCategoryNames\(categorySource\)/, "document category bar must prefer its original source over parser metadata");
-assert.match(app, /renderDocumentMetadata\(article, renderMetadata, data\.page\.title\|\|title, data\.page\.content\|\|""\)/, "normal SSR/API pages must filter categories using their original source");
+assert.ok(app.includes('renderDocumentMetadata(article, renderMetadata, data.page.title || title, data.page.content || null)'), "use the original source, falling back to page-only metadata for long articles");
 assert.match(app, /renderDocumentMetadata\(preview, metadata, title, \$\("editor-content"\)\.value\)/, "editor previews must filter included categories using the editor source");
 assert.match(app, /renderDocumentMetadata\(\$\("article"\),initialSsrState\?\.metadata,currentTitle,initialSsrState\?\.content\|\|""\)/, "initial SSR pages must filter categories using the original page source");
 
 assert.match(read("index.html"), /id="wiki-categories" class="wiki-categories-host"/, "document category host must sit below the article tools");
-assert.ok(app.includes('const host = article === $("editor-preview") ? $("editor-preview-categories") : $("wiki-categories");') &&
+assert.ok(app.includes('article === $("editor-preview") ? $("editor-preview-categories")') && app.includes('article === $("article") ? $("wiki-categories")') && app.includes('querySelector(".revision-categories")') &&
   html.includes('id="editor-preview-categories"'), "the editor preview and reader must use separate category hosts");
 assert.match(app, /host\.replaceChildren\(\)/, "document categories must be cleared before rerendering");
 assert.doesNotMatch(app, /shell\.prepend\(footer\)/, "document categories must not be prepended above the title");

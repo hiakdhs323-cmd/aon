@@ -23,7 +23,7 @@ async function test() {
     write: false, loader: {".wasm": "empty"}
   });
   const {default: worker} = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
-  const env = {DB: {prepare}, ADMIN_TOKEN: "in-memory-test-only"};
+  const env = {DB: {prepare, batch: statements => Promise.all(statements.map(stmt => stmt.run()))}, ADMIN_TOKEN: "in-memory-test-only"};
   const ip = "192.0.2.183", adminIP = "198.51.100.7";
   const admin = {"X-AonWiki-Admin-Token": env.ADMIN_TOKEN, "CF-Connecting-IP": adminIP};
   const guest = {"CF-Connecting-IP": ip};

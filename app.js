@@ -24,17 +24,12 @@ function aonWikiVersionedAssetUrl(raw,version=""){
   return url.href;
  }catch{return String(raw||"")}
 }
-const aonThemeMedia=window.matchMedia?.("(prefers-color-scheme: dark)");
-function syncAonWikiTheme(){
- document.documentElement.dataset.theme=aonThemeMedia?.matches?"dark":"light";
-}
-syncAonWikiTheme();
-aonThemeMedia?.addEventListener?.("change",syncAonWikiTheme);
 const initialSsrState=(()=>{const node=document.getElementById("aonwiki-ssr-state");if(!node)return null;try{return JSON.parse(node.textContent||"null")}catch(error){console.warn("AonWiki SSR state parsing failed",error);return null}})();
 let currentTitle=initialSsrState?.title||"",currentContent=initialSsrState?.content||"",currentProtection=initialSsrState?.protection||{level:"none",reason:""},currentOfficial=Boolean(initialSsrState?.official),currentCanEdit=initialSsrState?.canEdit===true?true:null,loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
 let currentVisitorIp="",editorRequestMode=false;
 const currentDisplayName=()=>loggedInName||(currentVisitorIp?"IP "+currentVisitorIp:"IP 알 수 없음");
 let currentDiscussionView=false;
+let currentRevisionId = null;
 function routeFor(title,anchor=""){
  const name=String(title||"").trim();
  if(!name||name==="대문")return "/w/"+encodeURIComponent(FRONT_PAGE);
@@ -177,6 +172,13 @@ function decorateExternalLinks(root){
  });
 }
 function syncDocumentEditControls(){
+ if (currentRevisionId && !$("document-view").hidden) {
+  for (const id of ["delete-page", "upload", "page-protection", "official-document"]) $(id).hidden = true;
+  $("edit").onclick = () => editLatestDocument(currentTitle, $("edit"), $("message"));
+  setAonIconLabel($("edit"), historyDeleted ? "plus" : historyCanEdit ? "pencil-line" : "file-pen-line",
+    historyDeleted ? "새 문서 만들기" : historyCanEdit ? "편집" : "편집 요청");
+  return;
+ }
  const hasDocument=Boolean(currentTitle&&!$("document-view").hidden&&!$("backlinks-tab").hidden);
  const authenticated=Boolean(loggedInName||isWikiAdmin);
  let canEdit=false;
@@ -203,6 +205,7 @@ function syncDocumentEditControls(){
  if ($("discussion-requests")) $("discussion-requests").hidden = !isWikiAdmin;
 }
 async function refreshIdentity(){
+ const previousUser = loggedInName, previousRole = currentRole;
  try{
   const me=await api("/api/me");
   currentVisitorIp=me.authenticated?"":String(me.ip||"");
@@ -218,6 +221,10 @@ async function refreshIdentity(){
   currentRole="anonymous";
   if(!loggedInName) loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
  }
+ if (previousUser !== loggedInName || previousRole !== currentRole) {
+  invalidateNamuDatabaseCache();
+  currentCanEdit = null;
+ }
  syncAccountButton();
   setAonIconLabel($("settings"),"settings","설정");
   setAonIconLabel($("labs"),"file-code","엔진 정보");
@@ -231,9 +238,9 @@ async function refreshIdentity(){
  $("editor-linkcolor-example").hidden=!isWikiAdmin;
  $("file-manager").hidden=!loggedInName;
  $("upload").hidden=false;
- $("delete-page").hidden=!isWikiAdmin||!currentTitle||currentProtection.level==="admin";
+ $("delete-page").hidden=!isWikiAdmin||!currentTitle||currentProtection.level==="admin"||$("backlinks-tab").hidden;
   const protectionButton=$("page-protection");
-  const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!/^(?:분류|category):/i.test(currentTitle)&&!$("message").textContent.includes("이 문서는 아직 존재하지 않습니다");
+  const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!/^(?:분류|category):/i.test(currentTitle);
   $("official-document").hidden = !isWikiAdmin || currentTitle === FRONT_PAGE || !isArticleView;
   if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||!isArticleView;
   identityResolved=true;
@@ -383,6 +390,14 @@ function applyWorkspaceTheme(name) {
   document.body.classList.toggle("editor-active", name === "editor");
 }
 function setWorkspace(name, currentNav = null) {
+  if (name && name !== "member") currentRevisionId = null;
+  if (name !== "editor" && name !== "member" && !$("editor-view").hidden) {
+    clearTimeout(editorPreviewTimer);
+    const preview = $("editor-preview");
+    serverRenderVersions.set(preview, (serverRenderVersions.get(preview) || 0) + 1);
+    preview.removeAttribute("aria-busy");
+  }
+  if (name !== "member") $("revision-notice")?.remove();
   if (name !== "member" && memberReturn) clearMemberView();
   for (const link of document.querySelectorAll(".top-nav-link")) {
     if (link === currentNav) link.setAttribute("aria-current", "page");
@@ -405,7 +420,7 @@ function showHome(push = true) {
   if (!push) history.replaceState(null, "", routeFor(FRONT_PAGE));
   return loadPage(FRONT_PAGE, push);
 }
-function openPage(title,anchor=""){title=String(title||"").trim();if(!title)return;if(title==="대문"){showHome(true);return}if(title===currentTitle&&!currentDiscussionView&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}currentDiscussionView=false;loadPage(title,true,anchor)}
+function openPage(title,anchor=""){title=String(title||"").trim();if(!title)return;if(title==="대문"){showHome(true);return}if(title===currentTitle&&!currentRevisionId&&!currentDiscussionView&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}currentDiscussionView=false;loadPage(title,true,anchor)}
 function readRoute(){
  const hash=location.hash||"";
  if (hash.startsWith("#/member/")) {
@@ -471,7 +486,7 @@ function readRoute(){
   }
   if(!title||title==="대문"){showHome(false);return}
   history.replaceState(null,"",routeFor(title,anchor));
-  if(title===currentTitle&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}
+  if(title===currentTitle&&!currentRevisionId&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}
   loadPage(title,false,anchor);
   return;
  }
@@ -484,7 +499,7 @@ function readRoute(){
   if(!title||title==="대문"){showHome(false);return}
   let anchor="";
   if(hash)try{anchor=decodeURIComponent(hash.slice(1))}catch{anchor=hash.slice(1)}
-  if(title===currentTitle&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}
+  if(title===currentTitle&&!currentRevisionId&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}
   loadPage(title,false,anchor);
   return;
  }
@@ -495,16 +510,16 @@ function navigateInternal(target){
  if(raw.startsWith("#")){scrollToAnchor(raw.slice(1));return}
  const split=raw.split("#");const title=split.shift().trim();const anchor=split.join("#");
  if(!title){scrollToAnchor(anchor);return}
- if(title===currentTitle&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}
+ if(title===currentTitle&&!currentRevisionId&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}
  openPage(title,anchor)
 }
-function scrollToAnchor(anchor){
+function scrollToAnchor(anchor, root = $("article")){
  let id=String(anchor||"").replace(/^#/,"");try{id=decodeURIComponent(id)}catch{}
- let el=document.getElementById(id);
+ let el=root.querySelector("#" + CSS.escape(id || "top"));
  if(!el){
   const normalize=value=>String(value||"").replace(/^\s*\d+(?:\.\d+)*\.\s*/,"").replace(/\s+/g," ").trim();
   const wanted=normalize(id);
-  if(wanted)el=[...$("article").querySelectorAll("h1,h2,h3,h4,h5,h6")].find(h=>normalize(h.textContent)===wanted);
+  if(wanted)el=[...root.querySelectorAll("h1,h2,h3,h4,h5,h6")].find(h=>normalize(h.textContent)===wanted);
  }
  if(el)el.scrollIntoView({behavior:"smooth",block:"start"})
 }
@@ -535,13 +550,14 @@ async function getRenderedDocument(title){
  if(cached)renderedDocumentCache.delete(key);
  if(renderedDocumentPending.has(key))return renderedDocumentPending.get(key);
  const pending=api("/api/render?title="+encodeURIComponent(key),{cache:"no-store"}).then(data=>{
+  if (renderedDocumentPending.get(key) !== pending) return data;
   renderedDocumentCache.set(key,{value:data,expiresAt:Date.now()+45000});
   while(renderedDocumentCache.size>120){
    const oldest=renderedDocumentCache.keys().next().value;
    if(oldest)renderedDocumentCache.delete(oldest);else break;
   }
   return data;
- }).finally(()=>renderedDocumentPending.delete(key));
+ }).finally(()=>{if (renderedDocumentPending.get(key) === pending) renderedDocumentPending.delete(key);});
  renderedDocumentPending.set(key,pending);
  return pending;
 }
@@ -821,8 +837,9 @@ function sanitizeNamuOutput(root, docTitle) {
         node.setAttribute("href", routeFor(docTitle, anchor));
         node.addEventListener("click", event => {
           event.preventDefault();
-          history.replaceState(null, "", routeFor(docTitle, anchor));
-          scrollToAnchor(anchor);
+          const host = node.closest(".namumark-wasm-content");
+          if (host === $("article") && !currentRevisionId) history.replaceState(null, "", routeFor(docTitle, anchor));
+          scrollToAnchor(anchor, host || $("article"));
         });
       } else if (href.startsWith("/w/") || href.startsWith("/wiki/")) {
         const path = href.slice(href.startsWith("/w/") ? 3 : 6).split("#");
@@ -1371,43 +1388,39 @@ function appendSanitizedServerHtml(target,html){
  target.replaceChildren(fragment);
 }
 const serverRenderVersions = new WeakMap();
-async function renderNamuMarkup(source, target, docTitle = currentTitle || "대문") {
+// GET, unsaved edits and saved revisions share the same markup and interaction pipeline.
+async function renderNamuMarkup(source, target, docTitle = currentTitle || "대문", loaded = null, isCurrent = () => true) {
   if (!target || !(target instanceof Element)) throw new TypeError("SSR 대상 요소가 필요합니다.");
   const version = (serverRenderVersions.get(target) || 0) + 1;
   serverRenderVersions.set(target, version);
   target.setAttribute("aria-busy", "true");
   try {
-    const data = await api("/api/render", {
+    const data = loaded || await api("/api/render", {
       method: "POST",
       body: JSON.stringify({
         title: String(docTitle || "미리보기").slice(0, 120),
         content: String(source || "")
       })
     });
-    if (serverRenderVersions.get(target) !== version) return;
+    const stale = () => serverRenderVersions.get(target) !== version || !isCurrent();
+    if (stale()) return;
     let clientMetadata = null;
+    const staging = document.createElement("article");
     if (data.clientRender) {
-      const staging = document.createElement("article");
       clientMetadata = await renderClientParsedDocument(data.clientRender, staging, docTitle, source);
-      if (serverRenderVersions.get(target) !== version) return;
-      target.replaceChildren(...staging.childNodes);
-      // renderClientParsedDocument prepares the temporary article. Mirror the
-      // exact document-root classes on the preview host after moving its nodes.
-      target.classList.remove("namumark-content-host", "wiki-content");
-      target.classList.add("namumark-wasm-content", "namumark-rendered");
-      target.dataset.namumarkWasm = "true";
     } else {
-      appendSanitizedServerHtml(target,data.html);
-      rewriteClientNamuImageUrls(target,data.imageMap);
-      prepareServerRenderedMarkup(target, docTitle);
-      // The normal GET document route applies this same TOC fallback after SSR.
-      ensureClientDocumentToc(target, source, true);
+      appendSanitizedServerHtml(staging, data.html);
+      rewriteClientNamuImageUrls(staging, data.imageMap);
+      prepareServerRenderedMarkup(staging, docTitle);
     }
+    if (stale()) return;
+    target.replaceChildren(...staging.childNodes);
     target.classList.remove("namumark-content-host", "wiki-content");
     target.classList.add("namumark-wasm-content", "namumark-rendered");
+    ensureClientDocumentToc(target, source, true);
     target.dataset.namumarkWasm = "true";
     await activateAonWikiInteractions(target);
-    if (serverRenderVersions.get(target) !== version) return;
+    if (stale()) return;
     target.dataset.renderEngine = data.engine || (data.clientRender ? "namumark-client" : "namumark-worker");
     const serverMetadata = data.metadata || {};
     return {
@@ -1420,7 +1433,7 @@ async function renderNamuMarkup(source, target, docTitle = currentTitle || "대�
         : (clientMetadata?.backlinks || [])
     };
   } catch (error) {
-    if (serverRenderVersions.get(target) !== version) return;
+    if (serverRenderVersions.get(target) !== version || !isCurrent()) return;
     target.replaceChildren();
     const message = document.createElement("p");
     message.className = "wiki-engine-warning";
@@ -1479,7 +1492,7 @@ function appendActivityTime(row, value, relative = false) {
     time.textContent = unit ? Math.floor(age / unit[0]) + unit[1] + " 전" : "방금 전";
   }
 }
-const changeTypes = [["all", "전체"], ["new", "새 문서"], ["move", "이동"], ["restore", "되돌림"], ["edit", "수정"]];
+const changeTypes = [["all", "전체"], ["new", "새 문서"], ["move", "이동"], ["delete", "삭제"], ["restore", "되돌림"], ["edit", "수정"]];
 function recentRoute(type, editor) {
   const params = new URLSearchParams();
   if (type !== "all") params.set("type", type);
@@ -3162,7 +3175,8 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
  };
  const categoryValues=categorySource == null ? (metadata?.categories||[]) : extractClientNamuCategoryNames(categorySource);
  const categories=[...new Set(categoryValues.map(normalizeCategoryName).filter(Boolean))];
- const host = article === $("editor-preview") ? $("editor-preview-categories") : $("wiki-categories");
+ const host = article === $("editor-preview") ? $("editor-preview-categories") :
+   article === $("article") ? $("wiki-categories") : article.parentElement?.querySelector(".revision-categories");
  if(!host)return;
  host.replaceChildren();
  if(!categories.length){host.hidden=true;return;}
@@ -3190,7 +3204,8 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
  host.append(footer);
 }
 
-async function loadPage(title,pushRoute=true,anchor=""){
+async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
+ currentRevisionId = revisionId;
  currentDiscussionView=false;
  title=String(title||"").trim();if(!title||title==="대문"){showHome(pushRoute);return}
  // The site name is already the link to the front page in the trail.
@@ -3236,6 +3251,12 @@ async function loadPage(title,pushRoute=true,anchor=""){
    $("edit").hidden=true;$("history-tab").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("page-protection").hidden=true;$("official-document").hidden=true;$("backlinks-tab").hidden=true;
    return;
   }
+  if (revisionId) {
+   const revision = await fetchHistoryRevision(revisionId);
+   if (requestId !== pageNavigationSequence) return;
+   await renderRevisionPage(revision, requestId);
+   return;
+  }
   const data=await getRenderedDocument(title);
   if(requestId!==pageNavigationSequence)return;
   $("edit").disabled=false;
@@ -3243,16 +3264,7 @@ async function loadPage(title,pushRoute=true,anchor=""){
    currentContent="";currentProtection={level:"none",reason:""};currentOfficial=false;currentCanEdit=null;
    $("protection-status").hidden=true;$("protection-notice").hidden=true;$("protection-notice").replaceChildren();$("page-protection").hidden=true;$("official-document").hidden=true;
    $("message").replaceChildren();
-   const notice=document.createElement("div");notice.className="missing-page-panel";
-   const title=document.createElement("strong");title.textContent="아직 작성되지 않은 문서입니다.";
-   const detail=document.createElement("p");detail.textContent="이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.";
-   const create=document.createElement("button");create.type="button";create.className="primary-button missing-page-create";setAonIconLabel(create,"plus","이 문서 지금 만들기");
-   create.addEventListener("click",()=>{editPage("","",{initialTitle:currentTitle});});
-   notice.append(title,detail,create);$("message").append(notice);
-   $("edit").classList.remove("edit-request-button");
-   setAonIconLabel($("edit"),"plus","문서 만들기");
-   $("edit").onclick=()=>{editPage("","",{initialTitle:currentTitle});};
-   $("history-tab").hidden=true;$("upload").hidden=true;$("delete-page").hidden=true;$("backlinks-tab").hidden=true;$("discussion-tab").hidden=true;
+   await showMissingDocument(title, data.deleted === true, requestId);
    return;
   }
   if(data.page.title&&data.page.title!==title){history.replaceState(null,"",routeFor(data.page.title,anchor));return loadPage(data.page.title,false,anchor)}
@@ -3299,27 +3311,10 @@ async function loadPage(title,pushRoute=true,anchor=""){
   const redirect=currentContent.match(/^\s*#redirect\s+(?:\[\[)?([^\]\n]+?)(?:\]\])?\s*$/im);
   if(redirect&&redirect[1].trim()!==title){loadPage(redirect[1].trim(),true);return}
   syncDocumentEditControls();
-  const staging=document.createElement("article");
-  let renderMetadata = data.metadata || { categories: [], backlinks: [] };
-  if(data.clientRender){
-   renderMetadata = await renderClientParsedDocument(data.clientRender,staging,data.page.title||title,data.page.content||"");
-  }else{
-   appendSanitizedServerHtml(staging,data.html);
-   rewriteClientNamuImageUrls(staging,data.imageMap);
-   prepareServerRenderedMarkup(staging,displayTitle);
-   ensureClientDocumentToc(staging, data.page.content || "", true);
-  }
-  if(requestId!==pageNavigationSequence)return;
   const article=$("article");
-   article.classList.remove("namumark-content-host");
-  article.replaceChildren(...staging.childNodes);
-  article.classList.add("namumark-wasm-content");
-  article.dataset.namumarkWasm = "true";
-  article.classList.add("namumark-rendered");
-  await activateAonWikiInteractions(article);
-  if(requestId!==pageNavigationSequence)return;
-  renderDocumentMetadata(article, renderMetadata, data.page.title||title, data.page.content||"");
-  article.dataset.renderEngine=data.engine||staging.dataset.renderEngine||"worker-ssr";
+  const renderMetadata = await renderNamuMarkup(currentContent, article, data.page.title || title, data, () => requestId === pageNavigationSequence);
+  if(requestId!==pageNavigationSequence || !renderMetadata)return;
+  renderDocumentMetadata(article, renderMetadata, data.page.title || title, data.page.content || null);
   requestAnimationFrame(()=>{
    if(requestId!==pageNavigationSequence)return;
    if(anchor)scrollToAnchor(anchor);
@@ -3777,10 +3772,26 @@ $("official-document").onclick=async()=>{
  }catch(error){alert(error.message)}
 };
 $("delete-page").onclick=async()=>{
- if(!isWikiAdmin||!currentTitle)return;
- if(!confirm("‘"+currentTitle+"’ 문서와 문서 역사를 삭제할까요? 이 작업은 되돌릴 수 없습니다."))return;
- try{await api("/api/page?title="+encodeURIComponent(currentTitle),{method:"DELETE"});invalidateNamuDatabaseCache();showHome(true)}
- catch(error){$("message").textContent=error.message}
+ if(!isWikiAdmin || !currentTitle || currentRevisionId) return;
+ const title = currentTitle;
+ const fromEditor = !$("editor-view").hidden;
+ if(!confirm("‘"+title+"’ 문서를 삭제할까요? 문서 역사와 이전 판은 남으며 역사에서 복원할 수 있습니다." +
+   (fromEditor ? "\n저장하지 않은 편집 내용은 사라집니다." : ""))) return;
+ const requestId = pageNavigationSequence;
+ try {
+  await api("/api/page?title="+encodeURIComponent(title),{method:"DELETE"});
+  invalidateNamuDatabaseCache();
+  if(requestId !== pageNavigationSequence) return;
+  if (fromEditor) {
+   clearTimeout(editorDraftTimer);
+   sessionStorage.removeItem("aonwiki-draft");
+  }
+  history.replaceState(null, "", routeFor(title));
+  await loadPage(title, false);
+  loadGlobalRail();
+ } catch(error) {
+  if (requestId === pageNavigationSequence) $(fromEditor ? "editor-status" : "message").textContent=error.message;
+ }
 };
 
 let editorOriginalTitle = "";
@@ -4007,7 +4018,10 @@ function setEditorMode(mode, { render = true } = {}) {
     button.setAttribute("aria-selected", active ? "true" : "false");
   });
   if (!codePane.hidden) updateEditorHighlight({ immediate: true });
-  if (render && nextMode === "preview") renderEditorPreview();
+  if (render && nextMode === "preview") {
+    previewPane.querySelector(".editor-preview-page").scrollTop = 0;
+    renderEditorPreview();
+  }
   if (nextMode === "compare") {
     renderSourceDiff($("editor-comparison"), editorOriginalSource, $("editor-content").value, "원문", "편집 중");
   }
@@ -4021,13 +4035,15 @@ async function renderEditorPreview() {
   const title = $("editor-title").value.trim() || editorOriginalTitle || "미리보기";
   const source = $("editor-content").value;
   $("editor-preview-title").textContent = title;
-  $("editor-preview-crumb").textContent = title;
+  $("editor-preview-categories").hidden = true;
   if (status) status.textContent = "미리보기를 불러오는 중…";
   try {
-    const metadata = await renderNamuMarkup(source, preview, title);
-    if (!metadata || $("editor-preview-pane").hidden || source !== $("editor-content").value) return;
+    const current = () => !$("editor-preview-pane").hidden && source === $("editor-content").value &&
+      title === ($("editor-title").value.trim() || editorOriginalTitle || "미리보기");
+    const metadata = await renderNamuMarkup(source, preview, title, null, current);
+    if (!metadata || !current()) return;
     renderDocumentMetadata(preview, metadata, title, $("editor-content").value);
-    if (status) status.textContent = "미리보기 갱신 · " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+    if (status) status.textContent = source.trim() ? "" : "작성한 내용이 없습니다.";
   } catch (error) {
     if (status) status.textContent = "미리보기를 불러오지 못했습니다: " + String(error?.message || error);
     console.warn("Worker SSR preview failed", error);
@@ -5601,6 +5617,61 @@ function makeHistoryButton(label, action, icon, extraClass = "") {
 }
 let historyCanRestore = false;
 let historyCanEdit = false;
+let historyDeleted = false;
+
+async function editLatestDocument(title, button, status) {
+  // Viewing an older revision must never populate the editor with out-of-date text.
+  const requestId = pageNavigationSequence;
+  button.disabled = true;
+  try {
+    const {page} = await api("/api/page?title=" + encodeURIComponent(title));
+    if (requestId !== pageNavigationSequence) return;
+    if (!page) return editPage("", "", {initialTitle: title});
+    await editPage(title, page.content, {request: page.canEdit === false});
+  } catch (error) {
+    if (requestId === pageNavigationSequence) status.textContent = error.message;
+  } finally { button.disabled = false; }
+}
+
+async function showMissingDocument(title, deleted, requestId) {
+  const create = () => editPage("", "", {initialTitle: title});
+  const notice = document.createElement("div");
+  notice.className = "missing-page-panel";
+  addText(notice, "strong", deleted ? "삭제된 문서입니다." : "아직 작성되지 않은 문서입니다.");
+  addText(notice, "p", deleted ? "이전 판은 문서 역사에서 볼 수 있습니다." : "이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.");
+  notice.append(makeHistoryButton("새 문서 만들기", create, "plus", "primary-button missing-page-create"));
+  $("message").replaceChildren(notice);
+  $("edit").classList.remove("edit-request-button");
+  setAonIconLabel($("edit"), "plus", "새 문서 만들기");
+  $("edit").onclick = create;
+  for (const id of ["upload", "delete-page", "backlinks-tab"]) $(id).hidden = true;
+  $("history-tab").hidden = $("discussion-tab").hidden = !deleted;
+  if (!deleted) return;
+  const section = document.createElement("section");
+  section.className = "deleted-history";
+  const heading = addText(section, "h2", "이 문서의 역사");
+  const more = addText(heading, "a", "더보기");
+  more.href = historyRoute(title);
+  $("article").append(section);
+  try {
+    const data = await api("/api/history?" + new URLSearchParams({title, limit: 5}));
+    if (requestId !== pageNavigationSequence) return;
+    const list = document.createElement("ol");
+    for (const item of data.revisions.slice(0, 5)) {
+      const row = document.createElement("li");
+      addText(row, "time", formatRevisionDate(item.created_at)).dateTime = item.created_at;
+      const link = addText(row, "a", "r" + item.id + " 보기");
+      link.href = historyRoute(title, {to: item.id, display: "render"});
+      addText(row, "span", item.editor || "알 수 없음");
+      addText(row, "span", item.is_deleted ? "문서 삭제" : item.summary || "");
+      list.append(row);
+    }
+    section.append(list);
+  } catch (error) {
+    if (requestId === pageNavigationSequence) addText(section, "p", error.message);
+  }
+}
+
 function historyRoute(title, options = {}) {
   return "#/history?" + new URLSearchParams({title, ...options});
 }
@@ -5622,27 +5693,12 @@ function syncHistoryRoute(options = {}) {
   const header = $("record-heading").parentElement;
   header.querySelector(".history-heading-actions")?.remove();
   if ($("record-back")) $("record-back").hidden = true;
-  const viewingRevision = options.to && !options.from && options.display === "render";
-  if (!options.to || viewingRevision) {
+  if (!options.to) {
     const actions = document.createElement("div");
     actions.className = "history-heading-actions";
-    const edit = makeHistoryButton(viewingRevision && !historyCanEdit ? "편집 요청" : "편집", async () => {
-      const title = historyDocumentTitle;
-      edit.disabled = true;
-      try {
-        const {page} = await api("/api/page?title=" + encodeURIComponent(title));
-        if (!edit.isConnected || $("discussion-view").hidden) return;
-        if (!page) throw new Error("문서를 찾을 수 없습니다.");
-        await editPage(title, page.content, {request: page.canEdit === false});
-      } catch (error) {
-        if (edit.isConnected) $("record-status").textContent = error.message;
-      } finally { edit.disabled = false; }
-    }, "file-pen-line");
-    actions.append(edit);
-    if (viewingRevision) {
-      actions.append(makeHistoryButton("토론", () => loadDiscussionList(true, historyDocumentTitle), "messages-square"),
-        makeHistoryButton("역사", showHistoryList, "history"));
-    } else actions.append(makeHistoryButton("역링크", () => loadBacklinks(historyDocumentTitle), "anchor"));
+    const edit = makeHistoryButton(historyDeleted ? "새 문서 만들기" : historyCanEdit ? "편집" : "편집 요청",
+      () => editLatestDocument(historyDocumentTitle, edit, $("record-status")), "file-pen-line");
+    actions.append(edit, makeHistoryButton("역링크", () => loadBacklinks(historyDocumentTitle), "anchor"));
     header.append(actions);
   }
   $("record-status").textContent = "";
@@ -5669,7 +5725,7 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
     link("보기", "render", () => showRevisionRendered(item.id));
     link("RAW", "source", () => showRevisionSource(item.id));
     link("Blame", "blame", () => showRevisionBlame(item.id));
-    if (historyCanRestore) {
+    if (historyCanRestore && !item.is_deleted) {
       const restore = makeHistoryButton("이 리비전으로 되돌리기", () => restoreRevision(item.id), "rotate-ccw");
       restore.setAttribute("aria-label", "r" + item.id + " 리비전으로 되돌리기");
       actions.append(restore);
@@ -5682,7 +5738,7 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
   }
   if (controls) info.append(controls);
   const restored = /^이전 버전 #(\d+) 복원$/.exec(item.summary);
-  const action = item.moved_from ? item.moved_from + "에서 이동" : item.previous_id === null ? "새 문서" : restored ? "r" + restored[1] + "으로 되돌림" : "";
+  const action = item.is_deleted ? "문서 삭제" : item.moved_from ? item.moved_from + "에서 이동" : item.previous_id === null ? "새 문서" : restored ? "r" + restored[1] + "으로 되돌림" : "";
   if (action) addText(info, "span", "(" + action + ")").className = "history-action";
   const number = addText(info, "a", "r" + item.id);
   number.className = "history-number";
@@ -5843,8 +5899,9 @@ async function fetchHistoryRevision(id) {
   return data.revision;
 }
 async function restoreRevision(id) {
+  const status = currentRevisionId ? $("message") : $("record-status");
   if (!historyCanRestore) {
-    $("record-status").textContent = "이전 버전을 복원하려면 현재 문서의 편집 권한이 필요합니다.";
+    status.textContent = "이전 버전을 복원하려면 현재 문서의 편집 권한이 필요합니다.";
     return;
   }
   const item = historyItemsForCompare.find(value => Number(value.id) === Number(id));
@@ -5855,10 +5912,10 @@ async function restoreRevision(id) {
     await api("/api/revision/restore", { method: "POST", body: JSON.stringify({ id: Number(id), title }) });
     invalidateNamuDatabaseCache();
     await loadPage(title, true);
-    $("message").textContent = "버전 #" + id + " 복원이 완료되었습니다. 복원 직전 내용도 역사에 보존했습니다.";
+    $("message").textContent = "r" + id + " 판으로 복원했습니다. 이전 기록은 문서 역사에 남아 있습니다.";
+    loadGlobalRail();
   } catch (error) {
-    $("record-status").textContent = error.message;
-
+    status.textContent = error.message;
   }
 }
 async function copyRevisionSource(text, status) {
@@ -5880,8 +5937,49 @@ async function copyRevisionSource(text, status) {
 function showRevisionSource(id) {
   return displayRevisions([id], "source");
 }
-function showRevisionRendered(id) {
-  return displayRevisions([id], "render");
+function showRevisionRendered(id, push = true) {
+  if (push) history.pushState(null, "", historyRoute(historyDocumentTitle, {to: id, display: "render"}));
+  return loadPage(historyDocumentTitle, false, "", id);
+}
+
+async function renderRevisionPage(revision, requestId) {
+  const {id, title, created_at, content, is_deleted} = revision;
+  const current = () => requestId === pageNavigationSequence;
+  document.title = title + " (r" + id + " 판) - AonWiki";
+  addText($("title"), "span", " (r" + id + " 판)").className = "history-kind";
+  currentContent = "";
+  currentProtection = {level: "none", reason: ""};
+  currentOfficial = false;
+  currentCanEdit = null;
+  $("edit").disabled = false;
+  $("edit").classList.toggle("edit-request-button", !historyDeleted && !historyCanEdit);
+  $("discussion-tab").hidden = false;
+  $("message").replaceChildren();
+  syncDocumentEditControls();
+  const notice = document.createElement("div");
+  notice.id = "revision-notice";
+  notice.setAttribute("role", "note");
+  const info = document.createElement("div");
+  addText(info, "strong", is_deleted ? "문서 삭제 기록" : "이전 판");
+  info.append(" · ");
+  addText(info, "time", formatRevisionDate(created_at)).dateTime = created_at;
+  info.append(is_deleted ? "에 문서가 삭제되었습니다. " : "에 수정된 판입니다. ");
+  info.append(workspaceDocumentLink(title, "최신 버전으로 이동"));
+  const tools = document.createElement("div");
+  const raw = addText(tools, "a", "RAW");
+  raw.href = historyRoute(title, {to: id, display: "source"});
+  if (historyCanRestore && !is_deleted) {
+    const restore = addText(tools, "button", "이 판으로 되돌리기");
+    restore.type = "button";
+    restore.onclick = () => restoreRevision(id);
+  }
+  notice.append(info, tools);
+  $("wiki-categories").before(notice);
+  if (is_deleted) return;
+  const article = $("article");
+  addText(article, "p", "문서를 불러오는 중…").setAttribute("role", "status");
+  const metadata = await renderNamuMarkup(content, article, title, null, current);
+  if (current() && metadata) renderDocumentMetadata(article, metadata, title, content);
 }
 // Walk backwards only while a line from the selected revision is still unattributed.
 // Keep line numbers across insertions and deletions; never retain entire older sources.
@@ -6018,7 +6116,7 @@ async function displayRevisions(ids, mode) {
   const [a, b] = revisions;
   const copy = makeHistoryButton("원문 복사", () => copyRevisionSource(String(a.content || ""), status), "copy");
   if (!comparing) toolbar.append(copy);
-  if (!comparing && historyCanRestore) toolbar.append(makeHistoryButton("이 리비전으로 되돌리기", () => restoreRevision(a.id), "rotate-ccw"));
+  if (!comparing && historyCanRestore && !a.is_deleted) toolbar.append(makeHistoryButton("이 리비전으로 되돌리기", () => restoreRevision(a.id), "rotate-ccw"));
   toolbar.append(back);
   const source = document.createElement("div");
   source.className = "revision-compare-panel";
@@ -6026,6 +6124,7 @@ async function displayRevisions(ids, mode) {
   if (comparing) rendered.className = "revision-render-grid";
   body.append(source, rendered, toolbar, metadata);
   function select(display) {
+    if (display === "render" && !comparing) return showRevisionRendered(a.id);
     syncHistoryRoute({...options, display});
     const preview = display === "render";
     copy.hidden = source.hidden = preview;
@@ -6043,27 +6142,23 @@ async function displayRevisions(ids, mode) {
       }
     }
     if (preview && !rendered.childElementCount) {
-      const tasks = revisions.map(revision => {
+      const tasks = revisions.map(async revision => {
         const pane = document.createElement("section");
-        if (comparing) {
-          pane.className = "revision-render-pane";
-          addText(pane, "h3", "r" + revision.id + " · " + formatRevisionDate(revision.created_at));
-        } else {
-          const notice = document.createElement("div");
-          notice.className = "revision-version-notice";
-          notice.setAttribute("role", "note");
-          addText(notice, "strong", "[주의!]");
-          notice.append(" 문서의 이전 버전(");
-          addText(notice, "time", formatRevisionDate(revision.created_at)).dateTime = revision.created_at;
-          notice.append("에 수정)을 보고 있습니다. ", workspaceDocumentLink(historyDocumentTitle, "최신 버전으로 이동"));
-          pane.append(notice);
-        }
+        pane.className = "revision-render-pane";
+        const heading = document.createElement("h3");
+        const link = addText(heading, "a", "r" + revision.id + " · " + formatRevisionDate(revision.created_at));
+        link.href = historyRoute(revision.title, {to: revision.id, display: "render"});
+        const categories = document.createElement("div");
+        categories.className = "wiki-categories-host revision-categories";
+        categories.hidden = true;
         const article = document.createElement("article");
-        article.className = "namumark-content-host " + (comparing ? "revision-rendered-content" : "revision-single-preview");
-        addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
-        pane.append(article);
+        article.className = "namumark-content-host revision-rendered-content";
+        pane.append(heading, categories, article);
         rendered.append(pane);
-        return renderNamuMarkup(revision.content, article, revision.title);
+        if (revision.is_deleted) return addText(article, "p", "문서가 삭제된 판입니다.");
+        addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
+        const metadata = await renderNamuMarkup(revision.content, article, revision.title);
+        if (metadata) renderDocumentMetadata(article, metadata, revision.title, revision.content);
       });
       // The renderer displays failures inside each pane, leaving the other version and source accessible.
       return Promise.allSettled(tasks);
@@ -6090,6 +6185,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     historyDocumentTitle = title;
     historyCanRestore = data.canRestore === true;
     historyCanEdit = data.canEdit === true;
+    historyDeleted = data.deleted === true;
     status.textContent = "";
     historyItemsForCompare = (data.revisions || []).map(item => ({...item, id: Number(item.id)}));
     historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, revMissing: data.revMissing};
@@ -6098,7 +6194,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
       revisionA = previousId || historyItemsForCompare.find(item => item.id !== revisionB)?.id;
     }
     if (revisionId && previousId) await renderRevisionComparison(previousId, revisionId, display);
-    else if (revisionId) await (display === "render" ? showRevisionRendered(revisionId) : display === "blame" ? showRevisionBlame(revisionId) : showRevisionSource(revisionId));
+    else if (revisionId) await (display === "render" ? showRevisionRendered(revisionId, false) : display === "blame" ? showRevisionBlame(revisionId) : showRevisionSource(revisionId));
     else showHistoryList();
   } catch (error) {
     if (requestId === pageNavigationSequence) status.textContent = error.message;
@@ -6259,6 +6355,7 @@ if(document.body.dataset.ssrPage==="true"){
    else requestAnimationFrame(()=>loadPage(currentTitle,false,location.hash?location.hash.slice(1):""));
   }else{
     prepareServerRenderedMarkup($("article"),currentTitle);
+    ensureClientDocumentToc($("article"), initialSsrState.content, true);
     renderDocumentMetadata($("article"),initialSsrState?.metadata,currentTitle,initialSsrState?.content||"");
    activateAonWikiInteractions($("article")).catch(error => console.warn("초기 문서 상호작용 초기화 실패",error));
    if(location.hash.startsWith("#/"))requestAnimationFrame(readRoute);

@@ -942,6 +942,39 @@ var officialDocumentSchemaReady = false;
 var pageAliasSchemaReady = false;
 var pageLinkColorsSchemaReady = false;
 var imageSchemaReady = false;
+var revisionSchemaReady = false;
+async function ensureRevisionSchema(env) {
+  if (revisionSchemaReady) return;
+  const db = env.DB;
+  await db.prepare("CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, editor TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+  const { results } = await db.prepare("PRAGMA table_info(revisions)").all();
+  for (const [name, type] of [["summary", "TEXT NOT NULL DEFAULT ''"], ["is_deleted", "INTEGER NOT NULL DEFAULT 0"]]) {
+    if (results.some((column) => column.name === name)) continue;
+    try {
+      await db.prepare(`ALTER TABLE revisions ADD COLUMN ${name} ${type}`).run();
+    } catch (error) {
+      if (!/duplicate column name/i.test(error.message)) throw error;
+    }
+  }
+  revisionSchemaReady = true;
+}
+async function wasPageDeleted(env, title) {
+  await ensureRevisionSchema(env);
+  const latest = await env.DB.prepare("SELECT is_deleted FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(title).first();
+  return latest?.is_deleted === 1;
+}
+function preserveLiveRevision(db, title, summary) {
+  return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
+    SELECT p.title, p.content, '\uC544\uC628\uC704\uD0A4', p.updated_at, ?
+    FROM pages p LEFT JOIN revisions last ON last.id = (
+      SELECT id FROM revisions WHERE title = p.title ORDER BY id DESC LIMIT 1
+    )
+    WHERE p.title = ? AND (last.id IS NULL OR last.is_deleted = 1 OR last.content <> p.content)`).bind(summary, title);
+}
+function recordPageChange(db, title, updatedAt, editor, summary) {
+  return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
+    SELECT title, content, ?, updated_at, ? FROM pages WHERE title = ? AND updated_at = ?`).bind(editor, summary, title, updatedAt);
+}
 async function ensurePageProtectionSchema(env) {
   if (!pageProtectionSchemaReady) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS page_protections (title TEXT PRIMARY KEY NOT NULL, level TEXT NOT NULL CHECK(level IN ('registered','admin')), reason TEXT NOT NULL DEFAULT '', protected_by TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
@@ -954,12 +987,14 @@ async function ensureOfficialDocumentSchema(env) {
     officialDocumentSchemaReady = true;
   }
 }
-async function checkPageEditPermission(env, user, title, protectionTitle = title) {
+async function checkPageEditPermission(env, user, title, protectionTitle = title, protection = void 0) {
   if (!user) return { status: 401, error: "\uBB38\uC11C\uB97C \uD3B8\uC9D1\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." };
   if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin) return { status: 403, error: "\uB300\uBB38\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
   if ((title === "\uB300\uBB38" || protectionTitle === "\uB300\uBB38") && !user.isAdmin) return { status: 403, error: "\uB300\uBB38\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
-  await ensurePageProtectionSchema(env);
-  const protection = await env.DB.prepare("SELECT level FROM page_protections WHERE title = ?").bind(protectionTitle).first();
+  if (protection === void 0) {
+    await ensurePageProtectionSchema(env);
+    protection = await env.DB.prepare("SELECT level FROM page_protections WHERE title = ?").bind(protectionTitle).first();
+  }
   if (protection?.level === "admin" && !user.isAdmin) {
     return { status: 403, error: "\uC774 \uBB38\uC11C\uB294 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uB3C4\uB85D \uBCF4\uD638\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4." };
   }
@@ -1650,7 +1685,9 @@ async function clearPersistentNamuRenderCache(env, title = "") {
   }
 }
 var namuPageResponseCache = /* @__PURE__ */ new Map();
+var namuPageGeneration = 0;
 function clearNamuPageResponseCache() {
+  namuPageGeneration++;
   namuPageResponseCache.clear();
 }
 function invalidateNamuServerIndexes() {
@@ -1816,6 +1853,27 @@ async function buildAonClientRenderPayload(env, title, source, linkColors = {}) 
     pageCount: Number(database.data?.length) || 0,
     imageMap,
     linkColors: linkColors || {}
+  };
+}
+async function renderApiDocument(env, title, content, linkColors) {
+  let rendered = {};
+  let clientRender = null;
+  if (content.length > 6e3 || title === "\uC544\uC628") {
+    clientRender = await buildAonClientRenderPayload(env, title, content, linkColors);
+  } else {
+    try {
+      rendered = await renderNamuMarkupOnWorker(env, title, content, linkColors);
+    } catch (error) {
+      console.warn("AonWiki reader or editor preview switched to browser WASM:", title, error?.message || error);
+      clientRender = await buildAonClientRenderPayload(env, title, content, linkColors);
+    }
+  }
+  return {
+    html: rendered.html || "",
+    metadata: mergeNamuRenderMetadata(rendered.metadata, content),
+    imageMap: rendered.imageMap || {},
+    clientRender,
+    engine: clientRender ? "namumark-client" : "namumark-worker"
   };
 }
 async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cacheOnly = false) {
@@ -2145,6 +2203,28 @@ async function findWikiPage(env, title) {
   }
   return page;
 }
+async function pageForViewer(request, env, page) {
+  await Promise.all([ensurePageProtectionSchema(env), ensureOfficialDocumentSchema(env)]);
+  const [protection, official, viewer] = await Promise.all([
+    env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
+    env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first(),
+    currentUser(request, env)
+  ]);
+  const user = viewer || anonymousEditorIdentity(request);
+  const denied = await checkPageEditPermission(env, user, page.title, page.title, protection || null);
+  return {
+    ...page,
+    protectionLevel: protection?.level || "none",
+    protectionReason: protection?.reason || "",
+    protectedBy: protection?.protected_by || "",
+    protectionUpdatedAt: protection?.updated_at || "",
+    canEdit: !denied,
+    editDeniedReason: denied?.error || "",
+    official: Boolean(official),
+    officialMarkedBy: official?.marked_by || "",
+    officialUpdatedAt: official?.updated_at || ""
+  };
+}
 function publicSiteOrigin(request, env) {
   return new URL(request.url).origin.replace(/\/$/, "");
 }
@@ -2237,6 +2317,7 @@ async function renderFullWikiDocument(request, env, title) {
   if (!shell.includes(articleSlot)) throw new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC \uBB38\uC11C \uBCF8\uBB38 \uC2AC\uB86F\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   const found = Boolean(page);
   const actualTitle = found ? page.title : title;
+  const deleted = !found && await wasPageDeleted(env, actualTitle);
   const linkColors = found ? await getPageLinkColors(env, actualTitle) : {};
   const sourceText = found ? String(page.content || "") : "";
   let rendered = { html: "", metadata: {} };
@@ -2259,11 +2340,12 @@ async function renderFullWikiDocument(request, env, title) {
   }
   await ensureOfficialDocumentSchema(env);
   const official = found ? await env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(actualTitle).first() : null;
-  const titleText = found ? actualTitle : actualTitle + " (\uBB38\uC11C \uC5C6\uC74C)";
+  const titleText = found ? actualTitle : actualTitle + (deleted ? " (\uC0AD\uC81C\uB41C \uBB38\uC11C)" : " (\uBB38\uC11C \uC5C6\uC74C)");
+  const missingMessage = deleted ? "\uC0AD\uC81C\uB41C \uBB38\uC11C\uC785\uB2C8\uB2E4. \uBB38\uC11C \uC5ED\uC0AC\uC5D0\uC11C \uC774\uC804 \uBC84\uC804\uC744 \uD655\uC778\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : "\uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
   const renderedPreviewText = found && rendered.html ? renderedHtmlToPreviewText(rendered.html) : "";
   const sourcePreviewText = found && (!renderedPreviewText || clientRenderPending) ? namuSourceToPreviewText(sourceText, clientRenderPending) : "";
   const textFallbackHtml = found && clientRenderPending ? buildWikiTextFallbackHtml(sourcePreviewText) : "";
-  const description = found ? (renderedPreviewText || sourcePreviewText || actualTitle + " \uBB38\uC11C").replace(/\s+/g, " ").slice(0, 240) : "\uC544\uC9C1 \uC791\uC131\uB418\uC9C0 \uC54A\uC740 \uBB38\uC11C\uC785\uB2C8\uB2E4.";
+  const description = found ? (renderedPreviewText || sourcePreviewText || actualTitle + " \uBB38\uC11C").replace(/\s+/g, " ").slice(0, 240) : missingMessage;
   const siteUrl = new URL(request.url).origin + "/";
   const canonicalUrl = new URL(request.url).origin + "/w/" + encodeURIComponent(actualTitle);
   const pageStructuredData = buildWikiPageStructuredData({
@@ -2286,6 +2368,7 @@ async function renderFullWikiDocument(request, env, title) {
     official: Boolean(official),
     canEdit: found ? !ssrEditDenied : false,
     exists: found,
+    deleted,
     clientRenderPending
   };
   const protectionLabel = protection?.level === "admin" ? "\uAD00\uB9AC\uC790 \uD3B8\uC9D1 \uBCF4\uD638" : protection?.level === "registered" ? "\uD68C\uC6D0 \uD3B8\uC9D1 \uBCF4\uD638" : "";
@@ -2313,7 +2396,7 @@ async function renderFullWikiDocument(request, env, title) {
     html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
   html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
-  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : "\uC774 \uBB38\uC11C\uB294 \uC544\uC9C1 \uC874\uC7AC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uB85C\uADF8\uC778 \uD6C4 \uC0C8 \uBB38\uC11C\uB97C \uC791\uC131\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.") + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="title-button" type="button" hidden>\uD3B8\uC9D1', () => 'id="edit" class="title-button" type="button">' + (!found ? "\uBB38\uC11C \uB9CC\uB4E4\uAE30" : state.canEdit ? "\uD3B8\uC9D1" : "\uD3B8\uC9D1\uC694\uCCAD")).replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
+  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="title-button" type="button" hidden>\uD3B8\uC9D1', () => 'id="edit" class="title-button" type="button">' + (!found ? "\uBB38\uC11C \uB9CC\uB4E4\uAE30" : state.canEdit ? "\uD3B8\uC9D1" : "\uD3B8\uC9D1\uC694\uCCAD")).replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
   const appScriptMatch = html.match(appScriptPattern);
   if (!appScriptMatch) throw new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC app.bundle.js/app.js \uC2A4\uD06C\uB9BD\uD2B8 \uC704\uCE58\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
@@ -2424,9 +2507,9 @@ var index_default = {
         }
         return response(await changeBlock(request, env, admin, body), 200, cors);
       }
-      if (request.method === "GET" && url.pathname === "/favicon.ico") {
+      if (["GET", "HEAD"].includes(request.method) && url.pathname === "/favicon.ico") {
         const headers = new Headers(getSecurityHeaders());
-        headers.set("Location", new URL("/favicon.png", url.origin).toString());
+        headers.set("Location", new URL("/aonwiki-mark.svg", url.origin).toString());
         headers.set("Cache-Control", "public, max-age=86400");
         return new Response(null, { status: 302, headers });
       }
@@ -2645,12 +2728,21 @@ var index_default = {
         if (!user?.isAdmin) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
-        await env.DB.prepare("DELETE FROM pages WHERE title = ?").bind(title).run();
+        await ensureRevisionSchema(env);
         await ensurePageLinkColorsSchema(env);
-        await env.DB.prepare("DELETE FROM page_link_colors WHERE title = ?").bind(title).run();
+        await ensureOfficialDocumentSchema(env);
+        const db = env.DB;
+        const [, marker] = await db.batch([
+          preserveLiveRevision(db, title, "\uC0AD\uC81C \uC9C1\uC804 \uC790\uB3D9 \uBCF4\uC874"),
+          db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary, is_deleted)
+            SELECT title, '', ?, ?, '\uBB38\uC11C \uC0AD\uC81C', 1 FROM pages WHERE title = ?`).bind(user.username, (/* @__PURE__ */ new Date()).toISOString(), title),
+          db.prepare("DELETE FROM page_link_colors WHERE title IN (SELECT title FROM pages WHERE title = ?)").bind(title),
+          db.prepare("DELETE FROM official_documents WHERE title IN (SELECT title FROM pages WHERE title = ?)").bind(title),
+          db.prepare("DELETE FROM pages WHERE title = ?").bind(title)
+        ]);
+        if (!marker.meta.changes) return response({ error: "\uC0AD\uC81C\uD560 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
-        await env.DB.prepare("DELETE FROM revisions WHERE title = ?").bind(title).run();
         return response({ ok: true, title }, 200, cors);
       }
       if (url.pathname === "/api/health" && request.method === "GET") {
@@ -3050,19 +3142,15 @@ var index_default = {
         return response({ pages: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/recent" && request.method === "GET") {
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, editor TEXT NOT NULL, created_at TEXT NOT NULL)").run();
-        const columns = await env.DB.prepare("PRAGMA table_info(revisions)").all();
-        if (!(columns.results || []).some((column) => column.name === "summary")) {
-          await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
-        }
+        await ensureRevisionSchema(env);
         if (url.searchParams.get("details") === "1") {
           await ensurePageAliasSchema(env);
           const requested = url.searchParams.get("type");
-          const type = ["new", "move", "restore", "edit"].includes(requested) ? requested : "all";
+          const type = ["new", "move", "restore", "edit", "delete"].includes(requested) ? requested : "all";
           const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
           const result2 = await env.DB.prepare(`
             WITH metadata AS (
-              SELECT r.id, r.title, r.editor, r.created_at, r.summary,
+              SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted,
                      (SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
                        ORDER BY p.id DESC LIMIT 1) AS previous_id,
                      (SELECT a.alias FROM page_aliases a
@@ -3071,9 +3159,11 @@ var index_default = {
                WHERE (?1 = '' OR r.editor = ?1)
             ), typed AS (
               SELECT metadata.*, CASE
+                WHEN is_deleted = 1 THEN 'delete'
                 WHEN moved_from IS NOT NULL THEN 'move'
                 WHEN previous_id IS NULL THEN 'new'
                 WHEN summary = '\uC774\uC804 \uBC84\uC804 #' || CAST(substr(summary, 8) AS INTEGER) || ' \uBCF5\uC6D0' THEN 'restore'
+                WHEN (SELECT is_deleted FROM revisions WHERE id = metadata.previous_id) = 1 THEN 'new'
                 ELSE 'edit' END AS change_type
               FROM metadata
             ), matches AS (
@@ -3088,7 +3178,7 @@ var index_default = {
           `).bind(editor, type).all();
           return response({ changes: result2.results || [] }, 200, cors);
         }
-        const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary FROM revisions ORDER BY id DESC LIMIT 200").all();
+        const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions ORDER BY id DESC LIMIT 200").all();
         return response({ changes: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/backlinks" && request.method === "GET") {
@@ -3187,86 +3277,32 @@ var index_default = {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         const cached = namuPageResponseCache.get(title);
-        if (cached && cached.expiresAt > Date.now()) {
-          return response(cached.value, 200, { ...cors, "X-AonWiki-Render": "namumark-worker", "X-AonWiki-Cache": "HIT" });
-        }
-        if (await authRateLimited(request, env, "document-render", 180, 60 * 1e3)) {
-          return response({ error: "\uBB38\uC11C \uB80C\uB354\uB9C1 \uC694\uCCAD\uC774 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
-        }
-        const pending = (async () => {
-          await ensurePageProtectionSchema(env);
-          const selectPage = async (pageTitle) => env.DB.prepare(
-            "SELECT p.title, p.content, p.created_at, p.updated_at, pp.level AS protectionLevel, pp.reason AS protectionReason, pp.protected_by AS protectedBy, pp.updated_at AS protectionUpdatedAt FROM pages p LEFT JOIN page_protections pp ON pp.title = p.title WHERE p.title = ?"
-          ).bind(pageTitle).first();
-          let page = await selectPage(title);
-          if (!page && title === FRONT_PAGE) {
-            await createFrontPageIfMissing(env);
-            invalidateNamuServerIndexes();
-            page = await selectPage(title);
+        const hit = cached && cached.expiresAt > Date.now();
+        let value = hit ? cached.value : null;
+        if (!hit) {
+          if (await authRateLimited(request, env, "document-render", 180, 60 * 1e3)) {
+            return response({ error: "\uBB38\uC11C \uB80C\uB354\uB9C1 \uC694\uCCAD\uC774 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
           }
+          const generation = namuPageGeneration;
+          const page = await findWikiPage(env, title);
           if (!page) {
-            await ensurePageAliasSchema(env);
-            const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
-            if (alias) page = await selectPage(alias.title);
-          }
-          if (!page) return { page: null, html: "", engine: "namumark-worker" };
-          const linkColors = await getPageLinkColors(env, page.title);
-          const sourceText = String(page.content || "");
-          const largeDocument = sourceText.length > 6e3;
-          let clientRender = null;
-          if (largeDocument) {
-            const payload = await buildAonClientRenderPayload(env, page.title, sourceText, linkColors);
-            clientRender = {
-              linkColors: payload.linkColors || linkColors || {},
-              records: payload.records || [],
-              pageCount: payload.pageCount || 0,
-              imageMap: payload.imageMap || {},
-              source: payload.source || ""
+            value = { page: null, deleted: await wasPageDeleted(env, title), html: "", engine: "namumark-worker" };
+          } else {
+            const linkColors = await getPageLinkColors(env, page.title);
+            const content = String(page.content || "");
+            value = {
+              page: { ...page, content: content.length > 6e3 ? "" : content, contentLength: content.length },
+              deleted: false,
+              ...await renderApiDocument(env, page.title, content, linkColors)
             };
-          } else if (page.title === "\uC544\uC628") {
-            clientRender = await buildAonClientRenderPayload(env, page.title, sourceText, linkColors);
           }
-          let rendered = { html: "", metadata: {} };
-          if (!clientRender) {
-            try {
-              rendered = await renderNamuMarkupOnWorker(env, page.title, sourceText, linkColors);
-            } catch (error) {
-              console.warn("AonWiki API render switched to browser WASM:", page.title, error?.message || error);
-              const payload = await buildAonClientRenderPayload(env, page.title, sourceText, linkColors);
-              clientRender = {
-                linkColors: payload.linkColors || linkColors || {},
-                records: payload.records || [],
-                pageCount: payload.pageCount || 0,
-                imageMap: payload.imageMap || {},
-                source: payload.source || ""
-              };
-            }
+          if (generation === namuPageGeneration) {
+            namuPageResponseCache.set(title, { value, expiresAt: Date.now() + 60 * 1e3 });
+            if (namuPageResponseCache.size > 200) namuPageResponseCache.delete(namuPageResponseCache.keys().next().value);
           }
-          return {
-            page: {
-              title: page.title,
-              content: largeDocument ? "" : sourceText,
-              contentLength: sourceText.length,
-              created_at: page.created_at,
-              updated_at: page.updated_at,
-              protectionLevel: page.protectionLevel || "none",
-              protectionReason: page.protectionReason || "",
-              protectedBy: page.protectedBy || "",
-              protectionUpdatedAt: page.protectionUpdatedAt || ""
-            },
-            html: rendered.html,
-            metadata: mergeNamuRenderMetadata(rendered.metadata, sourceText),
-            imageMap: rendered.imageMap || {},
-            clientRender,
-            engine: clientRender ? "namumark-client" : "namumark-worker"
-          };
-        })().then((value2) => {
-          namuPageResponseCache.set(title, { value: value2, expiresAt: Date.now() + 60 * 1e3 });
-          if (namuPageResponseCache.size > 200) namuPageResponseCache.delete(namuPageResponseCache.keys().next().value);
-          return value2;
-        });
-        const value = await pending;
-        return response(value, 200, { ...cors, "X-AonWiki-Render": "namumark-worker", "X-AonWiki-Cache": "MISS" });
+        }
+        if (value.page) value = { ...value, page: await pageForViewer(request, env, value.page) };
+        return response(value, 200, { ...cors, "X-AonWiki-Render": value.engine, "X-AonWiki-Cache": hit ? "HIT" : "MISS" });
       }
       if (url.pathname === "/api/render" && request.method === "POST") {
         if (await authRateLimited(request, env, "namumark-preview", 240, 60 * 1e3)) {
@@ -3286,70 +3322,24 @@ var index_default = {
           const existingPage = await findWikiPage(env, title);
           if (existingPage) linkColors = await getPageLinkColors(env, existingPage.title);
         }
-        let rendered = { html: "", metadata: {}, imageMap: {} };
-        let clientRender = null;
-        if (content.length > 6e3) {
-          const payload = await buildAonClientRenderPayload(env, title, content, linkColors);
-          clientRender = {
-            linkColors: payload.linkColors || linkColors || {},
-            records: payload.records || [],
-            pageCount: payload.pageCount || 0,
-            imageMap: payload.imageMap || {},
-            source: payload.source || ""
-          };
-        } else {
-          try {
-            rendered = await renderNamuMarkupOnWorker(env, title, content, linkColors);
-          } catch (error) {
-            console.warn("AonWiki editor preview switched to browser WASM:", title, error?.message || error);
-            const payload = await buildAonClientRenderPayload(env, title, content, linkColors);
-            clientRender = {
-              linkColors: payload.linkColors || linkColors || {},
-              records: payload.records || [],
-              pageCount: payload.pageCount || 0,
-              imageMap: payload.imageMap || {},
-              source: payload.source || ""
-            };
-          }
-        }
-        const engine = clientRender ? "namumark-client" : "namumark-worker";
-        return response({
-          html: rendered.html || "",
-          metadata: rendered.metadata || {},
-          imageMap: rendered.imageMap || {},
-          clientRender,
-          engine,
-          title
-        }, 200, {
-          ...cors,
-          "X-AonWiki-Render": engine
-        });
+        const rendered = await renderApiDocument(env, title, content, linkColors);
+        return response({ ...rendered, title }, 200, { ...cors, "X-AonWiki-Render": rendered.engine });
       }
       if (url.pathname === "/api/page" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         const page = await findWikiPage(env, title);
-        await ensurePageProtectionSchema(env);
-        await ensureOfficialDocumentSchema(env);
-        const protection = page ? await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first() : null;
-        const official = page ? await env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first() : null;
-        const authenticatedUser = await currentUser(request, env);
-        const user = authenticatedUser || anonymousEditorIdentity(request);
-        const editPermission = page ? await checkPageEditPermission(env, user, page.title) : null;
-        if (page && url.searchParams.get("revision") === "1") {
+        if (!page) return response({ page: null, deleted: await wasPageDeleted(env, title) }, 200, cors);
+        if (url.searchParams.get("revision") === "1") {
           const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
           if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
         }
-        return response({ page: page ? { ...page, protectionLevel: protection?.level || "none", protectionReason: protection?.reason || "", protectedBy: protection?.protected_by || "", protectionUpdatedAt: protection?.updated_at || "", canEdit: !editPermission, editDeniedReason: editPermission?.error || "", official: Boolean(official), officialMarkedBy: official?.marked_by || "", officialUpdatedAt: official?.updated_at || "" } : null }, 200, cors);
+        return response({ deleted: false, page: await pageForViewer(request, env, page) }, 200, cors);
       }
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, editor TEXT NOT NULL, created_at TEXT NOT NULL)").run();
-        const columns = await env.DB.prepare("PRAGMA table_info(revisions)").all();
-        if (!(columns.results || []).some((column) => column.name === "summary")) {
-          await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
-        }
+        await ensureRevisionSchema(env);
         await ensurePageAliasSchema(env);
         const params = url.searchParams;
         const number = (key, fallback = 0) => {
@@ -3379,7 +3369,7 @@ var index_default = {
         const requested = rev ? revMissing ? 0 : Math.floor(counts.newer / limit) * limit : number("offset");
         const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
         const result = await env.DB.prepare(historySql + `
-          SELECT r.id, r.title, r.editor, r.created_at, r.summary, f.previous_id, f.moved_from,
+          SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, f.previous_id, f.moved_from,
                  length(r.content) - coalesce(length(prev.content), 0) AS delta
                  ${withSource ? ", r.content" : ""}
           FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?) f
@@ -3389,15 +3379,17 @@ var index_default = {
         const viewer = await currentUser(request, env);
         const canEdit = !await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title);
         const canRestore = Boolean(viewer) && canEdit && !await activeBlock(request, env, viewer);
-        return response({ revisions: result.results || [], canEdit, canRestore, total, offset, revMissing }, 200, cors);
+        const deleted = await wasPageDeleted(env, title);
+        return response({ revisions: result.results || [], deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
         const title = cleanTitle(url.searchParams.get("title"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uBC84\uC804 ID\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC9C0\uC815\uD574\uC57C \uD569\uB2C8\uB2E4." }, 400, cors);
+        await ensureRevisionSchema(env);
         const revision = await env.DB.prepare(
-          "SELECT id, title, content, editor, created_at, summary FROM revisions WHERE id = ? AND title = ?"
+          "SELECT id, title, content, editor, created_at, summary, is_deleted FROM revisions WHERE id = ? AND title = ?"
         ).bind(id, title).first();
         if (!revision) return response({ error: "\uD574\uB2F9 \uBB38\uC11C\uC5D0 \uC18D\uD55C \uBC84\uC804\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         return response({ revision }, 200, cors);
@@ -3408,22 +3400,23 @@ var index_default = {
         if (await authRateLimited(request, env, "revision-restore", 20, 60 * 1e3)) return response({ error: "\uBCF5\uC6D0 \uC694\uCCAD\uC774 \uB108\uBB34 \uB9CE\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 429, cors);
         const body = await readJsonBody(request), id = Number(body.id), title = cleanTitle(body.title);
         if (!title || !Number.isSafeInteger(id) || id < 1) return response({ error: "\uBB38\uC11C \uC81C\uBAA9 \uB610\uB294 \uBC84\uC804 \uBC88\uD638\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4." }, 400, cors);
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, editor TEXT NOT NULL, created_at TEXT NOT NULL)").run();
-        const columns = await env.DB.prepare("PRAGMA table_info(revisions)").all();
-        if (!(columns.results || []).some((column) => column.name === "summary")) await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
-        const revision = await env.DB.prepare("SELECT id, title, content FROM revisions WHERE id = ? AND title = ?").bind(id, title).first();
+        await ensureRevisionSchema(env);
+        const db = env.DB;
+        const revision = await db.prepare("SELECT is_deleted FROM revisions WHERE id = ? AND title = ?").bind(id, title).first();
         if (!revision) return response({ error: "\uD574\uB2F9 \uBB38\uC11C\uC5D0 \uC18D\uD55C \uBC84\uC804\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        if (revision.is_deleted) return response({ error: "\uC0AD\uC81C \uAE30\uB85D\uC740 \uBCF5\uC6D0\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC0AD\uC81C \uC804 \uBC84\uC804\uC744 \uC120\uD0DD\uD558\uC138\uC694." }, 400, cors);
         const editPermission = await checkPageEditPermission(env, user, title);
         if (editPermission) return response({ error: editPermission.error }, editPermission.status, cors);
-        const page = await env.DB.prepare("SELECT title, content FROM pages WHERE title = ?").bind(title).first();
-        if (!page) return response({ error: "\uD604\uC7AC \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        const now = (/* @__PURE__ */ new Date()).toISOString(), content = String(revision.content || "");
-        const currentContent = String(page.content || "");
-        if (currentContent !== content) {
-          await env.DB.prepare("INSERT INTO revisions (title, content, editor, created_at, summary) VALUES (?, ?, ?, ?, ?)").bind(title, currentContent, user.username, now, "\uBC84\uC804 \uBCF5\uC6D0 \uC9C1\uC804 \uC790\uB3D9 \uBCF4\uC874").run();
-        }
-        await env.DB.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ?").bind(content, now, title).run();
-        await env.DB.prepare("INSERT INTO revisions (title, content, editor, created_at, summary) VALUES (?, ?, ?, ?, ?)").bind(title, content, user.username, now, "\uC774\uC804 \uBC84\uC804 #" + id + " \uBCF5\uC6D0").run();
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const [, restored] = await db.batch([
+          preserveLiveRevision(db, title, "\uBC84\uC804 \uBCF5\uC6D0 \uC9C1\uC804 \uC790\uB3D9 \uBCF4\uC874"),
+          db.prepare(`INSERT INTO pages (title, content, created_at, updated_at)
+            SELECT title, content, ?, ? FROM revisions WHERE id = ? AND title = ? AND is_deleted = 0
+            ON CONFLICT(title) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`).bind(now, now, id, title),
+          db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
+            SELECT title, content, ?, ?, ? FROM revisions WHERE id = ? AND title = ? AND is_deleted = 0`).bind(user.username, now, "\uC774\uC804 \uBC84\uC804 #" + id + " \uBCF5\uC6D0", id, title)
+        ]);
+        if (!restored.meta.changes) return response({ error: "\uBB38\uC11C\uAC00 \uC774\uB3D9\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 409, cors);
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
         return response({ ok: true, title, restored_revision: id, updated_at: now }, 200, cors);
@@ -3446,47 +3439,52 @@ var index_default = {
         if (originalTitle && originalTitle !== title && (originalTitle === FRONT_PAGE || title === FRONT_PAGE)) {
           return response({ error: "\uB300\uBB38\uC740 \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
         }
-        const protectionTitle = cleanTitle(body.originalTitle || title);
-        const editPermission = await checkPageEditPermission(env, user, title, protectionTitle);
+        const editPermission = await checkPageEditPermission(env, user, title, originalTitle || title);
         if (editPermission) return response({ error: editPermission.error }, editPermission.status, cors);
         if (content.length > 2e5) return response({ error: "\uBB38\uC11C\uB294 200,000\uC790 \uC774\uD558\uB85C \uC791\uC131\uD574 \uC8FC\uC138\uC694." }, 413, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const summary = String(body.summary || "").trim().slice(0, 200);
         const extractedLinkColors = extractAdminLinkColors(content);
         if (user.isAdmin && extractedLinkColors.errors.length) return response({ error: extractedLinkColors.errors[0] }, 400, cors);
-        const columns = await env.DB.prepare("PRAGMA table_info(revisions)").all();
-        if (!(columns.results || []).some((column) => column.name === "summary")) {
-          await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
-        }
-        let previous = null;
+        await ensureRevisionSchema(env);
+        const db = env.DB;
+        const writes = [];
         if (body.createOnly) {
-          previous = await env.DB.prepare("SELECT created_at FROM pages WHERE title = ?").bind(title).first();
-          if (previous) return response({ error: "\uAC19\uC740 \uC81C\uBAA9\uC758 \uBB38\uC11C\uAC00 \uC774\uBBF8 \uC788\uC2B5\uB2C8\uB2E4." }, 409, cors);
-          await env.DB.prepare("INSERT INTO pages (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)").bind(title, content, now, now).run();
+          writes.push(db.prepare("INSERT OR IGNORE INTO pages (title, content, created_at, updated_at) VALUES (?, ?, ?, ?)").bind(title, content, now, now));
         } else if (originalTitle && originalTitle !== title) {
           await ensurePageAliasSchema(env);
-          previous = await env.DB.prepare("SELECT created_at FROM pages WHERE title = ?").bind(originalTitle).first();
-          if (!previous) return response({ error: "\uC774\uC804 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 404, cors);
+          await ensurePageLinkColorsSchema(env);
+          await ensureOfficialDocumentSchema(env);
+          const targetPermission = await checkPageEditPermission(env, user, title);
+          if (targetPermission) return response({ error: targetPermission.error }, targetPermission.status, cors);
           const occupied = await env.DB.prepare("SELECT title FROM pages WHERE title = ? COLLATE NOCASE").bind(title).first();
           if (occupied) return response({ error: "\uBCC0\uACBD\uD560 \uC81C\uBAA9\uC774 \uC774\uBBF8 \uC0AC\uC6A9 \uC911\uC785\uB2C8\uB2E4." }, 409, cors);
+          const history = await env.DB.prepare("SELECT id FROM revisions WHERE title = ? LIMIT 1").bind(title).first();
+          if (history) return response({ error: "\uC0AD\uC81C\uB41C \uBB38\uC11C\uC758 \uC5ED\uC0AC\uAC00 \uB0A8\uC544 \uC788\uB294 \uC81C\uBAA9\uC73C\uB85C \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
           const aliasCollision = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
           if (aliasCollision && aliasCollision.title !== originalTitle) {
             return response({ error: "\uBCC0\uACBD\uD560 \uC81C\uBAA9\uC774 \uB2E4\uB978 \uBB38\uC11C\uC758 \uC774\uC804 \uC81C\uBAA9\uC73C\uB85C \uC0AC\uC6A9 \uC911\uC785\uB2C8\uB2E4." }, 409, cors);
           }
-          await env.DB.prepare("UPDATE pages SET title = ?, content = ?, updated_at = ? WHERE title = ?").bind(title, content, now, originalTitle).run();
-          await env.DB.prepare("UPDATE revisions SET title = ? WHERE title = ?").bind(title, originalTitle).run();
-          await env.DB.prepare("UPDATE page_aliases SET title = ? WHERE title = ?").bind(title, originalTitle).run();
-          await env.DB.prepare("INSERT INTO page_aliases (alias, title, created_at) VALUES (?, ?, ?) ON CONFLICT(alias) DO UPDATE SET title = excluded.title, created_at = excluded.created_at").bind(originalTitle, title, now).run();
-          await ensurePageLinkColorsSchema(env);
-          await env.DB.prepare("UPDATE page_link_colors SET title = ? WHERE title = ?").bind(title, originalTitle).run();
+          writes.push(db.prepare(`UPDATE pages SET title = ?, content = ?, updated_at = ?
+            WHERE title = ? AND NOT EXISTS (SELECT 1 FROM revisions WHERE title = ?)`).bind(title, content, now, originalTitle, title));
+          for (const table of ["revisions", "page_aliases", "page_link_colors", "page_protections", "official_documents"]) {
+            writes.push(db.prepare(`UPDATE ${table} SET title = ? WHERE title = ?
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(title, originalTitle, title, now));
+          }
+          writes.push(db.prepare(`INSERT INTO page_aliases (alias, title, created_at)
+            SELECT ?, title, updated_at FROM pages WHERE title = ? AND updated_at = ?
+            ON CONFLICT(alias) DO UPDATE SET title = excluded.title, created_at = excluded.created_at`).bind(originalTitle, title, now));
         } else {
-          previous = await env.DB.prepare("SELECT created_at FROM pages WHERE title = ?").bind(title).first();
-          if (!previous) return response({ error: "\uC218\uC815\uD560 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-          await env.DB.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ?").bind(content, now, title).run();
+          writes.push(db.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ?").bind(content, now, title));
+        }
+        writes.push(recordPageChange(db, title, now, user.username, summary));
+        const [saved] = await db.batch(writes);
+        if (!saved.meta.changes) {
+          if (body.createOnly) return response({ error: "\uAC19\uC740 \uC81C\uBAA9\uC758 \uBB38\uC11C\uAC00 \uC774\uBBF8 \uC788\uC2B5\uB2C8\uB2E4." }, 409, cors);
+          return response({ error: "\uC218\uC815\uD560 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 404, cors);
         }
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
-        await env.DB.prepare("INSERT INTO revisions (title, content, editor, created_at, summary) VALUES (?, ?, ?, ?, ?)").bind(title, content, user.username, now, summary).run();
         if (user.isAdmin) await savePageLinkColors(env, title, extractedLinkColors, user.username);
         return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at: now }, 200, cors);
       }
@@ -3549,13 +3547,14 @@ var index_default = {
         if (String(page.updated_at || "") !== String(editRequest.base_updated_at || "")) {
           return response({ error: "\uC694\uCCAD\uC744 \uC81C\uCD9C\uD55C \uB4A4 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uBB38\uC11C \uAE30\uC900\uC73C\uB85C \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uB2E4\uC2DC \uC81C\uCD9C\uD574\uC57C \uD569\uB2C8\uB2E4." }, 409, cors);
         }
-        const columns = await env.DB.prepare("PRAGMA table_info(revisions)").all();
-        if (!(columns.results || []).some((column) => column.name === "summary")) {
-          await env.DB.prepare("ALTER TABLE revisions ADD COLUMN summary TEXT NOT NULL DEFAULT ''").run();
-        }
-        await env.DB.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ?").bind(editRequest.proposed_content, now, editRequest.page_title).run();
-        await env.DB.prepare("INSERT INTO revisions (title, content, editor, created_at, summary) VALUES (?, ?, ?, ?, ?)").bind(editRequest.page_title, editRequest.proposed_content, user.username, now, "\uD3B8\uC9D1 \uC694\uCCAD #" + id + " \uC2B9\uC778: " + String(editRequest.summary || "").slice(0, 150)).run();
-        await env.DB.prepare("UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(user.username, now, id).run();
+        await ensureRevisionSchema(env);
+        const [saved] = await env.DB.batch([
+          env.DB.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?").bind(editRequest.proposed_content, now, page.title, page.updated_at),
+          recordPageChange(env.DB, page.title, now, user.username, "\uD3B8\uC9D1 \uC694\uCCAD #" + id + " \uC2B9\uC778: " + String(editRequest.summary || "").slice(0, 150)),
+          env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ? WHERE id = ?
+            AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(user.username, now, id, page.title, now)
+        ]);
+        if (!saved.meta.changes) return response({ error: "\uC2B9\uC778 \uC911 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4." }, 409, cors);
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
         return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at: now }, 200, cors);

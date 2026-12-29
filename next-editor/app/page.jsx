@@ -185,50 +185,9 @@ export default function EditorPage() {
                   aria-label="문서 미리보기"
                   hidden
                 >
-                  <div className="editor-preview-head">
-                    <strong>미리보기</strong>
-                    <div className="editor-preview-controls">
-                      <span
-                        id="editor-preview-status"
-                        role="status"
-                        aria-live="polite"
-                      >
-                        미리보기를 준비하고 있어요.
-                      </span>
-                      <button
-                        id="editor-preview-refresh"
-                        type="button"
-                        title="미리보기 새로고침"
-                      >
-                        <Icon name="refresh-cw" />새로고침
-                      </button>
-                    </div>
-                  </div>
-                  <div className="editor-preview-page">
-                    <div className="breadcrumbs editor-preview-breadcrumbs">
-                      <span>아온위키</span>
-                      <span className="aon-ui-icon" data-aon-icon="chevron-right" aria-hidden="true"></span>
-                      <span id="editor-preview-crumb"></span>
-                    </div>
+                  <div className="editor-preview-page" tabIndex={0} role="region" aria-label="편집한 문서 본문">
                     <section className="article editor-preview-document">
-                      <div className="article-titlebar">
-                        <h1 id="editor-preview-title"></h1>
-                        <div className="title-actions">
-                          <span className="optional-label">미리보기</span>
-                        </div>
-                      </div>
-                      <div className="article-tools">
-                        <span className="current-tab">
-                          <span
-                            className="aon-ui-icon article-tab-icon"
-                            data-aon-icon="file-text"
-                            aria-hidden="true"
-                          ></span>
-                          <span>문서</span>
-                        </span>
-                        <span className="tool-spacer"></span>
-                        <span className="article-language">한국어</span>
-                      </div>
+                      <h1 id="editor-preview-title"></h1>
                       <div id="editor-preview-categories" className="wiki-categories-host" aria-label="미리보기 분류" hidden />
                       <article
                         id="editor-preview"
@@ -253,6 +212,12 @@ export default function EditorPage() {
                 </section>
               </div>
               <div className="editor-counterbar">
+                <div className="editor-preview-controls">
+                  <button id="editor-preview-refresh" type="button" title="미리보기 새로고침">
+                    <Icon name="refresh-cw" />새로고침
+                  </button>
+                  <span id="editor-preview-status" role="status" aria-live="polite" />
+                </div>
                 <div className="editor-extra-tools" role="group" aria-label="추가 편집 도구">
                   <ToolButtons items={extraTools} />
                 </div>

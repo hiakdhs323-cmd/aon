@@ -254,16 +254,38 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-compare-pane .editor-preview-head span { color: var(--wiki-muted); font-size: .8125rem; }
 #editor-view #editor-comparison { min-width: 0; padding: 12px; }
 #editor-view #editor-workspace:is([data-mode=compare],[data-mode=preview]) { border-top: 0 !important; }
-#editor-view .editor-preview-page { padding: 0 !important; background: var(--wiki-panel) !important; }
-#editor-view .editor-preview-document.article { box-shadow: none !important; background: var(--wiki-panel) !important; border: 0 !important; }
-#editor-view .editor-preview-page :is(.editor-preview-breadcrumbs, .editor-preview-document > .article-tools, .article-titlebar > .title-actions) {
-  display: none !important;
+/* Put the preview border and 10px inset in the sheet gutter so text wraps
+   at the same width as the saved article, even on a phone. */
+#editor-view .editor-main-field:has(#editor-workspace[data-mode=preview]) .editor-toolbar-line,
+#editor-view #editor-workspace[data-mode=preview] {
+  width: calc(100% + 22px) !important; max-width: none !important; margin-inline: -11px !important;
+}
+#editor-view .editor-main-field:has(#editor-workspace[data-mode=preview]) .editor-toolbar-line {
+  padding-inline: 11px !important;
 }
 #editor-view #editor-preview-pane {
-  border: 0 !important;
-  height: auto !important;
-  min-height: var(--paper-height) !important;
-  max-height: none !important;
+  border: 0 !important; height: var(--paper-height) !important;
+  min-height: 0 !important; max-height: none !important; resize: vertical; overflow: hidden !important;
+}
+#editor-view .editor-preview-page {
+  min-height: 0 !important; overflow: auto !important; padding: 10px !important;
+  background: var(--wiki-panel) !important; color: var(--wiki-ink); letter-spacing: normal;
+}
+#editor-view .editor-preview-document.article {
+  display: flow-root; padding: 0 !important; margin: 0; min-height: 0; border: 0 !important;
+  border-radius: 0; box-shadow: none !important; background: transparent !important;
+}
+#editor-view #editor-preview-title {
+  margin: 0 0 20px; padding: 0; border: 0; overflow-wrap: anywhere;
+  font: 700 1.8rem/1.5 var(--wiki-font); letter-spacing: -.045em; color: var(--wiki-ink);
+}
+#editor-view #editor-preview {
+  display: flow-root !important; height: auto !important; overflow: hidden !important;
+  padding: 14px 0 28px !important; min-height: 0 !important; background: transparent !important;
+}
+#editor-view .editor-preview-controls { display: none !important; }
+#editor-view #editor-workspace[data-mode=preview] + .editor-counterbar .editor-preview-controls {
+  display: flex !important; margin-right: auto; gap: 6px; flex-wrap: wrap;
 }
 #editor-view .editor-preview-head {
   display: flex;
@@ -276,11 +298,8 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
   color: var(--ui-ink) !important;
 }
 #editor-view .editor-preview-head strong { color: inherit !important; font-size: .9375rem; }
-#editor-view #editor-preview-status { overflow: visible; white-space: normal; color: var(--ui-muted) !important; font-size: .8125rem !important; }
-#editor-view #editor-preview-refresh {
-  flex: none; min-height: 40px; padding: 0 12px; border: 0; border-radius: 4px;
-  background: var(--ui-soft-blue); color: var(--ui-blue); font-size: .875rem;
-}
+#editor-view #editor-preview-status { max-width: none; overflow: visible; white-space: normal; color: var(--wiki-muted) !important; font-size: .8125rem !important; }
+#editor-view #editor-preview-refresh { color: var(--wiki-link) !important; background: transparent !important; }
 #editor-view #editor-help:not([open]) { display: none !important; }
 #editor-view #editor-help[open] { width: min(680px, calc(100% - 32px)); border-radius: 6px; }
 #editor-help .syntax-body { padding: 4px var(--ui-pad) var(--ui-pad); overflow: auto; }
@@ -314,7 +333,7 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
   #editor-view :is(#editor-summary,#editor-content,#editor-highlight) { font-size: 1rem !important; }
   #editor-view #editor-line-numbers { padding-right: 7px !important; font-size: .75rem !important; }
   #editor-view .editor-preview-head > strong { display: none; }
-  #editor-view .editor-preview-controls { justify-content: space-between !important; }
+  #editor-view #editor-preview-title { font-size: 1.65rem; }
   #editor-view .editor-preview-head { padding: 8px !important; }
 }
 @container edit-form (max-width: 515px) {
