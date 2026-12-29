@@ -18,53 +18,63 @@ export function setupWikiInteractions(root) {
     return supportsPopover ? preview.matches(":popover-open") : preview.hasAttribute("data-open");
   }
 
-  function toggleFolding(details, animate) {
-    const previous = foldings.get(details);
-    const target = !(previous?.target ?? details.open);
-    const start = details.getBoundingClientRect().height;
-    const original = previous?.original ?? {
-      height: details.style.height,
-      overflow: details.style.overflow,
-      transition: details.style.transition,
-    };
+  // Measure the visible size before cancelling an in-flight transition so a
+  // second click reverses smoothly, even for nested sections and long pages.
+  function toggleFolding(panel, heading = null) {
+    const previous = foldings.get(panel);
+    const expanded = heading ? !heading.classList.contains("wiki-heading-folded") : panel.open;
+    const target = !(previous?.target ?? expanded);
+    const start = panel.getBoundingClientRect();
     previous?.cancel();
-
-    const restore = () => {
-      details.open = target;
-      Object.assign(details.style, original);
-      foldings.delete(details);
+    const toc = !heading && panel.matches(".wiki-macro-toc, .wiki-macro-toc > details");
+    const show = (visible) => {
+      if (heading) panel.classList.toggle("wiki-heading-content-folded", !visible);
+      else panel.open = visible;
     };
-
-    if (!animate || reducedMotion.matches) {
-      restore();
-      return;
+    if (heading) {
+      heading.classList.toggle("wiki-heading-folded", !target);
+      const button = heading.querySelector(":scope > .nm-section-toggle");
+      button?.setAttribute("aria-expanded", String(target));
     }
-
-    details.style.transition = "none";
-    details.style.height = "auto";
-    details.open = target;
-    const end = details.getBoundingClientRect().height;
-    details.open = true;
-    details.style.overflow = "hidden";
-    details.style.height = `${start}px`;
-    void details.offsetHeight;
-    details.style.transition = "height var(--nm-collapse-duration) var(--nm-ease-out)";
-
-    const finish = (event) => {
-      if (event && (event.target !== details || event.propertyName !== "height")) return;
-      cancel();
-      restore();
+    const finish = () => {
+      show(target);
+      panel.removeAttribute("data-nm-closing");
+      foldings.delete(panel);
     };
-    const frame = requestAnimationFrame(() => { details.style.height = `${end}px`; });
-    const duration = parseFloat(getComputedStyle(details).getPropertyValue("--nm-collapse-duration")) || 200;
-    const timer = setTimeout(() => finish(), duration + 80);
+    if (reducedMotion.matches || typeof panel.animate !== "function") return finish();
+
+    show(target);
+    const end = panel.getBoundingClientRect();
+    if (start.height === end.height && (!toc || start.width === end.width)) return finish();
+    // Keep the content laid out while closing so only its viewport collapses.
+    show(true);
+    panel.toggleAttribute("data-nm-closing", !target);
+    const frame = (rect) => ({
+      height: rect.height + "px", overflow: "clip", boxSizing: "border-box",
+      ...(toc ? {width: rect.width + "px"} : {})
+    });
+    const animation = panel.animate([frame(start), frame(end)], {
+      duration: 210, easing: "cubic-bezier(.2,.7,.3,1)"
+    });
     const cancel = () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-      details.removeEventListener("transitionend", finish);
+      animation.onfinish = null;
+      animation.cancel();
     };
-    details.addEventListener("transitionend", finish);
-    foldings.set(details, { target, original, cancel, finish: () => finish() });
+    animation.onfinish = finish;
+    foldings.set(panel, {target, cancel, finish() { cancel(); finish(); }});
+  }
+
+  function setupHeadings() {
+    for (const heading of root.querySelectorAll(".wiki-heading")) {
+      const content = heading.nextElementSibling;
+      if (!content?.classList.contains("wiki-heading-content") || heading.querySelector(":scope > .nm-section-toggle")) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "nm-section-toggle";
+      button.setAttribute("aria-label", heading.textContent.trim() + " 문단 접기 또는 펼치기");
+      button.setAttribute("aria-expanded", String(!heading.classList.contains("wiki-heading-folded")));
+      heading.prepend(button);
+    }
   }
 
   function noteContent(note) {
@@ -188,13 +198,13 @@ export function setupWikiInteractions(root) {
       }
       return;
     }
-    if (!(event.target instanceof Element) || event.target.closest("a, button, input, select, textarea")) return;
+    if (!(event.target instanceof Element) || event.target.closest("a, button:not(.nm-section-toggle), input, select, textarea")) return;
     const summary = event.target.closest("summary");
     const details = summary?.parentElement;
-    if (details?.matches("details.wiki-folding") && root.contains(details)) {
+    if (details?.matches("details.wiki-folding, details.wiki-macro-toc, .wiki-macro-toc > details") && root.contains(details)) {
       event.preventDefault();
       hidePreview(true);
-      toggleFolding(details, event.detail !== 0);
+      toggleFolding(details);
       return;
     }
     const heading = event.target.closest(".wiki-heading");
@@ -202,8 +212,7 @@ export function setupWikiInteractions(root) {
     const content = heading.nextElementSibling;
     if (!content?.classList.contains("wiki-heading-content")) return;
     hidePreview(true);
-    const folded = heading.classList.toggle("wiki-heading-folded");
-    content.classList.toggle("wiki-heading-content-folded", folded);
+    toggleFolding(content, heading);
   }, true);
 
   root.addEventListener("pointerover", (event) => {
@@ -271,6 +280,7 @@ export function setupWikiInteractions(root) {
 
   return {
     refresh() {
+      setupHeadings();
       root.querySelectorAll(footnoteSelector).forEach((note) => {
         const href = note.getAttribute("href") || "";
         if (!note.getAttribute("data-wiki-footnote-target") && href.startsWith("#")) {

@@ -515,13 +515,24 @@ function navigateInternal(target){
 }
 function scrollToAnchor(anchor, root = $("article")){
  let id=String(anchor||"").replace(/^#/,"");try{id=decodeURIComponent(id)}catch{}
- let el=root.querySelector("#" + CSS.escape(id || "top"));
+ let el = id ? root.querySelector("#" + CSS.escape(id)) : null;
+ if (!el && id === "toc") el = root.querySelector(".wiki-macro-toc");
  if(!el){
   const normalize=value=>String(value||"").replace(/^\s*\d+(?:\.\d+)*\.\s*/,"").replace(/\s+/g," ").trim();
   const wanted=normalize(id);
   if(wanted)el=[...root.querySelectorAll("h1,h2,h3,h4,h5,h6")].find(h=>normalize(h.textContent)===wanted);
  }
- if(el)el.scrollIntoView({behavior:"smooth",block:"start"})
+ if (!el) return;
+ // A TOC link may point inside a collapsed parent section.
+ for (let parent = el.parentElement; parent && parent !== root; parent = parent.parentElement) {
+  if (parent.classList.contains("wiki-heading-content-folded")) {
+   parent.classList.remove("wiki-heading-content-folded");
+   const heading = parent.previousElementSibling;
+   heading?.classList.remove("wiki-heading-folded");
+   heading?.querySelector(".nm-section-toggle")?.setAttribute("aria-expanded", "true");
+  }
+ }
+ el.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block:"start"});
 }
 function cleanStyleValue(value){const v=String(value||"").trim();if(!v||/[;{}<>]|url\s*\(|expression|javascript/i.test(v))return "";return v}
 function applyWikiStyles(element,raw){

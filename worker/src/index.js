@@ -2072,7 +2072,7 @@ export default {
       }
       if (["GET", "HEAD"].includes(request.method) && url.pathname === "/favicon.ico") {
         const headers = new Headers(getSecurityHeaders());
-        headers.set("Location", new URL("/aonwiki-mark.svg", url.origin).toString());
+        headers.set("Location", new URL("/aonwiki-mark.svg?v=20261229-book-v2", url.origin).toString());
         headers.set("Cache-Control", "public, max-age=86400");
         return new Response(null, { status: 302, headers });
       }

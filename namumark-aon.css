@@ -26,13 +26,73 @@
   mask: var(--aon-icon-info) center / contain no-repeat;
 }
 
-.namumark-wasm-content .wiki-heading:before {
-  background-color: currentColor;
-  mask: var(--aon-icon-chevron-down) center 30% / .8em .8em no-repeat;
+/* One open chevron at every angle. Keep the same geometry before hydration. */
+.namumark-wasm-content {
+  --nm-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 9l7 7 7-7' stroke='black' stroke-width='2.3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-
-.namumark-wasm-content .wiki-heading.wiki-heading-folded:before {
-  mask: var(--aon-icon-chevron-right) center 30% / .8em .8em no-repeat;
+.namumark-wasm-content .wiki-heading {
+  position: relative;
+  cursor: pointer;
+  padding-inline-start: 1.15em;
+}
+.namumark-wasm-content .wiki-heading > button.nm-section-toggle {
+  appearance: none;
+  position: absolute;
+  inset: 0 auto 0 0;
+  margin: 0;
+  padding: 0;
+  width: 1.15em;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+}
+.namumark-wasm-content .wiki-heading > button.nm-section-toggle:focus-visible {
+  outline: 2px solid var(--wiki-accent);
+  outline-offset: 1px;
+}
+.namumark-wasm-content .wiki-heading::before,
+.namumark-wasm-content :is(details.wiki-macro-toc, .wiki-macro-toc > details) > summary::after,
+.namumark-wasm-content details.wiki-folding > summary::before {
+  content: "";
+  display: inline-block;
+  width: .95em;
+  height: .95em;
+  vertical-align: -.12em;
+  background-color: var(--wiki-muted);
+  mask: var(--nm-chevron) center / contain no-repeat;
+  transition: transform 190ms ease, background-color 140ms ease;
+  transform-origin: center;
+  pointer-events: none;
+}
+.namumark-wasm-content .wiki-heading::before {
+  position: absolute;
+  inset: .41em auto auto 0;
+  width: .9em;
+  height: .9em;
+}
+.namumark-wasm-content .wiki-heading:is(:hover,:focus-within)::before,
+.namumark-wasm-content .wiki-macro-toc summary:is(:hover,:focus-visible)::after {
+  background-color: var(--wiki-link);
+}
+.namumark-wasm-content .wiki-heading.wiki-heading-folded::before,
+.namumark-wasm-content :is(details.wiki-macro-toc, .wiki-macro-toc > details):is(:not([open]),[data-nm-closing]) > summary::after,
+.namumark-wasm-content details.wiki-folding:is(:not([open]),[data-nm-closing]) > summary::before {
+  transform: rotate(-90deg);
+}
+.namumark-wasm-content :is(.wiki-macro-toc, details.wiki-folding) summary {
+  cursor: pointer;
+  user-select: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .namumark-wasm-content .wiki-heading::before,
+  .namumark-wasm-content .wiki-macro-toc summary::after,
+  .namumark-wasm-content details.wiki-folding > summary::before { transition: none; }
 }
 
 /* AonWiki host integration: keep the renderer palette/layout intact. */

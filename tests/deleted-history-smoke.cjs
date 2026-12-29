@@ -69,7 +69,7 @@ async function test() {
 
   const icon = await worker.fetch(new Request("https://wiki.example/favicon.ico"), env);
   assert.equal(icon.status, 302);
-  assert.equal(icon.headers.get("Location"), "https://wiki.example/aonwiki-mark.svg");
+  assert.equal(icon.headers.get("Location"), "https://wiki.example/aonwiki-mark.svg?v=20261229-book-v2");
   const logo = await worker.fetch(new Request(icon.headers.get("Location")), env);
   assert.match(logo.headers.get("Content-Type"), /^image\/svg\+xml/);
   assert.equal(await logo.text(), readFileSync("aonwiki-mark.svg", "utf8"));
