@@ -48,7 +48,7 @@ async function test() {
     }
   };
   const admin = { "X-AonWiki-Admin-Token": env.ADMIN_TOKEN };
-  async function api(path, method = "GET", body, headers, status = 200) {
+  async function requestApi(path, method = "GET", body, headers, status = 200) {
     const req = new Request("https://wiki.example/api/" + path, {
       method,
       headers: { "X-AonWiki-Request": "1", "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.55", ...headers },
@@ -57,8 +57,9 @@ async function test() {
     const res = await worker.fetch(req, env);
     const data = await res.json();
     assert.equal(res.status, status, method + " " + path + " " + (data.error || ""));
-    return data;
+    return { data, cookie: res.headers.get("set-cookie")?.split(";")[0] };
   }
+  const api = async (...args) => (await requestApi(...args)).data;
   const title = "문서 역사 확인", query = "?title=" + encodeURIComponent(title);
   const save = (content, createOnly, headers = admin, extra = {}, status = 200) => api(
     "page", "PUT", { title, content, createOnly, consent: true, ...extra }, headers, status
@@ -194,6 +195,71 @@ async function test() {
   const imported = (await api("history?title=가져옴&include=content")).revisions;
   assert.deepEqual(imported.map(r => [r.is_deleted, r.content]), [[1, ""], [0, "보존할 원본"]]);
   assert.equal(imported[1].created_at, "2020-03-01");
-  console.log("Deletion history, restore, recreation, protected titles, reader parity and favicon passed.");
+
+  // Use actual Worker sessions to distinguish membership from ownership and admin rights.
+  async function signIn(username) {
+    const credentials = { username, password: "local-test-only" };
+    await api("register", "POST", credentials, {}, 201);
+    const { cookie } = await requestApi("login", "POST", credentials);
+    assert.ok(cookie);
+    const headers = { Cookie: cookie };
+    const me = await api("me", "GET", undefined, headers);
+    assert.equal(me.username, username);
+    assert.equal(me.role, "user");
+    assert.equal(me.isAdmin, false);
+    assert.equal(me.blocked, false);
+    return headers;
+  }
+  const writer = await signIn("원작성자");
+  const member = await signIn("일반회원");
+  const memberTitle = "회원 삭제 연습";
+  const memberQuery = "?title=" + encodeURIComponent(memberTitle);
+  const memberHistory = () => api("history" + memberQuery + "&include=content", "GET", undefined, member);
+  const deleteAs = (headers, status = 200) => api("page" + memberQuery, "DELETE", { reason: "중복 문서 정리" }, headers, status);
+  const protect = level => api("page/protection", "PUT", { title: memberTitle, level }, admin);
+  await save("원본", true, writer, { title: memberTitle });
+  await save("수정본", false, writer, { title: memberTitle });
+  const originals = (await memberHistory()).revisions;
+  assert.deepEqual(originals.map(r => [r.editor, r.content]), [["원작성자", "수정본"], ["원작성자", "원본"]]);
+  await deleteAs({}, 403);
+  for (const name of ["대문", "아온위키:대문"]) {
+    await api("page?title=" + encodeURIComponent(name), "DELETE", undefined, member, 400);
+  }
+  await protect("admin");
+  await deleteAs(member, 403);
+  await protect("none");
+  const block = await api("blocks", "POST", {
+    targetType: "user", target: "일반회원", durationSeconds: 3600, reason: "권한 시험"
+  }, admin);
+  assert.equal((await api("me", "GET", undefined, member)).blocked, true);
+  assert.equal((await api("me", "GET", undefined, writer)).blocked, false);
+  assert.equal((await deleteAs(member, 403)).code, "BLOCKED");
+  await api("blocks", "DELETE", { id: block.id, reason: "시험 종료" }, admin);
+  assert.equal((await api("me", "GET", undefined, member)).blocked, false);
+  assert.deepEqual((await memberHistory()).revisions, originals);
+
+  for (const level of ["none", "registered"]) {
+    if (level === "registered") await protect(level);
+    const beforeDelete = await memberHistory();
+    await deleteAs(member);
+    assert.equal((await api("page" + memberQuery)).page, null);
+    const afterDelete = await memberHistory();
+    assert.equal(afterDelete.deleted, true);
+    assert.equal(afterDelete.canRestore, true);
+    const [deletion, ...preserved] = afterDelete.revisions;
+    assert.deepEqual(preserved, beforeDelete.revisions);
+    assert.equal(deletion.is_deleted, 1);
+    assert.equal(deletion.editor, "일반회원");
+    assert.equal(deletion.summary, "중복 문서 정리");
+    assert.equal(deletion.previous_id, preserved[0].id);
+    await api("revision/restore", "POST", { title: memberTitle, id: originals[0].id }, member);
+    const restored = (await api("page" + memberQuery)).page;
+    assert.equal(restored.content, "수정본");
+    assert.equal(restored.protectionLevel, level);
+    const [restoration, ...afterRestore] = (await memberHistory()).revisions;
+    assert.equal(restoration.editor, "일반회원");
+    assert.deepEqual(afterRestore, afterDelete.revisions);
+  }
+  console.log("Member and admin deletion, history, restoration, protection, reader parity and favicon passed.");
 }
 test().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => db.close());

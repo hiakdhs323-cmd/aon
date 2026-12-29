@@ -2212,6 +2212,7 @@ export default {
           username: user?.username || null,
           role: user?.role || "anonymous",
           isAdmin: Boolean(user?.isAdmin),
+          blocked: Boolean(user && await activeBlock(request, env, user)),
           ip: anonymous?.ip || null
         }, 200, cors);
       }
@@ -2295,9 +2296,11 @@ export default {
       }
       if (url.pathname === "/api/page" && request.method === "DELETE") {
         const user = contributor;
-        if (!user?.isAdmin) return response({ error: "문서를 삭제하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
+        if (!user) return response({ error: "문서를 삭제하려면 로그인하세요." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
+        const denied = await checkPageEditPermission(env, user, title);
+        if (denied) return response({ error: "이 문서를 삭제하려면 편집 권한이 필요합니다." }, denied.status, cors);
         const body = request.body && request.headers.get("Content-Length") !== "0" ? await readJsonBody(request) : {};
         if (body.reason != null && typeof body.reason !== "string") {
           return response({ error: "삭제 사유를 문자열로 입력하세요." }, 400, cors);

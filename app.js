@@ -85,6 +85,7 @@ async function api(path,options={}){
 }
 let isWikiAdmin=false;
 let currentRole="anonymous";
+let contributionBlocked = false;
 let identityResolved=false;
 function createAonUiIcon(name,className=""){
  const icon=document.createElement("span");
@@ -171,6 +172,11 @@ function decorateExternalLinks(root){
   }
  });
 }
+function canDeleteDocument(title) {
+  return Boolean(title && title !== FRONT_PAGE && title !== "대문" && !currentRevisionId &&
+    !contributionBlocked && (isWikiAdmin || currentRole === "user") &&
+    (currentProtection.level !== "admin" || isWikiAdmin) && currentCanEdit !== false);
+}
 function syncDocumentEditControls(){
  if (currentRevisionId && !$("document-view").hidden) {
   for (const id of ["delete-page", "upload", "page-protection", "official-document"]) $(id).hidden = true;
@@ -180,6 +186,7 @@ function syncDocumentEditControls(){
   return;
  }
  const hasDocument=Boolean(currentTitle&&!$("document-view").hidden&&!$("backlinks-tab").hidden&&!$("message").querySelector(".missing-page-panel"));
+ $("delete-page").hidden = !hasDocument || $("edit").disabled || !canDeleteDocument(currentTitle);
  const authenticated=Boolean(loggedInName||isWikiAdmin);
  let canEdit=false;
  if(currentTitle===FRONT_PAGE)canEdit=Boolean(isWikiAdmin);
@@ -199,7 +206,6 @@ function syncDocumentEditControls(){
  if (currentTitle === FRONT_PAGE && hasDocument) {
   $("page-protection").hidden = true;
   $("official-document").hidden = true;
-  $("delete-page").hidden = true;
  }
  const requestButton=$("edit-requests");if(requestButton)requestButton.hidden=!isWikiAdmin;
  if ($("discussion-requests")) $("discussion-requests").hidden = !isWikiAdmin;
@@ -211,6 +217,7 @@ async function refreshIdentity(){
   currentVisitorIp=me.authenticated?"":String(me.ip||"");
   isWikiAdmin=Boolean(me.isAdmin);
   currentRole=me.role||"anonymous";
+  contributionBlocked = me.blocked === true;
   loggedInName=me.authenticated?(me.username||""):"";
   if(loggedInName)sessionStorage.setItem(NAME_SETTING,loggedInName);
   else if(identityResolved)sessionStorage.removeItem(NAME_SETTING);
@@ -238,9 +245,8 @@ async function refreshIdentity(){
  $("editor-linkcolor-example").hidden=!isWikiAdmin;
  $("file-manager").hidden=!loggedInName;
  $("upload").hidden=false;
- $("delete-page").hidden=!isWikiAdmin||!currentTitle||currentProtection.level==="admin"||$("backlinks-tab").hidden;
   const protectionButton=$("page-protection");
-  const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!/^(?:분류|category):/i.test(currentTitle);
+  const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!$("message").querySelector(".missing-page-panel")&&!/^(?:분류|category):/i.test(currentTitle);
   $("official-document").hidden = !isWikiAdmin || currentTitle === FRONT_PAGE || !isArticleView;
   if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||!isArticleView;
   identityResolved=true;
@@ -3240,7 +3246,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   else breadcrumbTrail=[title];
  }
  renderBreadcrumbTrail();
- $("search-view").hidden=true; $("document-view").hidden=false;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("home").classList.remove("active");$("new").classList.remove("active");$("edit").hidden=false;$("history-tab").hidden=false;$("upload").hidden=false;$("delete-page").hidden=!isWikiAdmin;$("file-manager").hidden=!loggedInName;$("backlinks-tab").hidden=false;$("discussion-tab").hidden=true;
+ $("search-view").hidden=true; $("document-view").hidden=false;$("discussion-view").hidden=true;$("editor-view").hidden=true;$("home").classList.remove("active");$("new").classList.remove("active");$("edit").hidden=false;$("history-tab").hidden=false;$("upload").hidden=false;$("delete-page").hidden=true;$("file-manager").hidden=!loggedInName;$("backlinks-tab").hidden=false;$("discussion-tab").hidden=true;
  const displayTitle=/^(?:category|분류):/i.test(title)?"분류:"+title.replace(/^(?:category|분류):/i,""):title;
  document.title=displayTitle+" - AonWiki";
  const targets=ensureDocumentViewTargets();
@@ -3286,7 +3292,6 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   currentProtection={level:data.page.protectionLevel||"none",reason:data.page.protectionReason||""};
   currentCanEdit=typeof data.page.canEdit==="boolean" ? data.page.canEdit : null;
   syncDocumentEditControls();
-  $("delete-page").hidden=!isWikiAdmin||currentTitle===FRONT_PAGE||currentProtection.level==="admin";
   const protectionStatus=$("protection-status"),protectionNotice=$("protection-notice");
   if(currentProtection.level==="admin"){
    protectionStatus.hidden=false;protectionStatus.textContent="관리자 편집 보호";protectionStatus.title=currentProtection.reason||"일반 회원은 편집할 수 없으며 관리자만 편집할 수 있습니다.";
@@ -3783,9 +3788,9 @@ $("official-document").onclick=async()=>{
  }catch(error){alert(error.message)}
 };
 $("delete-page").onclick=async()=>{
- if(!isWikiAdmin || !currentTitle || currentRevisionId) return;
- const title = currentTitle;
  const fromEditor = !$("editor-view").hidden;
+ const title = fromEditor ? editorOriginalTitle : currentTitle;
+ if (!canDeleteDocument(title) || (fromEditor ? editorIsNew || editorRequestMode : $("delete-page").hidden)) return;
  const reason = window.prompt("‘"+title+"’ 문서를 삭제할까요? 문서 역사와 이전 판은 남습니다." +
    (fromEditor ? "\n저장하지 않은 편집 내용은 사라집니다." : "") +
    "\n삭제 사유 (선택, 최대 200자) · 문서 역사에 공개됩니다.", "");
@@ -3826,8 +3831,12 @@ function focusAonWikiEditor() {
 function syncEditorIdentity() {
   const anonymousEditing = !loggedInName && !isWikiAdmin;
   const isHome = editorOriginalTitle === FRONT_PAGE || editorOriginalTitle === "대문";
-  $("editor-delete-action").disabled = editorIsNew || isHome || !isWikiAdmin;
-  $("editor-delete-action").title = isHome ? "대문은 삭제할 수 없습니다." : !isWikiAdmin ? "관리자만 삭제할 수 있습니다." : "문서 삭제";
+  const deleteButton = $("editor-delete-action");
+  deleteButton.disabled = editorIsNew || editorRequestMode || !canDeleteDocument(editorOriginalTitle);
+  deleteButton.title = isHome ? "대문은 삭제할 수 없습니다." :
+    anonymousEditing ? "로그인 후 삭제할 수 있습니다." :
+    contributionBlocked ? "차단 중에는 삭제할 수 없습니다." :
+    deleteButton.disabled ? "편집 권한이 있어야 삭제할 수 있습니다." : "문서 삭제";
   $("editor-title").readOnly = isHome || editorRequestMode || (anonymousEditing && !editorIsNew);
   $("editor-move-action").disabled = editorIsNew || $("editor-title").readOnly;
   $("editor-move-action").title = isHome ? "대문은 이동할 수 없습니다." :
@@ -3874,6 +3883,9 @@ async function editPage(title = currentTitle, content = currentContent, options 
         content = latest.page.content;
         currentContent = latest.page.content;
         currentTitle = latest.page.title || editorOriginalTitle;
+        editorOriginalTitle = currentTitle;
+        currentProtection = {level: latest.page.protectionLevel || "none", reason: latest.page.protectionReason || ""};
+        currentCanEdit = latest.page.canEdit;
       }
     } catch (error) {
       console.warn("편집 원문 새로 불러오기 실패:", error);
@@ -3972,7 +3984,7 @@ $("editor-move-action").onclick = () => {
   titleField.select();
 };
 $("editor-delete-action").onclick = () => {
-  if (!isWikiAdmin || editorIsNew) return;
+  if ($("editor-delete-action").disabled) return;
   $("delete-page").click();
 };
 const editorMenu = document.querySelector(".editor-context-actions");

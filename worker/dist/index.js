@@ -2647,6 +2647,7 @@ var index_default = {
           username: user?.username || null,
           role: user?.role || "anonymous",
           isAdmin: Boolean(user?.isAdmin),
+          blocked: Boolean(user && await activeBlock(request, env, user)),
           ip: anonymous?.ip || null
         }, 200, cors);
       }
@@ -2725,9 +2726,11 @@ var index_default = {
       }
       if (url.pathname === "/api/page" && request.method === "DELETE") {
         const user = contributor;
-        if (!user?.isAdmin) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
+        if (!user) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+        const denied = await checkPageEditPermission(env, user, title);
+        if (denied) return response({ error: "\uC774 \uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uD3B8\uC9D1 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, denied.status, cors);
         const body = request.body && request.headers.get("Content-Length") !== "0" ? await readJsonBody(request) : {};
         if (body.reason != null && typeof body.reason !== "string") {
           return response({ error: "\uC0AD\uC81C \uC0AC\uC720\uB97C \uBB38\uC790\uC5F4\uB85C \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
