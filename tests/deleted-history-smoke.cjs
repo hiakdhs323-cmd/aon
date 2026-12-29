@@ -260,6 +260,116 @@ async function test() {
     assert.equal(restoration.editor, "일반회원");
     assert.deepEqual(afterRestore, afterDelete.revisions);
   }
-  console.log("Member and admin deletion, history, restoration, protection, reader parity and favicon passed.");
+  await testSpellingBot({ api, admin, writer, member });
+  console.log("Deletion, history, restoration, protection, reader parity, favicon and spelling bot passed.");
+}
+
+async function testSpellingBot({ api, admin, writer, member }) {
+  const title = "교정 기록 확인", bot = "맞춤법 봇";
+  const query = "?title=" + encodeURIComponent(title);
+  const revisions = async () => (await api("history" + query + "&include=content")).revisions;
+  const page = async () => (await api("page" + query + "&revision=1")).page;
+  const put = (content, extra = {}, headers = writer, status = 200) => api("page", "PUT", {
+    title, content, summary: "직접 작성", consent: true, ...extra
+  }, headers, status);
+  const propose = content => api("edit-request", "POST", {
+    title, content, summary: "제안 내용", consent: true
+  }, member, 201);
+  const review = (id, action, status = 200) => api("edit-request", "PATCH", { id, action }, admin, status);
+  const pending = async () => (await api("edit-requests" + query, "GET", undefined, admin)).requests;
+
+  async function verifyPair(result, source, corrected, editor, expectedTotal) {
+    const history = await revisions();
+    assert.equal(history.length, expectedTotal);
+    const [automatic, human] = history;
+    assert.deepEqual([human.editor, human.content], [editor, source]);
+    assert.deepEqual([automatic.editor, automatic.content], [bot, corrected]);
+    assert.match(automatic.summary, /맞춤법/);
+    assert.equal(automatic.previous_id, human.id);
+    assert.equal(automatic.delta, corrected.length - source.length);
+    assert.ok(Number.isInteger(result.spellingBot.count) && result.spellingBot.count > 0);
+    assert.equal(result.spellingBot.originalId, human.id);
+    assert.equal(result.spellingBot.revisionId, automatic.id);
+    const live = await page();
+    assert.equal(live.content, corrected);
+    assert.equal(live.updated_at, result.updated_at);
+    assert.equal(live.updated_at, automatic.created_at);
+    assert.equal(live.revisionId, automatic.id);
+    assert.equal((await api("render" + query)).page.content, corrected);
+    const recent = (await api("recent?details=1&editor=" + encodeURIComponent(bot))).changes;
+    assert.deepEqual([recent[0].id, recent[0].editor, recent[0].previous_id, recent[0].change_type],
+      [automatic.id, bot, human.id, "edit"]);
+    return human;
+  }
+
+  const source = "준비가 됬어요. [[몇일]]";
+  const created = await put(source, { createOnly: true });
+  const original = await verifyPair(created, source, "준비가 됐어요. [[몇일]]", "원작성자", 2);
+  assert.equal(created.spellingBot.count, 1, "link targets must not be corrected");
+  assert.equal(original.summary, "직접 작성");
+  const before = await revisions();
+  await put("몇일", { createOnly: true }, writer, 409);
+  const missing = "존재하지 않는 교정 문서";
+  await put("몇일", { title: missing }, writer, 404);
+  assert.equal((await api("history?title=" + encodeURIComponent(missing))).total, 0);
+  const block = await api("blocks", "POST", {
+    targetType: "user", target: "일반회원", durationSeconds: 3600, reason: "교정 권한 확인"
+  }, admin);
+  assert.equal((await put("몇일", {}, member, 403)).code, "BLOCKED");
+  await api("blocks", "DELETE", { id: block.id, reason: "시험 종료" }, admin);
+  assert.deepEqual(await revisions(), before);
+
+  const edited = await put("몇일 뒤에", {}, member);
+  await verifyPair(edited, "몇일 뒤에", "며칠 뒤에", "일반회원", 4);
+  const clean = await put("며칠 뒤에 [[됬어요]]");
+  assert.equal(clean.spellingBot, null);
+  assert.equal((await revisions()).length, 5);
+  const stable = await page();
+  const stableHistory = await revisions();
+  await api("page/protection", "PUT", { title, level: "admin" }, admin);
+  await put("몇일", {}, writer, 403);
+  const rejected = await propose("몇일 뒤에");
+  await review(rejected.id, "reject");
+  const stale = await propose("몇일 전");
+  const proposal = await propose("할수있습니다.");
+  assert.deepEqual(await revisions(), stableHistory, "pending and rejected proposals must not create revisions");
+
+  // A bot insert failure must roll back the original, the page and the review status.
+  db.exec(`CREATE TRIGGER fail_bot BEFORE INSERT ON revisions WHEN NEW.editor = '맞춤법 봇'
+    BEGIN SELECT RAISE(ABORT, 'simulated bot write failure'); END;`);
+  try {
+    await put("몇일 후", {}, admin, 500);
+    await review(proposal.id, "accept", 500);
+  } finally {
+    db.exec("DROP TRIGGER fail_bot");
+  }
+  assert.deepEqual(await revisions(), stableHistory);
+  assert.equal((await page()).content, stable.content);
+  assert.equal((await page()).updated_at, stable.updated_at);
+  assert.ok((await pending()).some(r => r.id === proposal.id));
+  const accepted = await review(proposal.id, "accept");
+  const approved = await verifyPair(accepted, "할수있습니다.", "할 수 있습니다.", "위키 관리자", 7);
+  assert.match(approved.summary, /편집 요청.*승인/);
+  assert.ok(!(await pending()).some(r => r.id === proposal.id));
+  const afterAcceptance = await revisions();
+  await review(stale.id, "accept", 409);
+  assert.deepEqual(await revisions(), afterAcceptance);
+
+  // Restoring and moving an uncorrected human version must preserve its exact text.
+  await api("revision/restore", "POST", { title, id: original.id }, admin);
+  assert.equal((await page()).content, source);
+  assert.equal((await revisions()).length, 8);
+  const newTitle = "교정 기록 이동";
+  const moved = await put(source, { originalTitle: title, title: newTitle }, admin);
+  assert.equal(moved.spellingBot, null);
+  const movedHistory = await api("history?title=" + encodeURIComponent(newTitle) + "&include=content");
+  assert.equal(movedHistory.total, 9);
+  assert.equal(movedHistory.revisions[0].moved_from, title);
+  assert.equal(movedHistory.revisions[0].content, source);
+  const appended = source + "\n추가한 문장";
+  const unrelated = await put(appended, { title: newTitle }, admin);
+  assert.equal(unrelated.spellingBot, null, "leave unchanged lines of restored source alone");
+  const latest = await api("page?title=" + encodeURIComponent(newTitle));
+  assert.equal(latest.page.content, appended);
 }
 test().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => db.close());

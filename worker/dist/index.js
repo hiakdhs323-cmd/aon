@@ -210,6 +210,207 @@ async function blockHistory(env, params, isAdmin) {
   return { type: "blocked", available: true, isAdmin, items: results, total, page, limit, pages };
 }
 
+// worker/src/spelling-text.js
+function mapPlainText(source, transform) {
+  const text = String(source ?? "");
+  const n = text.length;
+  const parts = [];
+  const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)[^\s<>{}\[\]|\x60"']+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
+  const directive = /#(?:redirect|넘겨주기|리다이렉트)(?=\s|$)/iy;
+  const tag = /<(\/?)(code|pre|nowiki|syntaxhighlight|source|script|style|math|textarea|kbd|samp|tt)(?=[\s/>])/ig;
+  const syntax = /(?:'{2,}|__|~~|--|\^\^|,,|[|=*>\r\n\]]+|&(?:#\d+|#x[\da-f]+|[a-z]+);)/iy;
+  function delimited(i, open, close) {
+    let depth = 1;
+    i += open.length;
+    while (i < n) {
+      if (text[i] === "\\") i += 2;
+      else if (open !== close && text.startsWith(open, i)) {
+        depth++;
+        i += open.length;
+      } else if (text.startsWith(close, i)) {
+        i += close.length;
+        if (!--depth) return i;
+      } else i++;
+    }
+    return n;
+  }
+  function fence(i) {
+    const mark = text[i];
+    let end = i + 1;
+    while (text[end] === mark) end++;
+    const size = end - i;
+    while (end < n) {
+      const start2 = text.indexOf(mark, end);
+      if (start2 === -1) return n;
+      end = start2 + 1;
+      while (text[end] === mark) end++;
+      if (end - start2 === size || size >= 3 && end - start2 > size) return end;
+    }
+    return n;
+  }
+  function tagEnd(i) {
+    let quote;
+    for (; i < n; i++) {
+      if (quote) {
+        if (text[i] === quote) quote = null;
+      } else if (text[i] === '"' || text[i] === "'") quote = text[i];
+      else if (text[i] === ">") return i + 1;
+    }
+    return n;
+  }
+  function angle(i) {
+    if (text.startsWith("<!--", i)) {
+      const end2 = text.indexOf("-->", i + 4);
+      return end2 < 0 ? n : end2 + 3;
+    }
+    let end = tagEnd(i + 1);
+    tag.lastIndex = 0;
+    const opening = tag.exec(text.slice(i, i + 18));
+    if (!opening || opening.index || opening[1] || text[end - 2] === "/") return end;
+    const name = opening[2].toLowerCase();
+    let depth = 1;
+    while (end < n) {
+      tag.lastIndex = end;
+      const next = tag.exec(text);
+      if (!next) break;
+      end = tagEnd(tag.lastIndex);
+      if (next[2].toLowerCase() !== name || text[end - 2] === "/") continue;
+      depth += next[1] ? -1 : 1;
+      if (!depth) return end;
+    }
+    return n;
+  }
+  function protectedEnd(i) {
+    const c = text[i];
+    if (c === "\\") return Math.min(n, i + 2);
+    if (c === "<") return angle(i);
+    if (c === "`" || text.startsWith("~~~", i)) return fence(i);
+    if (text.startsWith("{{{", i)) return delimited(i, "{{{", "}}}");
+    if (text.startsWith("{{", i)) return delimited(i, "{{", "}}");
+    if (brackets) return i;
+    if (c === "@") return delimited(i, "@", "@");
+    if (c === "#") {
+      directive.lastIndex = i;
+      if (text.startsWith("##", i) || directive.test(text)) {
+        while (i < n && text[i] !== "\n" && text[i] !== "\r") i++;
+        return i;
+      }
+    }
+    address.lastIndex = i;
+    return address.test(text) ? address.lastIndex : i;
+  }
+  function prose(start2, end) {
+    if (end <= start2) return;
+    const value = text.slice(start2, end);
+    parts.push(/\S/.test(value) ? transform(value, start2) : value);
+  }
+  let start = 0, brackets = 0;
+  for (let i = 0; i < n; ) {
+    let end = protectedEnd(i);
+    if (end === i) {
+      if (text[i] === "[") {
+        brackets++;
+        end++;
+      } else if (brackets) {
+        if (text[i] === "]") brackets--;
+        end++;
+      } else {
+        syntax.lastIndex = i;
+        if (syntax.test(text)) end = syntax.lastIndex;
+        else {
+          i++;
+          continue;
+        }
+      }
+    }
+    prose(start, i);
+    parts.push(text.slice(i, end));
+    i = start = end;
+  }
+  prose(start, n);
+  return parts.join("");
+}
+
+// worker/src/spelling-bot.js
+var SPELLING_BOT = "\uB9DE\uCDA4\uBC95 \uBD07";
+var replacements = /* @__PURE__ */ new Map([
+  ["\uBA87\uC77C", "\uBA70\uCE60"],
+  ["\uC624\uB7AB\uB9CC", "\uC624\uB79C\uB9CC"],
+  ["\uC5ED\uD65C", "\uC5ED\uD560"],
+  ["\uC660\uB9CC", "\uC6EC\uB9CC"],
+  ["\uC6EC\uC9C0", "\uC660\uC9C0"],
+  ["\uC5B4\uC758\uC5C6", "\uC5B4\uC774\uC5C6"],
+  ["\uD76C\uC548", "\uD76C\uD55C"],
+  ["\uAF3C\uAF3C\uC774", "\uAF3C\uAF3C\uD788"],
+  ["\uC77C\uC77C\uD788", "\uC77C\uC77C\uC774"],
+  ["\uB42C", "\uB410"],
+  ["\uB418\uC694", "\uB3FC\uC694"],
+  ["\uBD48\uC694", "\uBD2C\uC694"],
+  ["\uBD50\uAED8\uC694", "\uBD50\uAC8C\uC694"],
+  ["\uC544\uB2C8\uC608\uC694", "\uC544\uB2C8\uC5D0\uC694"],
+  ["\uC544\uB2C8\uC600", "\uC544\uB2C8\uC5C8"],
+  ["\uBB50\uC5D0\uC694", "\uBB50\uC608\uC694"],
+  ["\uC548\uB418\uC694", "\uC548 \uB3FC\uC694"],
+  ["\uC54A\uB418\uC694", "\uC548 \uB3FC\uC694"],
+  ["\uC54A\uB3FC\uC694", "\uC548 \uB3FC\uC694"],
+  ["\uD560\uAED8", "\uD560\uAC8C"],
+  ["\uAC08\uAED8", "\uAC08\uAC8C"],
+  ["\uBCFC\uAED8", "\uBCFC\uAC8C"],
+  ["\uC904\uAED8", "\uC904\uAC8C"],
+  ["\uD560\uAC70\uC5D0\uC694", "\uD560 \uAC70\uC608\uC694"],
+  ["\uB420\uAC70\uC5D0\uC694", "\uB420 \uAC70\uC608\uC694"],
+  ["\uAC08\uAC70\uC5D0\uC694", "\uAC08 \uAC70\uC608\uC694"],
+  ["\uAC70\uC5D0\uC694", "\uAC70\uC608\uC694"],
+  ["\uB2EC\uAED8", "\uB2EC\uAC8C"],
+  ["\uC4F8\uAED8", "\uC4F8\uAC8C"],
+  ["\uB40D\uB2C8\uB2E4", "\uB429\uB2C8\uB2E4"],
+  ["\uB404", "\uB420"],
+  ["\uB400", "\uB41C"],
+  ["\uC54A\uB429\uB2C8\uB2E4", "\uC548 \uB429\uB2C8\uB2E4"],
+  ["\uC54A\uB41C\uB2E4", "\uC548 \uB41C\uB2E4"],
+  ["\uC54A\uB3FC", "\uC548 \uB3FC"],
+  ["\uC5B4\uB5BB\uD558", "\uC5B4\uB5A1\uD558"],
+  ["\uB3C4\uB370\uCCB4", "\uB3C4\uB300\uCCB4"],
+  ["\uACF0\uACF0\uD788", "\uACF0\uACF0\uC774"],
+  ["\uAE68\uB057\uD788", "\uAE68\uB057\uC774"],
+  ["\uB404\uAC70\uC5D0\uC694", "\uB420 \uAC70\uC608\uC694"]
+]);
+var pattern = new RegExp([
+  /(?<![\p{L}\p{N}_])(?:몇일(?=$|[^\p{L}]|간|째|이|을|은|만|에|도|로|전|후|뒤|동안|부터|까지)|오랫만|역활|왠만(?=하|한|해|했|히)|어의없|희안(?=하|한|해|했|히)|어떻하(?=지|면|나|죠|겠|는|려고)|아니였)/u,
+  /(?<![\p{L}\p{N}_])(?:웬지|일일히|꼼꼼이|도데체|곰곰히|깨끗히|안되요|않되요|않돼요|않돼|않됩니다|않된다|아니예요|뭐에요|거에요)(?![\p{L}\p{N}_])/u,
+  /됬(?=$|[^\p{L}]|[다어습고지으던나네을는었길더냐잖겠듯기대음구소답군아])/u,
+  /(?:될|할|갈|됄)거에요(?![\p{L}\p{N}_])/u,
+  /(?:되요|뵈요|뵐께요|됍니다)(?![\p{L}\p{N}_])/u,
+  /(?:할|갈|볼|줄|쓸|달)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
+  /(?:할|될|됄|볼|갈|줄|쓸|둘|올|알|낼|만날|걸릴|나올|배울|얻을|고를|읽을|먹을|받을|찾을|만들|있을|없을)(?:수 ?| 수)(?:있|없)/u,
+  /됀(?=$|[^\p{L}]|다|지)|됄(?=$|[^\p{L}]|지|까|텐|거)/u
+].map((rule) => rule.source).join("|"), "gu");
+var mayNeedSpelling = new RegExp(pattern.source, "u");
+function keepLine(line) {
+  return /^\s*(?:=|>|#)/.test(line) || /["“”‘’「」『』]|(?<!')'(?!')/.test(line) || /(?:잘못된 표기|틀린 표현|오탈자|오타 예시|잘못된 표현)/.test(line);
+}
+function correctSpelling(source, previous = null) {
+  if (source === previous || !mayNeedSpelling.test(source)) return null;
+  const unchanged = new Set(previous?.split(/\r?\n/));
+  let count = 0, end = -1, skip = false;
+  const content = mapPlainText(source, (text, start) => {
+    if (start >= end) {
+      const begin = start ? source.lastIndexOf("\n", start - 1) + 1 : 0;
+      end = source.indexOf("\n", start);
+      if (end < 0) end = source.length;
+      const line = source.slice(begin, end).replace(/\r$/, "");
+      skip = unchanged.has(line) || keepLine(line);
+    }
+    if (skip) return text;
+    return text.replace(pattern, (match) => {
+      count++;
+      return replacements.get(match) ?? match.replace(/^됄/, "\uB420").replace(/ ?수 ?([있없])$/, " \uC218 $1");
+    });
+  });
+  if (!count || content === source || content.length > 2e5) return null;
+  return { content, count };
+}
+
 // Namu_test-main/namumark.js
 var ParseResult = class _ParseResult {
   static __wrap(ptr) {
@@ -973,7 +1174,33 @@ function preserveLiveRevision(db, title, summary) {
 }
 function recordPageChange(db, title, updatedAt, editor, summary) {
   return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
-    SELECT title, content, ?, updated_at, ? FROM pages WHERE title = ? AND updated_at = ?`).bind(editor, summary, title, updatedAt);
+    SELECT title, content, ?, updated_at, ? FROM pages WHERE title = ? AND updated_at = ? AND changes() = 1`).bind(editor, summary, title, updatedAt);
+}
+async function saveWithSpelling(db, writes, humanIndex, title, source, now, previousTitle) {
+  let correction = null;
+  if (mayNeedSpelling.test(source)) {
+    const prior = previousTitle ? await db.prepare("SELECT content FROM pages WHERE title = ?").bind(previousTitle).first() : null;
+    correction = correctSpelling(source, prior?.content);
+  }
+  const updatedAt = correction ? new Date(Date.parse(now) + 1).toISOString() : now;
+  if (correction) {
+    writes.push(
+      db.prepare(`UPDATE pages SET content = ?, updated_at = ?
+        WHERE title = ? AND updated_at = ? AND content = ? AND changes() = 1`).bind(correction.content, updatedAt, title, now, source),
+      recordPageChange(db, title, updatedAt, SPELLING_BOT, "\uB9DE\uCDA4\uBC95\xB7\uB744\uC5B4\uC4F0\uAE30 \uC790\uB3D9 \uAD50\uC815 " + correction.count + "\uAC74")
+    );
+  }
+  const results = await db.batch(writes);
+  const applied = correction && results.at(-1).meta.changes;
+  return {
+    saved: results[0].meta.changes,
+    updated_at: applied ? updatedAt : now,
+    spellingBot: applied ? {
+      count: correction.count,
+      originalId: results[humanIndex].meta.last_row_id,
+      revisionId: results.at(-1).meta.last_row_id
+    } : null
+  };
 }
 async function ensurePageProtectionSchema(env) {
   if (!pageProtectionSchemaReady) {
@@ -2850,9 +3077,9 @@ var index_default = {
         if (query) {
           const terms = [...new Set(query.split(/\s+/u).filter(Boolean))].slice(0, 6);
           for (const term of terms) {
-            const pattern = "%" + term.replace(/[\\%_]/g, "\\$&") + "%";
+            const pattern2 = "%" + term.replace(/[\\%_]/g, "\\$&") + "%";
             conditions.push("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')");
-            values.push(pattern, pattern);
+            values.push(pattern2, pattern2);
           }
         }
         const where = conditions.join(" AND ");
@@ -3032,7 +3259,7 @@ var index_default = {
             () => contentOnly ? "content LIKE ? ESCAPE '!'" : "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
           ).join(" AND ");
           let pageCondition = "(" + pageWords + ")";
-          const pageParameters = patterns.flatMap((pattern) => scope === "all" ? [pattern, pattern] : [pattern]);
+          const pageParameters = patterns.flatMap((pattern2) => scope === "all" ? [pattern2, pattern2] : [pattern2]);
           if (!phrase && !contentOnly) {
             pageCondition = "(" + pageCondition + " OR replace(title, ' ', '') LIKE ? ESCAPE '!')";
             pageParameters.push(compactPattern);
@@ -3047,7 +3274,7 @@ var index_default = {
             () => "(filename LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND image_aliases.alias LIKE ? ESCAPE '!'))"
           ).join(" AND ");
           const fileCondition = phrase ? fileWords : "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
-          const fileParameters = patterns.flatMap((pattern) => [pattern, pattern]);
+          const fileParameters = patterns.flatMap((pattern2) => [pattern2, pattern2]);
           if (!phrase) fileParameters.push(compactPattern, compactPattern);
           const rankName = (column) => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
           const rankParameters = [q, compact, compactPrefix, compactPattern];
@@ -3486,16 +3713,25 @@ var index_default = {
         } else {
           writes.push(db.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ?").bind(content, now, title));
         }
+        const humanIndex = writes.length;
         writes.push(recordPageChange(db, title, now, user.username, summary));
-        const [saved] = await db.batch(writes);
-        if (!saved.meta.changes) {
+        const { saved, updated_at, spellingBot } = await saveWithSpelling(
+          db,
+          writes,
+          humanIndex,
+          title,
+          content,
+          now,
+          body.createOnly ? null : originalTitle || title
+        );
+        if (!saved) {
           if (body.createOnly) return response({ error: "\uAC19\uC740 \uC81C\uBAA9\uC758 \uBB38\uC11C\uAC00 \uC774\uBBF8 \uC788\uC2B5\uB2C8\uB2E4." }, 409, cors);
           return response({ error: "\uC218\uC815\uD560 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." }, 404, cors);
         }
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
         if (user.isAdmin) await savePageLinkColors(env, title, extractedLinkColors, user.username);
-        return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at: now }, 200, cors);
+        return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at, spellingBot }, 200, cors);
       }
       if (url.pathname === "/api/edit-request" && request.method === "POST") {
         const authenticatedUser = contributor;
@@ -3548,7 +3784,8 @@ var index_default = {
         if (!editRequest || editRequest.status !== "pending") return response({ error: "\uB300\uAE30 \uC911\uC778 \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
         if (action === "reject") {
-          await env.DB.prepare("UPDATE edit_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?").bind(user.username, now, id).run();
+          const rejected = await env.DB.prepare("UPDATE edit_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'").bind(user.username, now, id).run();
+          if (!rejected.meta.changes) return response({ error: "\uC774\uBBF8 \uCC98\uB9AC\uB41C \uD3B8\uC9D1 \uC694\uCCAD\uC785\uB2C8\uB2E4." }, 409, cors);
           return response({ ok: true, id, status: "rejected" }, 200, cors);
         }
         const page = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE title = ?").bind(editRequest.page_title).first();
@@ -3557,16 +3794,17 @@ var index_default = {
           return response({ error: "\uC694\uCCAD\uC744 \uC81C\uCD9C\uD55C \uB4A4 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uBB38\uC11C \uAE30\uC900\uC73C\uB85C \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uB2E4\uC2DC \uC81C\uCD9C\uD574\uC57C \uD569\uB2C8\uB2E4." }, 409, cors);
         }
         await ensureRevisionSchema(env);
-        const [saved] = await env.DB.batch([
-          env.DB.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?").bind(editRequest.proposed_content, now, page.title, page.updated_at),
+        const { saved, updated_at, spellingBot } = await saveWithSpelling(env.DB, [
+          env.DB.prepare(`UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?
+            AND EXISTS (SELECT 1 FROM edit_requests WHERE id = ? AND status = 'pending')`).bind(editRequest.proposed_content, now, page.title, page.updated_at, id),
           recordPageChange(env.DB, page.title, now, user.username, "\uD3B8\uC9D1 \uC694\uCCAD #" + id + " \uC2B9\uC778: " + String(editRequest.summary || "").slice(0, 150)),
           env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ? WHERE id = ?
-            AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(user.username, now, id, page.title, now)
-        ]);
-        if (!saved.meta.changes) return response({ error: "\uC2B9\uC778 \uC911 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4." }, 409, cors);
+            AND status = 'pending' AND changes() = 1 AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(user.username, now, id, page.title, now)
+        ], 1, page.title, editRequest.proposed_content, now, page.title);
+        if (!saved) return response({ error: "\uC2B9\uC778 \uC911 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4." }, 409, cors);
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
-        return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at: now }, 200, cors);
+        return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at, spellingBot }, 200, cors);
       }
       if (url.pathname === "/api/upload" && request.method === "POST") {
         const authenticatedUser = contributor;

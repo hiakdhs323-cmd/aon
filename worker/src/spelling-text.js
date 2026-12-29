@@ -1,0 +1,120 @@
+// Walk the original source once. Unknown or unfinished markup is safer to leave
+// alone than to repair by guessing where its prose starts.
+export function mapPlainText(source, transform) {
+  const text = String(source ?? "");
+  const n = text.length;
+  const parts = [];
+  const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)[^\s<>{}\[\]|\x60"']+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
+  const directive = /#(?:redirect|넘겨주기|리다이렉트)(?=\s|$)/iy;
+  const tag = /<(\/?)(code|pre|nowiki|syntaxhighlight|source|script|style|math|textarea|kbd|samp|tt)(?=[\s/>])/ig;
+  const syntax = /(?:'{2,}|__|~~|--|\^\^|,,|[|=*>\r\n\]]+|&(?:#\d+|#x[\da-f]+|[a-z]+);)/iy;
+
+  function delimited(i, open, close) {
+    let depth = 1;
+    i += open.length;
+    while (i < n) {
+      if (text[i] === "\\") i += 2;
+      else if (open !== close && text.startsWith(open, i)) { depth++; i += open.length; }
+      else if (text.startsWith(close, i)) {
+        i += close.length;
+        if (!--depth) return i;
+      } else i++;
+    }
+    return n;
+  }
+
+  function fence(i) {
+    const mark = text[i];
+    let end = i + 1;
+    while (text[end] === mark) end++;
+    const size = end - i;
+    while (end < n) {
+      const start = text.indexOf(mark, end);
+      if (start === -1) return n;
+      end = start + 1;
+      while (text[end] === mark) end++;
+      if (end - start === size || (size >= 3 && end - start > size)) return end;
+    }
+    return n;
+  }
+
+  function tagEnd(i) {
+    let quote;
+    for (; i < n; i++) {
+      if (quote) { if (text[i] === quote) quote = null; }
+      else if (text[i] === '"' || text[i] === "'") quote = text[i];
+      else if (text[i] === ">") return i + 1;
+    }
+    return n;
+  }
+
+  function angle(i) {
+    if (text.startsWith("<!--", i)) {
+      const end = text.indexOf("-->", i + 4);
+      return end < 0 ? n : end + 3;
+    }
+    let end = tagEnd(i + 1);
+    tag.lastIndex = 0;
+    // Match only at the opening delimiter. Searching the rest of the page
+    // for each table attribute would make long tables quadratic.
+    const opening = tag.exec(text.slice(i, i + 18));
+    if (!opening || opening.index || opening[1] || text[end - 2] === "/") return end;
+    const name = opening[2].toLowerCase();
+    let depth = 1;
+    while (end < n) {
+      tag.lastIndex = end;
+      const next = tag.exec(text);
+      if (!next) break;
+      end = tagEnd(tag.lastIndex);
+      if (next[2].toLowerCase() !== name || text[end - 2] === "/") continue;
+      depth += next[1] ? -1 : 1;
+      if (!depth) return end;
+    }
+    return n;
+  }
+
+  function protectedEnd(i) {
+    const c = text[i];
+    if (c === "\\") return Math.min(n, i + 2);
+    if (c === "<") return angle(i);
+    if (c === "\x60" || text.startsWith("~~~", i)) return fence(i);
+    if (text.startsWith("{{{", i)) return delimited(i, "{{{", "}}}");
+    if (text.startsWith("{{", i)) return delimited(i, "{{", "}}");
+    if (brackets) return i;
+    if (c === "@") return delimited(i, "@", "@");
+    if (c === "#") {
+      directive.lastIndex = i;
+      if (text.startsWith("##", i) || directive.test(text)) {
+        while (i < n && text[i] !== "\n" && text[i] !== "\r") i++;
+        return i;
+      }
+    }
+    address.lastIndex = i;
+    return address.test(text) ? address.lastIndex : i;
+  }
+
+  function prose(start, end) {
+    if (end <= start) return;
+    const value = text.slice(start, end);
+    parts.push(/\S/.test(value) ? transform(value, start) : value);
+  }
+
+  let start = 0, brackets = 0;
+  for (let i = 0; i < n;) {
+    let end = protectedEnd(i);
+    if (end === i) {
+      if (text[i] === "[") { brackets++; end++; }
+      else if (brackets) { if (text[i] === "]") brackets--; end++; }
+      else {
+        syntax.lastIndex = i;
+        if (syntax.test(text)) end = syntax.lastIndex;
+        else { i++; continue; }
+      }
+    }
+    prose(start, i);
+    parts.push(text.slice(i, end));
+    i = start = end;
+  }
+  prose(start, n);
+  return parts.join("");
+}

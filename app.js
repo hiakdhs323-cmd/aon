@@ -3418,7 +3418,10 @@ async function loadEditRequests(push, confirmation = "") {
      try{
       const result=await api("/api/edit-request",{method:"PATCH",body:JSON.stringify({id:item.id,action:"accept"})});
       invalidateNamuDatabaseCache();
-      if (body.isConnected && requestId === pageNavigationSequence) await loadEditRequests(false, result.title + " 편집 요청 #" + item.id + "을 승인했습니다.");
+      if (body.isConnected && requestId === pageNavigationSequence) {
+        const note = result.spellingBot ? " " + spellingMessage(result.spellingBot) : "";
+        await loadEditRequests(false, result.title + " 편집 요청 #" + item.id + "을 승인했습니다." + note);
+      }
      }catch(error){status.textContent=error.message;reject.disabled=false;accept.disabled=false}
     });
     actions.append(reject,accept);card.append(actions);list.append(card);
@@ -4114,6 +4117,21 @@ $("editor-content").addEventListener("keydown", event => {
     }
   }
 });
+function spellingMessage({ count }) {
+  return "맞춤법 봇이 " + count.toLocaleString("ko-KR") + "곳을 교정했습니다.";
+}
+function showSpellingResult(title, correction) {
+  const message = $("message");
+  if (!correction || currentTitle !== title || currentRevisionId || $("document-view").hidden || message.hasChildNodes()) return;
+  const { originalId, revisionId } = correction;
+  message.append(spellingMessage(correction) + " ");
+  const original = addText(message, "a", "원문 보기");
+  original.href = historyRoute(title, {to: originalId, display: "render"});
+  message.append(" · ");
+  const diff = addText(message, "a", "교정 내역 비교");
+  diff.href = historyRoute(title, {from: originalId, to: revisionId, display: "source"});
+}
+
 $("editor-form").onsubmit = async event => {
   event.preventDefault();
   if (editorSavePending) return;
@@ -4142,7 +4160,7 @@ $("editor-form").onsubmit = async event => {
       $("message").textContent="편집 요청 #"+requestResult.id+"을 제출했습니다. 관리자가 검토한 뒤 반영합니다.";
       return;
     }
-    await api("/api/page", {
+    const saved = await api("/api/page", {
       method: "PUT",
       body: JSON.stringify({ title, originalTitle: editorIsNew ? "" : editorOriginalTitle, content, summary, createOnly: editorIsNew, consent: true })
     });
@@ -4151,7 +4169,11 @@ $("editor-form").onsubmit = async event => {
     sessionStorage.removeItem("aonwiki-draft");
     document.body.classList.remove("editor-active");
     history.replaceState(null, "", routeFor(title));
-    await loadPage(title, false);
+    const loading = loadPage(title, false);
+    const requestId = pageNavigationSequence;
+    await loading;
+    if (requestId === pageNavigationSequence) showSpellingResult(title, saved.spellingBot);
+    loadGlobalRail();
   } catch (error) {
     status.textContent = error.message;
   } finally {

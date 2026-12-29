@@ -1,5 +1,6 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { activeBlock, blockHistory, changeBlock } from "./blocks.js";
+import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
 
@@ -323,9 +324,43 @@ function preserveLiveRevision(db, title, summary) {
 // statement run in a single D1 batch, so a late save cannot mask a deletion.
 function recordPageChange(db, title, updatedAt, editor, summary) {
   return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
-    SELECT title, content, ?, updated_at, ? FROM pages WHERE title = ? AND updated_at = ?`)
+    SELECT title, content, ?, updated_at, ? FROM pages WHERE title = ? AND updated_at = ? AND changes() = 1`)
     .bind(editor, summary, title, updatedAt);
 }
+// Keep the contributor's exact submission, the optional correction and the
+// published page together. No follow-up task can race a newer edit or deletion.
+async function saveWithSpelling(db, writes, humanIndex, title, source, now, previousTitle) {
+  let correction = null;
+  if (mayNeedSpelling.test(source)) {
+    const prior = previousTitle
+      ? await db.prepare("SELECT content FROM pages WHERE title = ?").bind(previousTitle).first()
+      : null;
+    correction = correctSpelling(source, prior?.content);
+  }
+  // The history identifies a move by the time of the title alias. Give the
+  // bot a distinct timestamp and preserve the submitted timestamp on the move.
+  const updatedAt = correction ? new Date(Date.parse(now) + 1).toISOString() : now;
+  if (correction) {
+    writes.push(
+      db.prepare(`UPDATE pages SET content = ?, updated_at = ?
+        WHERE title = ? AND updated_at = ? AND content = ? AND changes() = 1`)
+        .bind(correction.content, updatedAt, title, now, source),
+      recordPageChange(db, title, updatedAt, SPELLING_BOT, "맞춤법·띄어쓰기 자동 교정 " + correction.count + "건")
+    );
+  }
+  const results = await db.batch(writes);
+  const applied = correction && results.at(-1).meta.changes;
+  return {
+    saved: results[0].meta.changes,
+    updated_at: applied ? updatedAt : now,
+    spellingBot: applied ? {
+      count: correction.count,
+      originalId: results[humanIndex].meta.last_row_id,
+      revisionId: results.at(-1).meta.last_row_id
+    } : null
+  };
+}
+
 async function ensurePageProtectionSchema(env) {
   if (!pageProtectionSchemaReady) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS page_protections (title TEXT PRIMARY KEY NOT NULL, level TEXT NOT NULL CHECK(level IN ('registered','admin')), reason TEXT NOT NULL DEFAULT '', protected_by TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
@@ -3097,16 +3132,19 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
             .bind(content, now, title));
         }
 
+        const humanIndex = writes.length;
         writes.push(recordPageChange(db, title, now, user.username, summary));
-        const [saved] = await db.batch(writes);
-        if (!saved.meta.changes) {
+        const { saved, updated_at, spellingBot } = await saveWithSpelling(
+          db, writes, humanIndex, title, content, now, body.createOnly ? null : originalTitle || title
+        );
+        if (!saved) {
           if (body.createOnly) return response({ error: "같은 제목의 문서가 이미 있습니다." }, 409, cors);
           return response({ error: "수정할 문서를 찾을 수 없습니다. 새로고침 후 다시 시도하세요." }, 404, cors);
         }
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
         if (user.isAdmin) await savePageLinkColors(env, title, extractedLinkColors, user.username);
-        return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at: now }, 200, cors);
+        return response({ ok: true, title, previous_title: originalTitle && originalTitle !== title ? originalTitle : null, updated_at, spellingBot }, 200, cors);
       }
       if (url.pathname === "/api/edit-request" && request.method === "POST") {
         const authenticatedUser = contributor;
@@ -3159,8 +3197,9 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         if (!editRequest || editRequest.status !== "pending") return response({ error: "대기 중인 편집 요청을 찾을 수 없습니다." }, 404, cors);
         const now = new Date().toISOString();
         if (action === "reject") {
-          await env.DB.prepare("UPDATE edit_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?")
+          const rejected = await env.DB.prepare("UPDATE edit_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'")
             .bind(user.username, now, id).run();
+          if (!rejected.meta.changes) return response({ error: "이미 처리된 편집 요청입니다." }, 409, cors);
           return response({ ok: true, id, status: "rejected" }, 200, cors);
         }
         const page = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE title = ?").bind(editRequest.page_title).first();
@@ -3169,18 +3208,19 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
           return response({ error: "요청을 제출한 뒤 문서가 변경되었습니다. 최신 문서 기준으로 편집 요청을 다시 제출해야 합니다." }, 409, cors);
         }
         await ensureRevisionSchema(env);
-        const [saved] = await env.DB.batch([
-          env.DB.prepare("UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?")
-            .bind(editRequest.proposed_content, now, page.title, page.updated_at),
+        const { saved, updated_at, spellingBot } = await saveWithSpelling(env.DB, [
+          env.DB.prepare(`UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?
+            AND EXISTS (SELECT 1 FROM edit_requests WHERE id = ? AND status = 'pending')`)
+            .bind(editRequest.proposed_content, now, page.title, page.updated_at, id),
           recordPageChange(env.DB, page.title, now, user.username, "편집 요청 #" + id + " 승인: " + String(editRequest.summary || "").slice(0, 150)),
           env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ? WHERE id = ?
-            AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`)
+            AND status = 'pending' AND changes() = 1 AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`)
             .bind(user.username, now, id, page.title, now)
-        ]);
-        if (!saved.meta.changes) return response({ error: "승인 중 문서가 변경되었습니다." }, 409, cors);
+        ], 1, page.title, editRequest.proposed_content, now, page.title);
+        if (!saved) return response({ error: "승인 중 문서가 변경되었습니다." }, 409, cors);
         invalidateNamuServerIndexes();
         await clearPersistentNamuRenderCache(env);
-        return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at: now }, 200, cors);
+        return response({ ok: true, id, title: editRequest.page_title, status: "accepted", updated_at, spellingBot }, 200, cors);
       }
       if (url.pathname === "/api/upload" && request.method === "POST") {
         const authenticatedUser = contributor;

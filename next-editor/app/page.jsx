@@ -102,6 +102,7 @@ function PublishPanel() {
         </label>
         <p id="editor-ip-warning" className="editor-ip-warning" hidden></p>
         <p id="editor-login-note" className="editor-login-note" hidden></p>
+        <p id="editor-spelling-note">맞춤법 봇이 수정한 줄에서 오류를 찾으면 원문 다음에 교정판을 남깁니다.</p>
       </div>
       <p id="editor-status" className="editor-status" role="status"></p>
       <div className="editor-actions">

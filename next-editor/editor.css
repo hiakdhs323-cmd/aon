@@ -227,7 +227,7 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
   margin: 0 4px 0 0 !important; vertical-align: -1px; appearance: auto;
   accent-color: var(--ui-primary); cursor: pointer;
 }
-#editor-view :is(#editor-terms,#editor-ip-warning,#editor-login-note,#editor-status,#editor-save-note) {
+#editor-view :is(#editor-terms,#editor-ip-warning,#editor-login-note,#editor-spelling-note,#editor-status,#editor-save-note) {
   margin: 8px 0 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important;
   color: var(--wiki-text) !important; font: 400 .9rem/1.55 var(--ui-font) !important; overflow-wrap: anywhere;
 }
