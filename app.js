@@ -5540,7 +5540,7 @@ const NAMU_HIGHLIGHT_COLOR_NAMES = new Set((
 ).split(/\s+/));
 
 function highlightNamuColorValue(value,interactivePicker=true) {
- const raw=String(value||"").trim(),lower=raw.toLowerCase();
+ const raw=String(value??""),lower=raw.toLowerCase();
  const validHex=/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw);
  const validFunction=/^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(\s*[\d.%\s,+\/-]+\)$/i.test(raw);
  if(!validHex&&!validFunction&&!NAMU_HIGHLIGHT_COLOR_NAMES.has(lower))return escapeHighlightText(raw);
@@ -5565,7 +5565,7 @@ function highlightNamuSyntaxToken(value) {
  const token=String(value);
  let kind="punctuation";
  if(token.startsWith("{{{")||token.startsWith("}}}"))kind="macro";
- else if(token==="[["||token==="]]"||token.startsWith("[include(")||token.startsWith("[anchor("))kind="link";
+ else if(token==="[["||token==="]]"||/^\[(?:include|anchor)\(/i.test(token))kind="link";
  else if(token==="[*"||token==="[^")kind="footnote";
  else if(token==="||"||token==="|")kind="table";
  else if(token==="''"||token==="'''"||token==="__"||token==="~~"||token==="--"||token==="^^"||token===",," )kind="format";
@@ -5596,7 +5596,7 @@ function highlightNamuPlainText(value,cssMode=false,interactivePicker=true) {
   const token=match[0],lower=token.toLowerCase();
   if(token.startsWith("#")||/^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(/i.test(token)||NAMU_HIGHLIGHT_COLOR_NAMES.has(lower)){
    output+=highlightNamuColorValue(token,interactivePicker);
-  }else if(token==="!important"){
+  }else if(lower==="!important"){
    output+='<span class="mk-css-important">'+escapeHighlightText(token)+'</span>';
   }else if(/^-?\d/.test(token)){
    output+='<span class="mk-number">'+escapeHighlightText(token)+'</span>';
@@ -5633,12 +5633,13 @@ function highlightNamuAttributeText(value) {
   output+=highlightNamuPlainText(text.slice(last,match.index));
   if(match[1]){
    const name=match[1],rawValue=match[3],quote=(rawValue[0]==='"'||rawValue[0]==="'")?rawValue[0]:"";
-   const inner=quote?rawValue.slice(1,-1):rawValue;
+   const closed=quote&&rawValue.length>1&&rawValue.endsWith(quote);
+   const inner=quote?rawValue.slice(1,closed?-1:undefined):rawValue;
    const attributeKind=/^(?:bgcolor|color|bordercolor)$/i.test(name)?"mk-attribute-color":/^(?:width|height|align|textalign|tablewidth|tableheight|tablealign|rowheight)$/i.test(name)?"mk-attribute-layout":name.toLowerCase()==="style"?"mk-attribute-style":/^(?:class|id)$/i.test(name)?"mk-attribute-identity":"mk-attribute-name";
    output+='<span class="mk-attribute-name '+attributeKind+'">'+escapeHighlightText(name)+'</span>'+escapeHighlightText(match[2]);
    if(quote)output+=syntaxQuote(quote);
    output+=name.toLowerCase()==="style"?highlightNamuCssFragment(inner):highlightNamuPlainText(inner,/^(?:color|bgcolor|background|bordercolor)$/i.test(name));
-   if(quote)output+=syntaxQuote(quote);
+   if(closed)output+=syntaxQuote(quote);
   }else{
    output+='<span class="mk-attribute-value">'+highlightNamuPlainText(match[4]||"")+'</span>';
   }
@@ -5663,6 +5664,8 @@ function highlightNamuTagToken(token,syntax) {
 function highlightNamuInline(line) {
  const syntax=highlightNamuSyntaxToken;
  const content=value=>'<span class="mk-content">'+highlightNamuPlainText(value)+'</span>';
+ // A lone opening marker also ends with itself. Only paint a separate closing marker.
+ const hasCloser=(token,marker)=>token.length>=2*marker.length&&token.endsWith(marker);
  // Tokens accept unfinished input too, so syntax is coloured while the author is typing.
  const tokenPattern=/(\[include\([^\]\n]*?(?:\)\]?|$)|\[\[(?:분류|category):[^\]\n]*(?:\]\]|$)|\[\[(?:파일|file):[^\]\n]*(?:\]\]|$)|\[\[[^\]\n]*(?:\]\]|$)|\[\*[^\]\n]*(?:\]|$)|\[\^[^\]\n]*(?:\]|$)|\[https?:\/\/[^\]\n]*(?:\]|$)|\[(?:youtube|nicovideo|navertv|kakaotv|vimeo|instagram|twitter|tiktok|facebook|ruby|age|dday|math)\([^\]\n]*?(?:\)\]?|$)|\[anchor\([^\]\n]*?(?:\)\]?|$)|\[(?:목차|각주|br|date|datetime|time|clearfix|pagecount|toc)(?:\([^\]\n]*?\)?)?\]?|\{\{\{#![^\n]*|\{\{\{(?:\+|-)[1-6][^\n]*?(?:\}\}\}|$)|\{\{\{#[^\n]*?(?:\}\}\}|$)|\{\{\{[^\n]*?(?:\}\}\}|$)|<(?:\/?[a-z][a-z0-9_-]*(?:=[^>\n]*|\s+[^>\n]*)?|[():]|(?:\^|v)?\|[0-9]+|-?[0-9]+)>|'''[^'\n]*(?:'''|$)|''[^'\n]*(?:''|$)|__.*?(?:__|$)|~~.*?(?:~~|$)|--.*?(?:--|$)|\^\^.*?(?:\^\^|$)|,,.*?(?:,,|$)|\x60[^\x60\n]*(?:\x60|$)|\[\/?(?:table|tr|th|td)(?:\([^\]\n]*\)|=\d+)?\]|\|\||https?:\/\/[^\s<>\]]+|#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b|(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(\s*[\d.%\s,+\/-]+\))/gi;
  const text=String(line);
@@ -5671,22 +5674,22 @@ function highlightNamuInline(line) {
   output+=highlightNamuPlainText(text.slice(last,match.index));
   const token=match[0];
   if(token.startsWith("'''")){
-   const closed=token.endsWith("'''");
+   const closed=hasCloser(token,"'''");
    output+=syntax("'''")+'<strong class="mk-bold-text">'+content(token.slice(3,closed?-3:undefined))+'</strong>'+(closed?syntax("'''"):"");
   }else if(token.startsWith("''")){
-   const closed=token.endsWith("''");
+   const closed=hasCloser(token,"''");
    output+=syntax("''")+'<em class="mk-italic-text">'+content(token.slice(2,closed?-2:undefined))+'</em>'+(closed?syntax("''"):"");
   }else if(token.startsWith("__")){
-   const closed=token.endsWith("__");
+   const closed=hasCloser(token,"__");
    output+=syntax("__")+'<span class="mk-underline-text">'+content(token.slice(2,closed?-2:undefined))+'</span>'+(closed?syntax("__"):"");
   }else if(token.startsWith("~~")||token.startsWith("--")){
-   const marker=token.startsWith("~~")?"~~":"--",closed=token.endsWith(marker);
+   const marker=token.startsWith("~~")?"~~":"--",closed=hasCloser(token,marker);
    output+=syntax(marker)+'<del class="mk-strike-text">'+content(token.slice(2,closed?-2:undefined))+'</del>'+(closed?syntax(marker):"");
   }else if(token.startsWith("^^")){
-   const closed=token.endsWith("^^");
+   const closed=hasCloser(token,"^^");
    output+=syntax("^^")+'<sup class="mk-script-text">'+content(token.slice(2,closed?-2:undefined))+'</sup>'+(closed?syntax("^^"):"");
   }else if(token.startsWith(",,")){
-   const closed=token.endsWith(",,");
+   const closed=hasCloser(token,",,");
    output+=syntax(",,")+'<sub class="mk-script-text">'+content(token.slice(2,closed?-2:undefined))+'</sub>'+(closed?syntax(",,"):"");
   }else if(token.startsWith("[[")&&/^\[\[(?:분류|category):/i.test(token)){
    const closed=token.endsWith("]]"),inner=token.slice(2,closed?-2:undefined),colon=inner.indexOf(":");
@@ -5709,20 +5712,20 @@ function highlightNamuInline(line) {
   }else if(token.startsWith("[*")||token.startsWith("[^")){
    output+='<span class="mk-footnote-token">'+escapeHighlightText(token)+'</span>';
   }else if(/^\[https?:\/\//i.test(token)){
-   const closed=token.endsWith("]"),inner=token.slice(1,closed?-1:undefined),pipe=inner.indexOf("|"),separator=pipe>=0?pipe:inner.search(/\s/);
-   const url=separator>=0?inner.slice(0,separator):inner,label=separator>=0?inner.slice(separator+(pipe>=0?1:0)).trim():"";
+   const closed=token.endsWith("]"),inner=token.slice(1,closed?-1:undefined),separator=inner.search(/[|\s]/);
+   const url=separator>=0?inner.slice(0,separator):inner;
    output+=syntax("[")+'<span class="mk-external-url">'+escapeHighlightText(url)+'</span>'+
-    (label?syntax(pipe>=0?"|":" ")+content(label):"")+(closed?syntax("]"):"");
+    (separator>=0?syntax(inner[separator])+content(inner.slice(separator+1)):"")+(closed?syntax("]"):"");
   }else if(/^https?:\/\//i.test(token)){
    output+='<span class="mk-external-url">'+escapeHighlightText(token)+'</span>';
   }else if(/^\[include\(/i.test(token)){
    const hasSquare=token.endsWith(")]"),hasParen=hasSquare||token.endsWith(")");
    const inner=token.slice(9,hasSquare?-2:hasParen?-1:undefined),comma=inner.indexOf(",");
-   output+=syntax("[include(")+'<span class="mk-include-target">'+escapeHighlightText(comma>=0?inner.slice(0,comma):inner)+'</span>'+
+   output+=syntax(token.slice(0,9))+'<span class="mk-include-target">'+escapeHighlightText(comma>=0?inner.slice(0,comma):inner)+'</span>'+
     (comma>=0?syntax(",")+highlightNamuAttributeText(inner.slice(comma+1)):"")+(hasParen?syntax(")"):"")+(hasSquare?syntax("]"):"");
   }else if(/^\[anchor\(/i.test(token)){
    const hasSquare=token.endsWith(")]"),hasParen=hasSquare||token.endsWith(")");
-   output+=syntax("[anchor(")+'<span class="mk-anchor-target">'+highlightNamuInline(token.slice(8,hasSquare?-2:hasParen?-1:undefined))+'</span>'+
+   output+=syntax(token.slice(0,8))+'<span class="mk-anchor-target">'+highlightNamuInline(token.slice(8,hasSquare?-2:hasParen?-1:undefined))+'</span>'+
     (hasParen?syntax(")"):"")+(hasSquare?syntax("]"):"");
   }else if(/^\[(?:목차|각주|br|date|datetime|time|clearfix|pagecount|toc)/i.test(token)){
    const closed=token.endsWith("]"),inner=token.slice(1,closed?-1:undefined),open=inner.indexOf("(");
@@ -5749,10 +5752,11 @@ function highlightNamuInline(line) {
    }else output+=syntax(token);
   }else if(/^\{\{\{#/.test(token)){
    const macro=token.match(/^(\{\{\{)(#[^,\s}]+)(?:,([^,\s}]+))?(\s+)([\s\S]*)$/);
+   const closed=token.endsWith("}}}");
    if(macro){
-    const closed=macro[5].endsWith("}}}");
-    output+=syntax(macro[1])+highlightNamuColorValue(macro[2])+(macro[3]?syntax(",")+highlightNamuColorValue(macro[3]):"")+syntax(macro[4])+content(macro[5].slice(0,closed?-3:undefined))+(closed?syntax("}}}"):"");
-   }else output+=syntax("{{{")+highlightNamuPlainText(token.slice(3,token.endsWith("}}}")?-3:undefined),true,false);
+    output+=syntax(macro[1])+highlightNamuColorValue(macro[2])+(macro[3]?syntax(",")+highlightNamuColorValue(macro[3]):"")+syntax(macro[4])+content(macro[5].slice(0,closed?-3:undefined));
+   }else output+=syntax("{{{")+highlightNamuPlainText(token.slice(3,closed?-3:undefined),true,false);
+   if(closed)output+=syntax("}}}");
   }else if(token.startsWith("{{{")){
    const closed=token.endsWith("}}}");
    output+=syntax("{{{")+'<span class="mk-inline-code">'+highlightNamuPlainText(token.slice(3,closed?-3:undefined),true,false)+'</span>'+(closed?syntax("}}}"):"");
@@ -5773,7 +5777,8 @@ function highlightNamuInline(line) {
 function highlightNamuLine(line,insideCode) {
  const text=String(line||"");
  const syntax=highlightNamuSyntaxToken;
- if(text.trim()==="}}}")return syntax(text.trim());
+ const closing=text.match(/^(\s*)\}\}\}(\s*)$/);
+ if(closing)return escapeHighlightText(closing[1])+syntax("}}}")+escapeHighlightText(closing[2]);
  if(insideCode)return '<span class="mk-code-line">'+highlightNamuPlainText(text,true,false)+'</span>';
  const heading=text.match(/^(\s*)(={2,6})(?!\=)([\s\S]*)$/);
  if(heading){
@@ -6126,11 +6131,10 @@ function updateEditorHighlight({immediate=false}={}) {
   const field = $("editor-content"), code = $("editor-highlight-code"), pre = $("editor-highlight");
   if (!field || !code || !pre) return;
   bindNamuInlineColorPickers(code,field);
-  const syncScroll = () => {
-    pre.scrollTop = field.scrollTop;
-    pre.scrollLeft = field.scrollLeft;
-  };
   const paint = () => {
+    // The browser scrolls the textarea to the caret before the highlighted
+    // lines grow. Keep that offset in the outer pane when the field resizes.
+    const overflow = !immediate && document.activeElement === field ? field.scrollTop : 0;
     const value = field.value;
     code.innerHTML = renderEditorHighlightLines(value);
     markEditorLine();
@@ -6141,14 +6145,11 @@ function updateEditorHighlight({immediate=false}={}) {
       wrap.style.setProperty("--digits", String(Math.max(2, String(code.childElementCount).length)));
       wrap.classList.add("highlight-active");
     }
-    syncScroll();
     bindNamuInlineColorPickers(code,field)();
+    if (overflow > 0) $("editor-code-pane").scrollTop += overflow;
   };
   if (!immediate) {
-    if (editorHighlightSource === field.value) {
-      syncScroll();
-      return;
-    }
+    if (editorHighlightSource === field.value) return;
     if (editorHighlightFrame) return;
     editorHighlightFrame = requestAnimationFrame(() => {
       editorHighlightFrame = 0;
@@ -6159,10 +6160,6 @@ function updateEditorHighlight({immediate=false}={}) {
   resetEditorHighlightState();
   paint();
 }
-$("editor-content").addEventListener("scroll", () => {
-  const pre = $("editor-highlight");
-  if (pre) { pre.scrollTop = $("editor-content").scrollTop; pre.scrollLeft = $("editor-content").scrollLeft; }
-});
 $("editor-content").addEventListener("compositionend", updateEditorHighlight);
 
 function insertEditorMarkup(kind){

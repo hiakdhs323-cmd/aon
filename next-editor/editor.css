@@ -151,6 +151,10 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-code-wrap { --gutter: max(var(--gutter-min), calc(16px + 9px * var(--digits, 2))); }
 #editor-view #editor-highlight-code { position: static; }
 #editor-view .editor-source-line { display: block; min-height: var(--line-height); }
+/* Keep the highlighted layer on the textarea's line grid, including when
+   headings and super/subscripts wrap. Only the outer source line reserves height. */
+#editor-view #editor-highlight .mk-heading-line { min-height: 0; }
+#editor-view #editor-highlight .mk-script-text { display: inline !important; }
 #editor-view .editor-source-line::before {
   content: attr(data-line); position: absolute; left: 0;
   box-sizing: border-box; width: var(--gutter); padding-right: 17px;

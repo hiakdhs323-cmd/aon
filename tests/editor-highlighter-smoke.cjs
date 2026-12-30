@@ -89,7 +89,11 @@ assert.doesNotMatch(app, /resizeEditorSourcePane|editorSourceResizeFrame|field\.
 assert.match(css, /body\.editor-active #editor-highlight\s*\{[^}]*position:relative!important;[\s\S]*?height:auto!important;[\s\S]*?overflow:visible!important/s, "highlighted text must determine the complete editor height in normal flow");
 assert.match(css, /body\.editor-active #editor-content\s*\{[^}]*position:absolute!important;[\s\S]*?inset:0!important;[\s\S]*?height:100%!important/s, "the textarea must overlay the complete intrinsic-height source");
 assert.match(css, /body\.editor-active #editor-highlight code,\s*body\.editor-active #editor-highlight code \*\s*\{[^}]*font:inherit!important;[^}]*font-weight:400!important;[^}]*font-style:normal!important;[^}]*line-height:inherit!important;/s, "all syntax tokens must inherit the input's exact font and line metrics");
-assert.ok(css.includes("height:auto;\n  min-height:1.6em;") && css.includes("#editor-highlight code .mk-heading-line::before"), "heading separators must not add height to the source line");
+const editorCss = fs.readFileSync("next-editor/editor.css", "utf8");
+assert.match(editorCss, /#editor-view #editor-highlight \.mk-heading-line\s*\{[^}]*min-height:\s*0;/,
+  "a nested heading must not grow taller than the textarea line");
+assert.match(editorCss, /#editor-view #editor-highlight \.mk-script-text\s*\{[^}]*display:\s*inline\s*!important;/,
+  "super/subscripts must wrap at the same characters as the textarea");
 assert.match(css, /#editor-highlight code \.mk-heading-line::before[\s\S]*?position:absolute;[\s\S]*?border-top:1px solid/s, "the heading separator must be painted without affecting text layout");
 
 const lines = value => [...h.renderEditorHighlightLines(value).matchAll(/<span class="editor-source-line" data-line="(\d+)">/g)].map(m => Number(m[1]));
@@ -136,3 +140,29 @@ assert.match(css, /body\.editor-active #editor-content\s*\{[^}]*position:absolut
 assert.match(css, /body\.editor-active #editor-highlight code \.mk-bold-text[\s\S]*?font-weight:400!important|body\.editor-active #editor-highlight code \*\s*\{[^}]*font-weight:400!important/s, "bold tokens must not change character advance");
 assert.match(css, /body\.editor-active #editor-highlight code \.mk-italic-text[\s\S]*?font-style:normal!important|body\.editor-active #editor-highlight code \*\s*\{[^}]*font-style:normal!important/s, "italic tokens must not change character advance");
 assert.doesNotMatch(app, /resizeEditorSourcePane|editorSourceResizeFrame/, "JS must not force a potentially incorrect editor height");
+
+// The transparent textarea places the caret using the original text, even mid-token.
+function highlightedText(source, insideCode = false) {
+  const entities = {amp:"&", lt:"<", gt:">", quot:'"', "#39":"'"};
+  return h.highlightNamuLine(source, insideCode).replace(/<[^>]*>/g, "")
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_, key) => entities[key]);
+}
+const typingExamples = [
+  ...["''", "'''", "__", "~~", "--", "^^", ",,"].map(marker => marker + "한글" + marker),
+  "\t   }}}  ", "[https://example.org|]", "[HTTPS://example.org   이름 \t ]",
+  "[https://example.org\t표시 |  ]", "[https://example.org|   표시  ]",
+  "{{{#F0B}}}", "{{{#aBC123,#Def 색상}}}", "{{{#}}}", "{{{#red}}}",
+  "[InClUdE(틀:문서,값=예시)]", "[ANCHOR(한글)]", "[[문서|__링크__]]",
+  '{{{#!wiki style="color: #ABC !IMPORTANT;"', "{{{#!wiki class='한글'",
+  '<span title="a & b">글</span>', "[[파일:A|width='20px']]", "&amp; < > ' \""
+];
+for (const example of typingExamples) {
+  for (let i = 1; i <= example.length; i++) {
+    const source = example.slice(0, i);
+    assert.equal(highlightedText(source), source, "the overlay must preserve " + JSON.stringify(source));
+  }
+}
+assert.equal(highlightedText("  }}}\t", true), "  }}}\t");
+assert.match(h.highlightNamuInline("[INCLUDE(문서)]"), /mk-syntax-link/);
+assert.match(h.highlightNamuInline("[Anchor(문단)]"), /mk-syntax-link/);
+assert.match(h.highlightNamuLine("  }}}  ", false), /mk-syntax-macro/);
