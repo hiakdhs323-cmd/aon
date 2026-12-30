@@ -131,7 +131,8 @@ async function test() {
     await api("page" + query, actor, "DELETE", undefined, 400);
   }
   assert.equal((await read()).content, first);
-  assert.equal((await history(member)).total, 1);
+  assert.equal((await history(member)).total, 2);
+  assert.equal((await history(member)).revisions[0].acl_change.permission, "edit");
   await save(master, "관리자 직접 편집", { originalTitle: title });
 
   // A proposal may be filed, but only an administrator can publish it.
@@ -143,7 +144,7 @@ async function test() {
   assert.equal((await accept(admin)).spellingBot, null);
   assert.equal((await read()).content, proposed);
   await restore(admin, original.id);
-  assert.deepEqual((await history(guest)).revisions.map(row => row.content), [first, proposed, "관리자 직접 편집", first]);
+  assert.deepEqual((await history(guest)).revisions.map(row => row.content), [first, proposed, "관리자 직접 편집", first, first]);
   await api("admin/roles", master, "POST", { username: "운영담당", action: "revoke" });
   await save(admin, "회수 후 수정", {}, 403);
   assert.equal((await read(admin)).canEdit, false);

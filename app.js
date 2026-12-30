@@ -1638,7 +1638,7 @@ function appendActivityTime(row, value, relative = false) {
     time.textContent = unit ? Math.floor(age / unit[0]) + unit[1] + " 전" : "방금 전";
   }
 }
-const changeTypes = [["all", "전체"], ["new", "새 문서"], ["move", "이동"], ["delete", "삭제"], ["restore", "되돌림"], ["edit", "수정"]];
+const changeTypes = [["all", "전체"], ["new", "새 문서"], ["move", "이동"], ["delete", "삭제"], ["restore", "되돌림"], ["edit", "수정"], ["acl", "ACL 변경"]];
 function recentRoute(type, editor) {
   const params = new URLSearchParams();
   if (type !== "all") params.set("type", type);
@@ -1662,7 +1662,7 @@ function appendChange(list, change, type) {
   }
   main.append(line);
   const summary = change.summary || "";
-  const note = change.moved_from ? change.moved_from + "에서 이동" :
+  const note = change.change_type === "acl" ? "" : change.moved_from ? change.moved_from + "에서 이동" :
     change.previous_id === null && !/^새 문서/.test(summary) ? "새 문서" : "";
   if (summary || note) {
     const detail = addText(main, "div", summary);
@@ -2138,6 +2138,7 @@ const aclPermissions = {
 };
 const aclConditions = {
   everyone:"아무나", member:"로그인된 사용자", anonymous:"비로그인 사용자", admin:"관리자",
+  self:"문서 제목과 사용자 이름이 일치", member15:"가입한 지 15일 지난 사용자",
   user:"사용자", ip:"IP", geoip:"geoip", blocked:"aclgroup:차단된 사용자"
 };
 const aclActions = {allow:"허용", deny:"거부", namespace:"이름공간ACL 실행"};
@@ -2156,9 +2157,15 @@ function aclLink(host, title, scope, permission, label) {
   };
   return link;
 }
-function aclForm(panel, scope, addRule) {
+function aclConditionText(rule, canManage) {
+  const value = rule.condition === "ip" && !canManage ? "비공개" : rule.value;
+  return aclConditions[rule.condition] + (value ? ":" + value : "") + (rule.negated ? " (불일치)" : "");
+}
+function aclForm(panel, scope, managed, save) {
   const form = addText(panel, "form", "");
   form.className = "acl-form";
+  const mode = addText(form, "strong", "");
+  mode.className = "acl-mode";
   function control(text, name, options, type = "text") {
     const label = addText(form, "label", text);
     const el = addText(label, options ? "select" : "input", "");
@@ -2170,13 +2177,26 @@ function aclForm(panel, scope, addRule) {
   }
   const condition = control("조건", "condition", aclConditions);
   const value = control("대상", "value");
+  const match = control("적용 대상", "match", {include:"조건 일치", exclude:"조건 불일치"});
   const action = control("동작", "action", scope === "document" ? aclActions : {allow:"허용",deny:"거부"});
   const duration = control("만료", "duration", {0:"영구", 3600:"1시간", 86400:"1일", 259200:"3일", 604800:"7일", 2592000:"30일", custom:"직접 지정"});
   const end = control("만료 시각", "expiry", null, "datetime-local");
+  end.step = "1";
+  const position = control("순서", "position", null, "number");
+  position.min = "1";
+  const reason = control("변경 사유 (선택)", "reason");
+  reason.maxLength = 150;
+  reason.autocomplete = "off";
+  reason.placeholder = "150자 이내";
+  const visibility = scope === "document" ? "문서 역사에 공개됩니다." : "이름공간 ACL 변경 내역에 기록됩니다.";
+  const hint = addText(reason.parentElement, "small", "순서 변경·삭제를 포함한 모든 변경 사유는 " + visibility + " 개인정보를 입력하지 마세요.");
+  hint.id = "acl-reason-hint";
+  reason.setAttribute("aria-describedby", hint.id);
   const submit = addText(form, "button", "");
   submit.type = "submit";
   submit.className = "button button-primary";
-  setAonIconLabel(submit, "plus", "추가");
+  const cancel = addText(form, "button", "취소");
+  cancel.type = "button";
   function toggle(el, visible) {
     el.parentElement.hidden = !visible;
     el.required = visible;
@@ -2185,16 +2205,127 @@ function aclForm(panel, scope, addRule) {
   condition.onchange = () => {
     value.value = "";
     value.placeholder = {user:"사용자 이름", ip:"IP 주소", geoip:"국가 코드 (KR)"}[condition.value] || "";
+    value.maxLength = condition.value === "geoip" ? 2 : 64;
     toggle(value, !!value.placeholder);
   };
-  duration.onchange = () => toggle(end, duration.value === "custom");
-  condition.onchange();
-  duration.onchange();
+  duration.onchange = () => {
+    end.setCustomValidity("");
+    toggle(end, duration.value === "custom");
+  };
+  end.oninput = () => end.setCustomValidity("");
+  let editing = -1, selectedRow;
+  function select(index = -1, row) {
+    selectedRow?.classList.remove("acl-editing");
+    selectedRow = row;
+    selectedRow?.classList.add("acl-editing");
+    editing = index;
+    const rule = managed[index];
+    mode.textContent = rule ? row.rowIndex + "번 규칙 편집" : "규칙 추가";
+    condition.value = rule?.condition || "everyone";
+    condition.onchange();
+    value.value = rule?.value || "";
+    match.value = rule?.negated ? "exclude" : "include";
+    action.value = rule?.action || "allow";
+    duration.value = rule?.expiresAt ? "custom" : "0";
+    end.value = rule?.expiresAt ? discussionDate(rule.expiresAt).replace(" ", "T") : "";
+    duration.onchange();
+    position.max = String(managed.length + (rule ? 0 : 1));
+    position.value = rule ? String(index + 1) : position.max;
+    toggle(position, Number(position.max) > 1);
+    cancel.hidden = !rule;
+    setAonIconLabel(submit, rule ? "save" : "plus", rule ? "저장" : "추가");
+  }
+  select();
+  cancel.onclick = () => {
+    const button = selectedRow?.querySelector("button");
+    select();
+    reason.value = "";
+    button?.focus();
+  };
   form.onsubmit = event => {
     event.preventDefault();
     const expires = duration.value === "custom" ? new Date(end.value)
       : Number(duration.value) ? new Date(Date.now() + Number(duration.value) * 1000) : null;
-    addRule({condition:condition.value, value:value.value.trim(), action:action.value, expiresAt:expires?.toISOString() || null});
+    if (expires && !(expires.getTime() > Date.now())) {
+      end.setCustomValidity("현재보다 나중인 만료 시각을 입력하세요.");
+      end.reportValidity();
+      return;
+    }
+    const old = managed[editing];
+    const unchanged = old?.expiresAt && duration.value === "custom" && discussionDate(old.expiresAt) === discussionDate(expires);
+    const expiresAt = unchanged ? old.expiresAt : expires?.toISOString() || null;
+    const next = managed.slice();
+    if (old) next.splice(editing, 1);
+    next.splice(Number(position.value) - 1, 0, {condition:condition.value, value:value.value.trim(), action:action.value,
+      expiresAt, ...(match.value === "exclude" ? {negated:true} : {})});
+    save(next, old ? selectedRow.rowIndex + "번 규칙을 수정할까요?" : "규칙을 추가할까요?");
+  };
+  return {reason, edit(index, row) {
+    select(index, row);
+    condition.focus();
+  }};
+}
+function aclChangeLog(panel, data) {
+  if (!data.canManage || !data.log?.length) return;
+  const {title, scope, permission} = data;
+  const log = addText(panel, "details", "");
+  log.className = "acl-log";
+  addText(log, "summary", "ACL 변경 내역");
+  const list = addText(log, "ul", "");
+  const more = addText(log, "button", "더보기");
+  more.type = "button";
+  const status = addText(log, "p", "");
+  status.className = "acl-status";
+  status.setAttribute("role", "status");
+  let before, remaining = [];
+  function snapshot(host, label, rules) {
+    addText(host, "strong", label);
+    if (!rules.length) {
+      addText(host, "div", scope === "document" ? "문서 규칙 없음" : "기본 규칙 적용");
+      return;
+    }
+    const items = addText(host, "ol", "");
+    for (const rule of rules) addText(items, "li", aclConditionText(rule, true) + " · " + aclActions[rule.action] +
+      " · " + (rule.expiresAt ? discussionDate(rule.expiresAt) : "영구"));
+  }
+  function append(page) {
+    // The final page can also include older records without pagination IDs.
+    remaining = page.log.slice(30);
+    for (const change of page.log.slice(0, 30)) {
+      const item = addText(list, "li", "");
+      const version = change.version != null ? " · v" + change.version : "";
+      item.append(discussionDate(change.at) + " · " + change.user + version + " · " +
+        (change.count ? "규칙 " + change.count + "개" : "기본값 복원"));
+      if (change.summary) addText(item, "div", change.summary);
+      if (change.reason) addText(item, "div", "사유 · " + change.reason);
+      if (Array.isArray(change.before) && Array.isArray(change.after)) {
+        const details = addText(item, "details", "");
+        addText(details, "summary", "변경 전후 보기");
+        details.addEventListener("toggle", () => {
+          snapshot(details, "변경 전", change.before);
+          snapshot(details, "변경 후", change.after);
+        }, {once:true});
+      }
+    }
+    before = page.hasMore ? page.log.at(-1)?.id : null;
+    more.hidden = before == null && !remaining.length;
+  }
+  append(data);
+  more.onclick = async () => {
+    if (remaining.length) return append({log:remaining});
+    more.disabled = true;
+    status.textContent = "불러오는 중…";
+    try {
+      const page = await api("/api/acl?" + new URLSearchParams({title, scope, permission, before}));
+      if (!log.isConnected) return;
+      if (page.canManage === false) return log.remove();
+      append(page);
+      status.textContent = "";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      more.disabled = false;
+    }
   };
 }
 function renderAclRules(article, data, notice = "") {
@@ -2235,18 +2366,21 @@ function renderAclRules(article, data, notice = "") {
   let saving = false;
   async function save(next, message) {
     if (saving || !canManage) return;
+    const reason = editor.reason.value.trim();
     if (!confirm(title + " · " + (scope === "document" ? "문서" : data.namespace + " 이름공간") + " · " +
-      aclPermissions[permission] + "\n" + message + (scope === "namespace" ? "\n이름공간 전체에 적용됩니다." : ""))) return;
+      aclPermissions[permission] + "\n" + message + (scope === "namespace" ? "\n이름공간 전체에 적용됩니다." : "") +
+      (reason ? (scope === "document" ? "\n공개 사유 · " : "\n변경 사유 · ") + reason
+        : "\n사유 없이 저장합니다. 사유를 남기려면 취소 후 변경 사유를 입력하세요."))) return;
     saving = true;
     status.textContent = "저장하는 중…";
     const active = [...article.querySelectorAll("button:enabled,select:enabled,input:enabled")];
     for (const el of active) el.disabled = true;
     try {
-      const result = await api("/api/acl", {method:"PUT", body:JSON.stringify({title, scope, permission, version, rules:next})});
+      const result = await api("/api/acl", {method:"PUT", body:JSON.stringify({title, scope, permission, version, rules:next, reason})});
       invalidateNamuDatabaseCache();
       if (status.isConnected) {
         loadGlobalRail();
-        showAcl(article, result, "ACL을 변경했습니다.");
+        showAcl(article, result, result.version === version ? "변경된 내용이 없습니다." : "ACL을 변경했습니다.");
       }
     } catch (err) {
       status.textContent = err.message;
@@ -2258,8 +2392,10 @@ function renderAclRules(article, data, notice = "") {
   rules.forEach((rule, index) => {
     const row = body.insertRow();
     row.insertCell().textContent = index + 1;
-    row.insertCell().textContent = aclConditions[rule.condition] + (rule.value ? ":" + rule.value : "");
-    row.insertCell().textContent = aclActions[rule.action];
+    row.insertCell().textContent = aclConditionText(rule, canManage);
+    const action = row.insertCell();
+    if (rule.action === "namespace") aclLink(action, title, "namespace", permission, aclActions.namespace);
+    else action.textContent = aclActions[rule.action];
     const expiry = row.insertCell();
     if (rule.expiresAt) addText(expiry, "time", discussionDate(rule.expiresAt)).dateTime = rule.expiresAt;
     else expiry.textContent = "영구";
@@ -2284,28 +2420,23 @@ function renderAclRules(article, data, notice = "") {
       button.disabled = disabled;
       button.onclick = run;
     }
+    const ruleIndex = managed.indexOf(rule);
     function move(delta) {
       const next = managed.slice();
-      next.splice(index + delta, 0, ...next.splice(index, 1));
+      next.splice(ruleIndex + delta, 0, ...next.splice(ruleIndex, 1));
       save(next, "규칙 순서를 변경할까요?");
     }
-    tool("arrow-up", "위로", index === 0, () => move(-1));
-    tool("arrow-down", "아래로", index === rules.length - 1, () => move(1));
-    tool("trash-2", "삭제", false, () => save(managed.filter((_, i) => i !== index), (index + 1) + "번 규칙을 삭제할까요?"));
+    tool("pencil-line", "편집", false, () => editor.edit(ruleIndex, row));
+    tool("arrow-up", "위로", ruleIndex === 0, () => move(-1));
+    tool("arrow-down", "아래로", ruleIndex === managed.length - 1, () => move(1));
+    tool("trash-2", "삭제", false, () => save(managed.filter((_, i) => i !== ruleIndex), (index + 1) + "번 규칙을 삭제할까요?"));
   });
   if (!canManage) return;
   const admin = addText(article, "div", "");
   admin.className = "acl-admin";
-  aclForm(admin, scope, rule => save([...managed, rule], "규칙을 추가할까요?"));
+  const editor = aclForm(admin, scope, managed, save);
   admin.append(status);
-  if (data.log.length) {
-    const log = addText(admin, "details", "");
-    log.className = "acl-log";
-    addText(log, "summary", "ACL 변경 내역");
-    const list = addText(log, "ul", "");
-    for (const change of data.log) addText(list, "li", discussionDate(change.at) + " · " + change.user + " · " +
-      (change.count ? "규칙 " + change.count + "개" : "기본값 복원"));
-  }
+  aclChangeLog(admin, data);
 }
 function showAcl(article, data, notice = "") {
   const {title, scope, permission} = data;
@@ -2971,7 +3102,7 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
  }
  discussionText(card,post.body,"discussion-body",docTitle);
  if(topic.status==="open" && topic.canReply !== false)actions.append(discussionQuote(post,index+2));
- if(isWikiAdmin||(loggedInName && loggedInName===post.author)){
+ if(isWikiAdmin||(loggedInName && loggedInName===post.author && topic.canReply !== false)){
   const edit=document.createElement("button");edit.type="button";edit.className="text-action";
   setAonIconLabel(edit,"pencil-line","수정");
   const age = Date.now() - Date.parse(post.created_at);
@@ -3033,7 +3164,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   discussionText(original, topic.body, "discussion-body", docTitle);
   article.append(original);
   if (topic.status === "open" && topic.canReply !== false) originalMenu.append(discussionQuote(topic, 1));
-  if (isWikiAdmin || (loggedInName && loggedInName === topic.author && topic.status !== "paused")) {
+  if (isWikiAdmin || (loggedInName && loggedInName === topic.author && topic.status !== "paused" && topic.canManageThread !== false)) {
    const editTopic=document.createElement("button");editTopic.type="button";editTopic.className="title-button";
    setAonIconLabel(editTopic,"pencil-line","토론 수정");
    editTopic.hidden=!isWikiAdmin && topic.status!=="open";
@@ -4707,6 +4838,7 @@ function protectionDialog(title, protection, fromAcl = false) {
   const result=await api("/api/page/protection",{method:"PUT",body:JSON.stringify({title,level,reason:$("protection-reason").value})});
   invalidateNamuDatabaseCache();
   $("dialog").close();
+  loadGlobalRail();
   if (fromAcl) return loadAclPage(title);
   currentProtection={level:result.protection.level,reason:result.protection.reason||""};
   await loadPage(title,false);
@@ -6655,7 +6787,7 @@ function revisionDiffRow(line) {
 }
 
 // Shared by saved revisions and the editor's unsaved changes view.
-function renderSourceDiff(panel, beforeText, afterText, beforeLabel = "원본", afterLabel = "수정") {
+function renderSourceDiff(panel, beforeText, afterText, beforeLabel = "원본", afterLabel = "수정", showUnchanged = false) {
   panel.replaceChildren();
   const lines = diffRevisionLines(beforeText, afterText);
   const counts = document.createElement("span");
@@ -6691,12 +6823,16 @@ function renderSourceDiff(panel, beforeText, afterText, beforeLabel = "원본", 
     for (let k = start; k < i; k++) visible.push(lines[k]);
   }
   if (!added && !removed) {
-    counts.textContent = "변경된 내용이 없습니다.";
-    panel.append(counts);
-    return;
+    counts.textContent = showUnchanged ? "본문이 동일합니다." : "변경된 내용이 없습니다.";
+    if (!showUnchanged || !lines.length) {
+      panel.append(counts);
+      return;
+    }
+    if (lines.length <= 500) visible.splice(0, visible.length, ...lines);
+  } else {
+    addText(counts, "span", "추가 " + added + "줄").className = "revision-plus";
+    addText(counts, "span", "삭제 " + removed + "줄").className = "revision-minus";
   }
-  addText(counts, "span", "추가 " + added + "줄").className = "revision-plus";
-  addText(counts, "span", "삭제 " + removed + "줄").className = "revision-minus";
   const table = document.createElement("table");
   table.className = "revision-diff";
   table.setAttribute("aria-label", beforeLabel + " → " + afterLabel + " 원문 비교");
@@ -6774,7 +6910,7 @@ function renderSourceDiff(panel, beforeText, afterText, beforeLabel = "원본", 
 let historyItemsForCompare = [];
 let historyDocumentTitle = "";
 let revisionA = null, revisionB = null;
-const historyTypes = {history: "문서 역사", activity: "문서 활동", title: "표제어 역사"};
+const historyTypes = {history: "문서 역사", activity: "문서 활동", title: "표제어 역사", acl: "ACL 변경"};
 const historyPageSize = 30;
 let historyView = {type: "history", offset: 0, rev: 0, total: 0};
 
@@ -7007,7 +7143,8 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
 // The deleted article and the full list share revision data, in different reading orders.
 function appendRevisionDetails(info, item, title, preview = false) {
   const restored = !item.is_deleted && item.restored_no;
-  const action = item.is_deleted ? "삭제" : item.moved_from ? item.moved_from + "에서 이동" :
+  const acl = item.acl_change;
+  const action = acl ? acl.description : item.is_deleted ? "삭제" : item.moved_from ? item.moved_from + "에서 이동" :
     restored ? "r" + restored + "으로 되돌림" : item.previous_id === null ? "새 문서" : "";
   const version = revisionLabel(item);
   const number = addText(info, "a", version);
@@ -7025,8 +7162,10 @@ function appendRevisionDetails(info, item, title, preview = false) {
     }
   };
   if (action) {
-    const label = addText(info, "em", "(" + action + ")");
-    label.className = item.is_deleted || action === "새 문서" ? "history-action history-state" : "history-action";
+    const label = acl ? aclLink(info, title, acl.scope, acl.permission, "(" + action + ")") :
+      addText(info, "em", "(" + action + ")");
+    label.className = acl ? "history-action history-acl" :
+      item.is_deleted || action === "새 문서" ? "history-action history-state" : "history-action";
     if (!preview) number.before(label);
   }
   if (Number.isFinite(item.delta)) {
@@ -7054,8 +7193,8 @@ function appendRevisionDetails(info, item, title, preview = false) {
     }
   } else addText(info, "span", "알 수 없음");
   const automatic = item.is_deleted ? item.summary === "문서 삭제" : restored || action === item.summary;
-  const summary = automatic ? "" : request ? request[2] : item.summary || "";
-  if (summary || preview) addText(info, "span", "(" + summary + ")").className = "change-summary";
+  const summary = acl ? acl.reason : automatic ? "" : request ? request[2] : item.summary || "";
+  if (summary || (preview && !acl)) addText(info, "span", "(" + summary + ")").className = "change-summary";
 }
 function changeHistoryPage(view) {
   return openPageHistory(historyDocumentTitle, null, null, true, "source", {...view, keepSelection: true});
@@ -7212,7 +7351,7 @@ async function restoreRevision(id) {
   const item = historyItemsForCompare.find(value => Number(value.id) === Number(id));
   const title = historyDocumentTitle || currentTitle;
   const version = (item ? revisionLabel(item) : "선택한") + " 판" + (item ? " (" + formatRevisionDate(item.created_at) + "에 수정)" : "");
-  if (!window.confirm("'" + title + "' 문서를 " + version + "으로 되돌리시겠습니까?\n현재 문서 내용은 역사에 보존됩니다.")) return;
+  if (!window.confirm("'" + title + "' 문서를 " + version + "으로 되돌리시겠습니까?\n현재 문서 내용은 역사에 보존되며 ACL은 그대로 유지됩니다.")) return;
   try {
     await api("/api/revision/restore", { method: "POST", body: JSON.stringify({ id: Number(id), title }) });
     invalidateNamuDatabaseCache();
@@ -7269,10 +7408,16 @@ async function renderRevisionPage(revision, requestId) {
   const notice = document.createElement("div");
   notice.id = "revision-notice";
   notice.setAttribute("role", "note");
-  addText(notice, "strong", is_deleted ? "[문서 삭제 기록]" : "[주의!]");
-  notice.append(is_deleted ? " " : " 문서의 이전 버전(");
-  addText(notice, "time", formatRevisionDate(created_at)).dateTime = created_at;
-  notice.append(is_deleted ? "에 문서가 삭제되었습니다. " : "에 수정)을 보고 있습니다. ");
+  if (revision.acl_change) {
+    addText(notice, "strong", "[ACL 변경] ");
+    addText(notice, "time", formatRevisionDate(created_at)).dateTime = created_at;
+    notice.append(is_deleted ? "에 삭제된 문서의 권한이 변경되었습니다. " : "에 권한이 변경된 당시의 문서입니다. ");
+  } else {
+    addText(notice, "strong", is_deleted ? "[문서 삭제 기록]" : "[주의!]");
+    notice.append(is_deleted ? " " : " 문서의 이전 버전(");
+    addText(notice, "time", formatRevisionDate(created_at)).dateTime = created_at;
+    notice.append(is_deleted ? "에 문서가 삭제되었습니다. " : "에 수정)을 보고 있습니다. ");
+  }
   notice.append(workspaceDocumentLink(title, "최신 버전으로 이동"));
   $("wiki-categories").before(notice);
   // Keep the reader notice short, with revision-only actions in its existing menu.
@@ -7312,6 +7457,7 @@ async function showRevisionBlame(id) {
   body.replaceChildren(root, toolbar);
   let before = id, newer = null, pending = new Map(), lines = [], checked = 0;
   function assign(older) {
+    if (older && older.content === newer.content) return;
     const next = new Map();
     const {id, editor, created_at, rev_no, is_admin, restored_no} = newer;
     const by = {id, editor, created_at, rev_no, is_admin, restored_no};
@@ -7473,7 +7619,7 @@ async function displayRevisions(ids, mode) {
       button.setAttribute("aria-pressed", String(active));
     }
     if (!preview && !source.childElementCount) {
-      if (comparing) renderSourceDiff(source, a.content, b.content, revisionLabel(a), revisionLabel(b));
+      if (comparing) renderSourceDiff(source, a.content, b.content, revisionLabel(a), revisionLabel(b), Boolean(a.acl_change || b.acl_change));
       else {
         const code = addText(source, "pre", String(a.content || ""));
         code.className = "revision-source-code";
@@ -7494,7 +7640,7 @@ async function displayRevisions(ids, mode) {
         article.className = "namumark-content-host revision-rendered-content";
         pane.append(heading, categories, article);
         rendered.append(pane);
-        if (revision.is_deleted) return addText(article, "p", "문서가 삭제된 판입니다.");
+        if (revision.is_deleted) return addText(article, "p", revision.acl_change ? "삭제된 문서의 ACL을 변경한 판입니다." : "문서가 삭제된 판입니다.");
         addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
         const metadata = await renderNamuMarkup(revision.content, article, revision.title);
         if (metadata) renderDocumentMetadata(article, metadata, revision.title, revision.content);

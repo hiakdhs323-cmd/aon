@@ -56,7 +56,7 @@ function maskIP(ip) {
   return (prefix || "IPv6") + ":*:*";
 }
 
-function publicReason(reason) {
+export function publicReason(reason) {
   return reason
     .replace(/[^\s@]+@[^\s@]+/g, "[이메일 숨김]")
     .replace(/(?:[a-f\d]*:){2,}[a-f\d:.]*|(?:\d{1,3}\.){3}\d{1,3}/gi, "[IP 숨김]")

@@ -42,7 +42,7 @@ export async function listStars(env, user) {
   // there is no live row. Do not issue one D1 request per saved title.
   const { results } = await db.prepare(`SELECT s.title, s.starred_at AS starredAt,
     COALESCE(p.updated_at, (SELECT created_at FROM revisions
-      WHERE title = s.title ORDER BY id DESC LIMIT 1), s.starred_at) AS updatedAt,
+      WHERE title = s.title AND acl_change IS NULL ORDER BY id DESC LIMIT 1), s.starred_at) AS updatedAt,
     p.title IS NULL AS deleted,
     (SELECT count(*) FROM page_stars other WHERE other.title = s.title) AS count
     FROM page_stars s LEFT JOIN pages p ON p.title = s.title

@@ -3424,6 +3424,7 @@ html[data-theme] body[data-workspace=discussion] main.main:has(#record-body > .h
     font-size: inherit; color: var(--wiki-muted); line-height: inherit;
   }
   & .history-version-info .history-action { font-style: italic; font-synthesis: style; color: var(--wiki-ink); word-break: keep-all; }
+  & .history-acl { overflow-wrap: anywhere; min-width: 0; }
   & .history-version-info .history-action[title] { white-space: nowrap; color: var(--wiki-link); }
   & .history-version-info :is(.history-delta, .history-number, .history-state) { white-space: nowrap; }
   & .history-version-info .history-number {
@@ -4832,4 +4833,26 @@ html[data-theme] body[data-workspace=editor] {
   color: var(--wiki-link);
   border: 0;
   cursor: pointer;
+}
+
+body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
+  & .acl-table td[colspan] { white-space: normal; }
+  & .acl-table .acl-editing { background: var(--wiki-panel-soft); box-shadow: inset 3px 0 var(--wiki-accent); }
+  & .acl-admin [hidden] { display: none !important; }
+  & .acl-form {
+    & .acl-mode { flex-basis: 100%; }
+    & label:has([name=condition]) { flex-basis: 255px; }
+    & label:has([name=position]) { flex: 0 1 75px; }
+    & label:has([name=reason]) { flex-basis: 100%; }
+    & small { font: 400 .85rem/1.5 var(--ui-font); color: var(--wiki-muted); }
+    & .button-primary { margin-left: auto; }
+  }
+  & .acl-log {
+    & li + li { padding-top: 6px; border-top: 1px solid var(--acl-rule); }
+    & details { margin-top: 4px; }
+    & details > strong { display: block; margin-top: 6px; }
+    & ol { margin: 0; padding-inline-start: 1.5em; }
+    & ol li { margin-block: 2px; border: 0; padding: 0; }
+    & button { margin-top: 8px; }
+  }
 }

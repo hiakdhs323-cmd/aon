@@ -2,7 +2,8 @@ import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-pag
 import { loadAcl } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
 import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
-import { activeBlock, blockHistory, changeBlock } from "./blocks.js";
+import { recordAclChange } from "./acl-history.js";
+import { activeBlock, blockHistory, changeBlock, publicReason } from "./blocks.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
@@ -257,7 +258,7 @@ async function getSessionUser(request, env, includePasswordFields = false) {
   const now = new Date().toISOString();
   const userFields = includePasswordFields
     ? "users.id, users.username, users.salt, users.password_hash, users.password_iterations"
-    : "users.id, users.username";
+    : "users.id, users.username, users.created_at";
   const user = await env.DB.prepare(
     "SELECT " + userFields + ", sessions.expires_at, sessions.absolute_expires_at " +
     "FROM sessions JOIN users ON users.id = sessions.user_id " +
@@ -272,7 +273,7 @@ async function currentUser(request, env) {
   if (user) {
     await ensureWikiAdminSchema(env);
     const admin = await env.DB.prepare("SELECT user_id FROM wiki_admins WHERE user_id = ?").bind(user.id).first();
-    return { id: user.id, username: user.username, role: admin ? "admin" : "user", isAdmin: Boolean(admin),
+    return { id: user.id, username: user.username, joinedAt: user.created_at, role: admin ? "admin" : "user", isAdmin: Boolean(admin),
       hasAccount: true, canManageAdmins: Boolean(admin) && user.username === OWNER_NAME };
   }
   if (await isAdminRequest(request, env)) return { username: "위키 관리자", role: "admin", isAdmin: true, canManageAdmins: true };
@@ -303,7 +304,7 @@ async function ensureRevisionSchema(env) {
   const db = env.DB;
   await db.prepare("CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, editor TEXT NOT NULL, created_at TEXT NOT NULL)").run();
   const { results } = await db.prepare("PRAGMA table_info(revisions)").all();
-  for (const [name, type] of [["summary", "TEXT NOT NULL DEFAULT ''"], ["is_deleted", "INTEGER NOT NULL DEFAULT 0"]]) {
+  for (const [name, type] of [["summary", "TEXT NOT NULL DEFAULT ''"], ["is_deleted", "INTEGER NOT NULL DEFAULT 0"], ["acl_change", "TEXT"]]) {
     if (results.some(column => column.name === name)) continue;
     try {
       await db.prepare(`ALTER TABLE revisions ADD COLUMN ${name} ${type}`).run();
@@ -331,6 +332,7 @@ function adminAuthorSql(author) {
 // The stored restore summary references a global ID. Resolve it only for a
 // preceding, restorable revision of this title, even outside the visible page.
 const revisionMetadataSql = `
+  r.acl_change,
   CASE WHEN r.is_deleted = 0 AND r.summary LIKE '이전 버전 #% 복원' THEN (
     SELECT (SELECT count(*) FROM revisions p WHERE p.title = src.title AND p.id <= src.id)
     FROM revisions src
@@ -345,8 +347,12 @@ async function ensureRevisionReadSchema(env) {
   await ensureWikiAdminSchema(env);
 }
 
+function withAclChange(row) {
+  return row.acl_change ? {...row, acl_change: JSON.parse(row.acl_change)} : row;
+}
+
 function withAuthorRole(row) {
-  return { ...row, is_admin: Boolean(row.is_admin) };
+  return { ...withAclChange(row), is_admin: Boolean(row.is_admin) };
 }
 
 // Some imported pages predate revisions. Capture only unrecorded live text
@@ -556,7 +562,7 @@ function publicRequestName(name) {
   return name?.startsWith("IP ") ? "비로그인 사용자" : name;
 }
 
-async function describeEditRequest(env, request, user, row, detail) {
+async function describeEditRequest(env, request, user, row, detail, canRequest) {
   const {id, page_title, created_at, reviewed_at, status} = row;
   const result = {id, page_title, created_at, reviewed_at, status};
   const owner = detail && await ownsEditRequest(request, user, row);
@@ -567,7 +573,7 @@ async function describeEditRequest(env, request, user, row, detail) {
     await ensureRevisionSchema(env);
     const rev = await env.DB.prepare(`SELECT r.id, r.editor,
       (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
-      (SELECT MAX(p.id) FROM revisions p WHERE p.title = r.title AND p.id < r.id AND p.is_deleted = 0) AS base_id
+      (SELECT MAX(p.id) FROM revisions p WHERE p.title = r.title AND p.id < r.id AND p.is_deleted = 0 AND p.acl_change IS NULL) AS base_id
       FROM revisions r WHERE r.title = ? AND r.created_at = ? AND r.is_deleted = 0 AND r.summary LIKE ?
       ORDER BY r.id DESC LIMIT 1`).bind(page_title, reviewed_at, "편집 요청 #" + id + " 승인:%").first();
     if (!rev) return result;
@@ -583,7 +589,7 @@ async function describeEditRequest(env, request, user, row, detail) {
   // Match by timestamp within this page, using the same page-local numbers as history.
   const revision = stamp => env.DB.prepare(`SELECT id, content,
     (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no
-    FROM revisions r WHERE title = ? AND created_at = ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1`)
+    FROM revisions r WHERE title = ? AND created_at = ? AND is_deleted = 0 AND acl_change IS NULL ORDER BY id DESC LIMIT 1`)
     .bind(page_title, stamp).first();
   const [page, base, accepted] = await Promise.all([
     env.DB.prepare("SELECT content, updated_at FROM pages WHERE title = ?").bind(page_title).first(),
@@ -592,13 +598,13 @@ async function describeEditRequest(env, request, user, row, detail) {
   const stale = !page || page.updated_at !== row.base_updated_at;
   const baseContent = row.base_content ?? base?.content ?? (stale ? null : page.content);
   const info = rev => rev ? {id: rev.id, rev_no: rev.rev_no} : null;
-  const canManage = Boolean(user?.isAdmin || owner);
+  const canManage = canRequest && Boolean(user?.isAdmin || owner);
   return {...result, reviewed_by: name(row.reviewed_by), summary: row.summary, proposed_content: row.proposed_content,
     base_updated_at: row.base_updated_at, base_content: baseContent, close_reason: row.close_reason,
     delta: baseContent == null ? null : row.proposed_content.length - baseContent.length,
     base: info(base), accepted: info(accepted), published: !!row.published, stale, version: row.version,
-    canAccept: Boolean(user?.isAdmin && !stale), canEdit: owner, canClose: canManage,
-    canReopen: Boolean(user?.isAdmin || (owner && row.requester === row.reviewed_by))};
+    canAccept: Boolean(user?.isAdmin && !stale), canEdit: canRequest && owner, canClose: canManage,
+    canReopen: canManage && Boolean(user?.isAdmin || row.requester === row.reviewed_by)};
 }
 
 function cleanImageName(value, contentType) {
@@ -860,13 +866,30 @@ function canReadPage(env, title) {
   return !title || !env.acl || env.acl.canRead(title);
 }
 // Older moves left some threads and requests under the former page title.
-// Their direct URLs must enforce the same target ACL as the filtered lists.
+// Check both names for writes even if no read restrictions are configured.
+async function relatedPageAccess(env, title) {
+  const titles = [title || ""];
+  if (title && env.acl) {
+    await ensurePageAliasSchema(env);
+    const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
+    if (alias?.title && alias.title !== title) titles.push(alias.title);
+  }
+  return {
+    canRead: titles.every(name => canReadPage(env, name)),
+    allowed: permission => !env.acl || titles.every(name => env.acl.allowed(name, permission)),
+    requirePermission(permission) {
+      for (const name of titles) env.acl?.requirePermission(name, permission);
+    }
+  };
+}
 async function canReadRelatedPage(env, title) {
-  if (!canReadPage(env, title)) return false;
-  if (!title || !env.acl?.restricted) return true;
-  await ensurePageAliasSchema(env);
-  const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
-  return canReadPage(env, alias?.title);
+  return !env.acl?.restricted || (await relatedPageAccess(env, title)).canRead;
+}
+async function checkRelatedWrite(env, title, permission, cors) {
+  const access = await relatedPageAccess(env, title);
+  if (!access.canRead) return readDenied(cors);
+  access.requirePermission(permission);
+  return null;
 }
 function readDenied(cors, method) {
   if (method === "HEAD") return new Response(null, {status: 403, headers: {...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8"}});
@@ -2412,6 +2435,7 @@ export default {
       if (url.pathname === "/api/stars" && request.method === "GET") {
         const viewer = await currentUser(request, env);
         if (!viewer?.id) return response({ error: "내 문서함을 보려면 회원 계정으로 로그인하세요." }, 401, cors);
+        await ensureRevisionSchema(env);
         return response({ items: await listStars(env, viewer) }, 200, cors);
       }
       if (url.pathname === "/api/star" && ["GET", "PUT"].includes(request.method)) {
@@ -2442,7 +2466,10 @@ export default {
         await ensurePageProtectionSchema(env);
         const protection = title === LICENSE_PAGE ? LICENSE_PROTECTION :
           await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
-        const data = await env.acl.describe(title, scope, permission, protection, change);
+        const before = !change && values.before != null ? Number(values.before) : undefined;
+        if (before != null && (!Number.isSafeInteger(before) || before < 1)) return response({error:"내역 번호를 확인하세요."}, 400, cors);
+        if (change) await ensureRevisionSchema(env);
+        const data = await env.acl.describe(title, scope, permission, protection, change, before);
         if (change) {
           invalidateNamuServerIndexes();
           if (permission === "read") await clearPersistentNamuRenderCache(env);
@@ -2684,14 +2711,36 @@ export default {
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "문서를 찾을 수 없습니다." }, 404, cors);
         await ensurePageProtectionSchema(env);
-        if (level === "none") {
-          await env.DB.prepare("DELETE FROM page_protections WHERE title = ?").bind(title).run();
-          return response({ ok: true, title, protection: { level: "none", reason: "", protectedBy: user.username } }, 200, cors);
-        }
+        await ensureRevisionSchema(env);
+        const db = env.DB;
         const now = new Date().toISOString();
-        await env.DB.prepare("INSERT INTO page_protections (title, level, reason, protected_by, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason, protected_by = excluded.protected_by, updated_at = excluded.updated_at")
-          .bind(title, level, reason, user.username, now).run();
-        return response({ ok: true, title, protection: { level, reason, protectedBy: user.username, updatedAt: now } }, 200, cors);
+        const labels = {none:"보호 해제", registered:"로그인된 사용자", admin:"관리자"};
+        const protectionRules = value => !value || value === "none" ? [] : [{
+          condition:value === "admin" ? "admin" : "member", value:"", action:"namespace", expiresAt:null, fixed:true
+        }];
+        const prior = await db.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
+        if ((prior?.level ?? "none") === level && (level === "none" || prior.reason === reason)) {
+          return response({ok:true, title, protection:{level, reason:prior?.reason || ""}}, 200, cors);
+        }
+        // Check the previous setting inside the transaction so a racing change
+        // cannot leave an incorrect "before" snapshot in the private log.
+        const change = level === "none"
+          ? db.prepare(`DELETE FROM page_protections WHERE title = ?1 AND level = ?2 AND reason = ?3
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ?1)`).bind(title, prior.level, prior.reason)
+          : db.prepare(`INSERT INTO page_protections (title, level, reason, protected_by, updated_at)
+              SELECT title, ?2, ?3, ?4, ?5 FROM pages WHERE title = ?1
+                AND (?6 IS NULL OR EXISTS (SELECT 1 FROM page_protections WHERE title = ?1 AND level = ?6 AND reason = ?7))
+              ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason,
+                protected_by = excluded.protected_by, updated_at = excluded.updated_at
+              WHERE level = ?6 AND reason = ?7`)
+            .bind(title, level, reason, user.username, now, prior?.level ?? null, prior?.reason ?? null);
+        const event = {user:user.username, at:now, count:level === "none" ? 0 : 1, summary:"편집 보호 · " + labels[level],
+          description:"편집 ACL 변경 · " + labels[level], reason:publicReason(reason),
+          before:protectionRules(prior?.level), after:protectionRules(level)};
+        const [saved] = await db.batch([change, ...recordAclChange(db, "document", title, "edit", event)]);
+        if (!saved.meta.changes) return response({error:"문서나 보호 설정이 변경되었습니다. 새로고침 후 다시 확인하세요."}, 409, cors);
+        invalidateNamuServerIndexes();
+        return response({ ok: true, title, protection: { level, reason:level === "none" ? "" : reason, protectedBy: user.username, updatedAt: now } }, 200, cors);
       }
       if (url.pathname === "/api/page/official" && request.method === "PUT") {
         const user = await currentUser(request, env);
@@ -2831,7 +2880,8 @@ export default {
       if (url.pathname === "/api/discussions" && request.method === "GET") {
         await ensureDiscussionReadSchema(env);
         const pageTitle = cleanTitle(url.searchParams.get("title"));
-        if (!await canReadRelatedPage(env, pageTitle)) return readDenied(cors);
+        const access = await relatedPageAccess(env, pageTitle);
+        if (!access.canRead) return readDenied(cors);
         const preview = pageTitle && url.searchParams.get("preview") === "1";
         const author = (url.searchParams.get("author") || "").trim();
         const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 80);
@@ -2878,7 +2928,7 @@ export default {
         ]);
         const discussions = items.results.map(row => ({...withAuthorRole(row), last_is_admin: Boolean(row.last_is_admin)}));
         if (preview) await addDiscussionPreviews(env, discussions);
-        const canCreate = !env.acl || env.acl.allowed(pageTitle, "create_thread");
+        const canCreate = access.allowed("create_thread");
         return response({ discussions, total: Number(count?.total || 0), limit, offset, pageTitle, query, status, canCreate }, 200, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "GET") {
@@ -2891,14 +2941,18 @@ export default {
                  ${adminAuthorSql("d.author")} AS is_admin
           FROM discussions d WHERE id = ? AND deleted_at = ''`).bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
+        const access = await relatedPageAccess(env, discussion.page_title);
+        if (!access.canRead) return readDenied(cors);
         const posts = await env.DB.prepare(`
           SELECT id, discussion_id, CASE WHEN is_deleted = 0 THEN body ELSE '' END AS body,
                  author, created_at, edited_at, is_deleted, ${adminAuthorSql("p.author")} AS is_admin,
                  1 + ROW_NUMBER() OVER (ORDER BY p.id) AS number
           FROM discussion_posts p WHERE discussion_id = ? ORDER BY id ASC LIMIT 500`).bind(id).all();
-        const canReply = !env.acl || env.acl.allowed(discussion.page_title, "write_thread_comment");
-        return response({ discussion: {...withAuthorRole(discussion), canReply}, posts: posts.results.map(withAuthorRole) }, 200, cors);
+        const viewer = await currentUser(request, env);
+        const canReply = access.allowed("write_thread_comment");
+        const canManageThread = access.allowed("create_thread") &&
+          Boolean(viewer?.isAdmin || (viewer?.username === discussion.author && discussion.status !== "paused"));
+        return response({ discussion: {...withAuthorRole(discussion), canReply, canManageThread}, posts: posts.results.map(withAuthorRole) }, 200, cors);
       }
       if (url.pathname === "/api/discussion-requests" && request.method === "GET") {
         const params = url.searchParams;
@@ -2927,9 +2981,12 @@ export default {
           : "COALESCE(NULLIF(reviewed_at,''), NULLIF(edited_at,''), created_at) DESC, id DESC";
         const user = await currentUser(request, env);
         await ensureEditRequestSchema(env);
-        if (detail && env.acl?.restricted) {
+        let canRequest = true;
+        if (detail && env.acl) {
           const target = await env.DB.prepare("SELECT page_title FROM edit_requests WHERE id = ?").bind(Number(params.get("id"))).first();
-          if (!await canReadRelatedPage(env, target?.page_title)) return readDenied(cors);
+          const access = await relatedPageAccess(env, target?.page_title);
+          if (!access.canRead) return readDenied(cors);
+          canRequest = access.allowed("edit_request");
         }
         const fields = "id, page_title, created_at, reviewed_at, status, published, edited_at, delta, requester" +
           (detail ? ", proposed_content, summary, base_updated_at, base_content, owner_hash, reviewed_by, close_reason, version" : "");
@@ -2939,7 +2996,7 @@ export default {
           env.DB.prepare("SELECT COUNT(*) AS total FROM edit_requests" + where).bind(...values).first()
         ]);
         if (items.results.some(row => !canReadPage(env, row.page_title))) return readDenied(cors);
-        const requests = await Promise.all(items.results.map(row => describeEditRequest(env, request, user, row, detail)));
+        const requests = await Promise.all(items.results.map(row => describeEditRequest(env, request, user, row, detail, canRequest)));
         return response({requests, total: count.total, limit, offset, pageTitle, status, isAdmin: Boolean(user?.isAdmin)}, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
@@ -2952,7 +3009,8 @@ export default {
         const title = String(body.title || "").trim().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 120);
         const content = String(body.body || "").trim().slice(0, 10000);
         const pageTitle = cleanTitle(body.pageTitle || "");
-        env.acl?.requirePermission(pageTitle, "create_thread");
+        const denied = await checkRelatedWrite(env, pageTitle, "create_thread", cors);
+        if (denied) return denied;
         if (title.length < 2) return response({ error: "토론 제목은 2자 이상 입력하세요." }, 400, cors);
         if (!content) return response({ error: "토론 내용을 입력하세요." }, 400, cors);
         if (pageTitle) {
@@ -2976,8 +3034,8 @@ export default {
         if (!content) return response({ error: "답글 내용을 입력하세요." }, 400, cors);
         const discussion = await env.DB.prepare("SELECT id, page_title, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
-        env.acl?.requirePermission(discussion.page_title, "write_thread_comment");
+        const denied = await checkRelatedWrite(env, discussion.page_title, "write_thread_comment", cors);
+        if (denied) return denied;
         if (discussion.is_paused) return response({ error: "중지된 토론에는 답글을 작성할 수 없습니다." }, 409, cors);
         if (discussion.status !== "open") return response({ error: "종료된 토론에는 답글을 작성할 수 없습니다." }, 409, cors);
         const now = new Date().toISOString();
@@ -3006,8 +3064,8 @@ export default {
         if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "pause", "edit"].includes(action)) return response({ error: "올바른 토론 변경 요청이 아닙니다." }, 400, cors);
         const discussion = await env.DB.prepare("SELECT id, page_title, author, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
-        env.acl?.requirePermission(discussion.page_title, "create_thread");
+        const denied = await checkRelatedWrite(env, discussion.page_title, "create_thread", cors);
+        if (denied) return denied;
         if (!user.isAdmin && (action === "pause" || discussion.is_paused)) return response({ error: "토론 중지와 중지된 토론의 변경은 위키 관리자만 할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "토론 작성자 또는 위키 관리자만 변경할 수 있습니다." }, 403, cors);
         const now = new Date().toISOString();
@@ -3044,8 +3102,8 @@ export default {
         if (!post || Number(post.is_deleted)) return response({ error: "수정할 답글을 찾을 수 없습니다." }, 404, cors);
         if (env.acl) {
           const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
-          if (!await canReadRelatedPage(env, thread?.page_title || "")) return readDenied(cors);
-          env.acl.requirePermission(thread?.page_title || "", "write_thread_comment");
+          const denied = await checkRelatedWrite(env, thread?.page_title || "", "write_thread_comment", cors);
+          if (denied) return denied;
         }
         if (!user.isAdmin && post.author !== user.username) return response({ error: "본인이 작성한 답글만 수정할 수 있습니다." }, 403, cors);
         const age = Date.now() - Date.parse(post.created_at);
@@ -3067,8 +3125,8 @@ export default {
         if (!post || Number(post.is_deleted)) return response({ error: "삭제할 답글을 찾을 수 없습니다." }, 404, cors);
         if (env.acl) {
           const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
-          if (!await canReadRelatedPage(env, thread?.page_title || "")) return readDenied(cors);
-          env.acl.requirePermission(thread?.page_title || "", "write_thread_comment");
+          const denied = await checkRelatedWrite(env, thread?.page_title || "", "write_thread_comment", cors);
+          if (denied) return denied;
         }
         if (!user.isAdmin && post.author !== user.username) return response({ error: "본인이 작성한 답글만 삭제할 수 있습니다." }, 403, cors);
         const now = new Date().toISOString();
@@ -3086,8 +3144,8 @@ export default {
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 토론 번호가 아닙니다." }, 400, cors);
         const discussion = await env.DB.prepare("SELECT id, page_title, author, reply_count, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
-        env.acl?.requirePermission(discussion.page_title, "create_thread");
+        const denied = await checkRelatedWrite(env, discussion.page_title, "create_thread", cors);
+        if (denied) return denied;
         if (!user.isAdmin && discussion.is_paused) return response({ error: "중지된 토론은 위키 관리자만 삭제할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "토론 작성자 또는 위키 관리자만 삭제할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && Number(discussion.reply_count) > 0) return response({ error: "답글이 있는 토론은 관리자만 삭제할 수 있습니다. 토론을 종료해 주세요." }, 403, cors);
@@ -3277,21 +3335,22 @@ export default {
         if (url.searchParams.get("details") === "1") {
           await ensurePageAliasSchema(env);
           const requested = url.searchParams.get("type");
-          const type = ["new", "move", "restore", "edit", "delete"].includes(requested) ? requested : "all";
+          const type = ["new", "move", "restore", "edit", "delete", "acl"].includes(requested) ? requested : "all";
           const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
           // Filter before taking the latest 200 matches. Look up the predecessor across
           // all contributors, even when showing only one person's edits.
           const result = await env.DB.prepare(`
             WITH metadata AS (
-              SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted,
+              SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, r.acl_change,
                      (SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
                        ORDER BY p.id DESC LIMIT 1) AS previous_id,
                      (SELECT a.alias FROM page_aliases a
-                       WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                       WHERE r.acl_change IS NULL AND a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
                 FROM revisions r
                WHERE (?1 = '' OR r.editor = ?1)
             ), typed AS (
               SELECT metadata.*, CASE
+                WHEN acl_change IS NOT NULL THEN 'acl'
                 WHEN is_deleted = 1 THEN 'delete'
                 WHEN moved_from IS NOT NULL THEN 'move'
                 WHEN previous_id IS NULL THEN 'new'
@@ -3309,7 +3368,7 @@ export default {
               LEFT JOIN revisions prev ON prev.id = m.previous_id
              ORDER BY m.id DESC
           `).bind(editor, type, ...visibility.values).all();
-          return response({ changes: result.results || [] }, 200, cors);
+          return response({ changes: (result.results || []).map(withAclChange) }, 200, cors);
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions WHERE " + visibility.sql + " ORDER BY id DESC LIMIT 200").bind(...visibility.values).all();
         return response({ changes: result.results || [] }, 200, cors);
@@ -3476,8 +3535,11 @@ export default {
         const page = await findWikiPage(env, title);
         if (!canReadPage(env, page?.title)) return readDenied(cors);
         if (page && url.searchParams.get("revision") === "1") {
-          const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
-          if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
+          await ensureRevisionSchema(env);
+          const latest = await env.DB.prepare(`SELECT id, created_at, acl_change IS NOT NULL AND is_deleted = 0 AND
+            content = (SELECT content FROM pages WHERE title = ?1 AND updated_at = ?2) AS same_acl_text
+            FROM revisions WHERE title = ?1 ORDER BY id DESC LIMIT 1`).bind(page.title, page.updated_at).first();
+          if (latest && (latest.created_at === page.updated_at || latest.same_acl_text)) page.revisionId = latest.id;
         }
         const deleted = !page && await wasPageDeleted(env, title);
         return response(await viewerDocument(request, env, title, {page, deleted}), 200, cors);
@@ -3504,15 +3566,15 @@ export default {
         // Filter title changes and paginate only after numbering the full prefix.
         const historySql = `
           WITH sequence AS (
-            SELECT r.id, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
+            SELECT r.id, r.acl_change IS NOT NULL AS is_acl, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
                    LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
                    (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
-                    AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                    AND r.acl_change IS NULL AND a.created_at = r.created_at LIMIT 1) AS moved_from
             FROM revisions r WHERE r.title = ? AND r.id <= ?
           ), filtered AS (
-            SELECT * FROM sequence WHERE ? = 0 OR previous_id IS NULL OR moved_from IS NOT NULL
+            SELECT * FROM sequence WHERE ?3 = 0 OR (?3 = 1 AND (previous_id IS NULL OR moved_from IS NOT NULL)) OR (?3 = 2 AND is_acl)
           )`;
-        const args = [title, before, params.get("type") === "title" ? 1 : 0];
+        const args = [title, before, params.get("type") === "title" ? 1 : params.get("type") === "acl" ? 2 : 0];
         const counts = await env.DB.prepare(historySql + `
           SELECT count(*) AS total, count(CASE WHEN ${anchorColumn} > ? THEN 1 END) AS newer,
                  count(CASE WHEN ${anchorColumn} = ? THEN 1 END) AS found FROM filtered
@@ -3643,7 +3705,9 @@ export default {
           const history = await env.DB.prepare(`SELECT 1 FROM revisions WHERE title = ?
             UNION ALL SELECT 1 FROM page_stars WHERE title = ? LIMIT 1`).bind(title, title).first();
           if (history) return response({ error: "삭제된 문서의 역사가 남아 있는 제목으로 이동할 수 없습니다." }, 409, cors);
-          const targetAcl = await db.prepare("SELECT 1 FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules <> '[]' LIMIT 1").bind(title).first();
+          const targetAcl = await db.prepare(`SELECT 1 FROM wiki_acl, json_each(wiki_acl.rules) AS rule
+            WHERE scope = 'document' AND target = ? AND coalesce(json_extract(rule.value, '$.expiresAt'), '9999') > ? LIMIT 1`)
+            .bind(title, now).first();
           if (targetAcl) return response({error:"이동할 제목에 별도 문서 ACL이 설정되어 있습니다."}, 409, cors);
           await Promise.all([ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
           const aliasCollision = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
@@ -3665,7 +3729,10 @@ export default {
               .bind(title, originalTitle, title, now));
           }
           writes.push(
-            db.prepare("DELETE FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules = '[]' AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, title, now),
+            db.prepare(`DELETE FROM wiki_acl WHERE scope = 'document' AND target = ?
+              AND NOT EXISTS (SELECT 1 FROM json_each(wiki_acl.rules) AS rule WHERE coalesce(json_extract(rule.value, '$.expiresAt'), '9999') > ?)
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(title, now, title, now),
+            db.prepare("UPDATE wiki_acl_events SET target = ? WHERE scope = 'document' AND target = ? AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, originalTitle, title, now),
             db.prepare("UPDATE wiki_acl SET target = ? WHERE scope = 'document' AND target = ? AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, originalTitle, title, now)
           );
           for (const table of ["discussions", "edit_requests"]) {
@@ -3707,7 +3774,8 @@ export default {
         const content = String(body.content || "");
         const summary = String(body.summary || "").trim().slice(0, 200);
         if (!title) return response({ error: "편집 요청 대상 문서를 지정하세요." }, 400, cors);
-        env.acl?.requirePermission(title, "edit_request");
+        const denied = await checkRelatedWrite(env, title, "edit_request", cors);
+        if (denied) return denied;
         if (content.length > 200000) return response({ error: "제안 문서는 200,000자 이하로 작성해 주세요." }, 413, cors);
         if (!content.trim()) return response({ error: "제안할 문서 내용을 입력하세요." }, 400, cors);
         const page = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ?").bind(title).first();
@@ -3752,8 +3820,10 @@ export default {
           return response({ error: "올바른 편집 요청 처리 값이 아닙니다." }, 400, cors);
         }
         const editRequest = await env.DB.prepare("SELECT * FROM edit_requests WHERE id = ?").bind(id).first();
-        if (editRequest && !await canReadRelatedPage(env, editRequest.page_title)) return readDenied(cors);
-        if (editRequest) env.acl?.requirePermission(editRequest.page_title, action === "accept" ? "edit" : "edit_request");
+        if (editRequest) {
+          const denied = await checkRelatedWrite(env, editRequest.page_title, action === "accept" ? "edit" : "edit_request", cors);
+          if (denied) return denied;
+        }
         const owner = editRequest && await ownsEditRequest(request, user, editRequest);
         if ((!user?.isAdmin && !owner) || (action === "accept" && !user?.isAdmin) ||
             (action === "edit" && !owner) ||

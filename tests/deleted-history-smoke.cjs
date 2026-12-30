@@ -93,7 +93,10 @@ async function test() {
   assert.deepEqual(preview.metadata.categories, ["본문"]);
   assert.deepEqual(preview.metadata, reader.metadata);
   assert.deepEqual(preview.clientRender, reader.clientRender);
-  const [second, first] = (await history()).revisions;
+  const [protection, second, first] = (await history()).revisions;
+  assert.equal(protection.acl_change.permission, "edit");
+  assert.equal(protection.previous_id, second.id);
+  assert.equal(protection.delta, 0);
   await remove({}, 403);
   await remove({}, 403, { reason: "권한 없음" });
   await remove(admin, 400, { reason: 1 });
@@ -105,12 +108,12 @@ async function test() {
   const deleted = await history(admin);
   assert.equal(deleted.deleted, true);
   assert.equal(deleted.canRestore, true);
-  assert.equal(deleted.total, 3);
+  assert.equal(deleted.total, 4);
   const [marker, ...earlier] = deleted.revisions;
-  assert.deepEqual(earlier, [second, first]);
+  assert.deepEqual(earlier, [protection, second, first]);
   assert.equal(marker.is_deleted, 1);
   assert.equal(marker.summary, "문서 삭제");
-  assert.equal(marker.previous_id, second.id);
+  assert.equal(marker.previous_id, protection.id);
   assert.equal(marker.delta, -content.length);
   assert.equal((await history({}, "&limit=1&offset=2")).deleted, true);
   assert.equal((await history()).canRestore, false);
@@ -135,7 +138,7 @@ async function test() {
   await save("권한 없음", true, {}, { originalTitle: "다른 제목" }, 403);
   await save("다른 문서", true, admin, { title: "다른 제목" });
   await save("이동", false, admin, { originalTitle: "다른 제목" }, 409);
-  assert.equal((await history()).total, 3);
+  assert.equal((await history()).total, 4);
   await restore(first.id);
   const live = await api("page" + query);
   assert.equal(live.page.content, "첫 본문");
@@ -154,13 +157,13 @@ async function test() {
   const recreated = await history();
   assert.equal(recreated.deleted, false);
   assert.equal(recreated.revisions[0].is_deleted, 0, "a summary cannot forge a deletion");
-  assert.equal(recreated.total, 6);
+  assert.equal(recreated.total, 7);
   assert.equal((await api("recent?details=1&type=new")).changes[0].id, recreated.revisions[0].id);
   await restore(second.id);
   assert.equal((await api("page" + query)).page.content, content);
-  assert.equal((await history()).total, 7);
+  assert.equal((await history()).total, 8);
   await save("중복 생성", true, admin, {}, 409);
-  assert.equal((await history()).total, 7);
+  assert.equal((await history()).total, 8);
 
   // A failure after the marker is written must roll back the entire deletion.
   db.exec(`CREATE TRIGGER abort_delete BEFORE DELETE ON pages
@@ -168,7 +171,7 @@ async function test() {
   await remove(admin, 500);
   db.exec("DROP TRIGGER abort_delete");
   assert.equal((await api("page" + query)).page.content, content);
-  assert.equal((await history()).total, 7);
+  assert.equal((await history()).total, 8);
 
   const moved = "새 이름";
   await save(content, false, admin, { title: moved, originalTitle: title });
@@ -180,14 +183,14 @@ async function test() {
   assert.equal(archived.canEdit, false);
   assert.equal(archived.revisions.at(-1).id, first.id);
   assert.equal(archived.revisions[1].moved_from, title);
-  assert.equal(archived.total, 9);
+  assert.equal(archived.total, 10);
   await restore(first.id, admin, 404);
   await api("revision/restore", "POST", { title: moved, id: first.id }, admin);
   assert.equal((await api("page" + query)).page.content, "첫 본문");
   const edit = await api("edit-request", "POST", { title: moved, content: "승인한 문구", consent: true }, {}, 201);
   await api("edit-request", "PATCH", { id: edit.id, action: "accept" }, admin);
   assert.equal((await api("page" + query)).page.content, "승인한 문구");
-  assert.equal((await api("history?title=" + moved)).total, 11);
+  assert.equal((await api("history?title=" + moved)).total, 12);
 
   // Imported content lacking any previous revision still survives deletion.
   db.prepare("INSERT INTO pages VALUES (?, ?, '2020-01-01', '2020-03-01')").run("가져옴", "보존할 원본");
@@ -236,7 +239,12 @@ async function test() {
   assert.equal((await deleteAs(member, 403)).code, "BLOCKED");
   await api("blocks", "DELETE", { id: block.id, reason: "시험 종료" }, admin);
   assert.equal((await api("me", "GET", undefined, member)).blocked, false);
-  assert.deepEqual((await memberHistory()).revisions, originals);
+  const [unprotected, protectedEdit, ...unchanged] = (await memberHistory()).revisions;
+  for (const change of [unprotected, protectedEdit]) {
+    assert.equal(change.acl_change.permission, "edit");
+    assert.equal(change.delta, 0);
+  }
+  assert.deepEqual(unchanged, originals);
 
   for (const level of ["none", "registered"]) {
     if (level === "registered") await protect(level);
@@ -325,8 +333,9 @@ async function testSpellingBot({ api, admin, writer, member }) {
   assert.equal(clean.spellingBot, null);
   assert.equal((await revisions()).length, 5);
   const stable = await page();
-  const stableHistory = await revisions();
   await api("page/protection", "PUT", { title, level: "admin" }, admin);
+  const stableHistory = await revisions();
+  assert.equal(stableHistory[0].acl_change.permission, "edit");
   await put("몇일", {}, writer, 403);
   const rejected = await propose("몇일 뒤에");
   await review(rejected.id, "reject");
@@ -348,7 +357,7 @@ async function testSpellingBot({ api, admin, writer, member }) {
   assert.equal((await page()).updated_at, stable.updated_at);
   assert.ok((await pending()).some(r => r.id === proposal.id));
   const accepted = await review(proposal.id, "accept");
-  const approved = await verifyPair(accepted, "할수있습니다.", "할 수 있습니다.", "위키 관리자", 7);
+  const approved = await verifyPair(accepted, "할수있습니다.", "할 수 있습니다.", "위키 관리자", 8);
   assert.match(approved.summary, /편집 요청.*승인/);
   assert.ok(!(await pending()).some(r => r.id === proposal.id));
   const afterAcceptance = await revisions();
@@ -358,12 +367,12 @@ async function testSpellingBot({ api, admin, writer, member }) {
   // Restoring and moving an uncorrected human version must preserve its exact text.
   await api("revision/restore", "POST", { title, id: original.id }, admin);
   assert.equal((await page()).content, source);
-  assert.equal((await revisions()).length, 8);
+  assert.equal((await revisions()).length, 9);
   const newTitle = "교정 기록 이동";
   const moved = await put(source, { originalTitle: title, title: newTitle }, admin);
   assert.equal(moved.spellingBot, null);
   const movedHistory = await api("history?title=" + encodeURIComponent(newTitle) + "&include=content");
-  assert.equal(movedHistory.total, 9);
+  assert.equal(movedHistory.total, 10);
   assert.equal(movedHistory.revisions[0].moved_from, title);
   assert.equal(movedHistory.revisions[0].content, source);
   const appended = source + "\n추가한 문장";

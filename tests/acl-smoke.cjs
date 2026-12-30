@@ -86,9 +86,12 @@ async function test() {
     return {get, put, set: async rules => put(rules, (await get()).version)};
   }
   const context = {api, request, acl, save, create, page, admin, writer, other};
+  await aliasWrites(context);
   await permissions(context);
   await contributions(context);
   await visibility(context);
+  await aclHistory(context);
+  await ruleDetails(context);
   await safeguards(context);
   console.log("ACL validation, inheritance, write authorization and read isolation passed.");
 }
@@ -296,6 +299,216 @@ async function visibility({api, request, acl, create, page, writer, other, admin
   await read.set([]);
 }
 
+async function aclHistory({api, acl, save, create, page, admin, writer, other}) {
+  const title = "ACL 판 기록", moved = "ACL 판 이동", content = "기준 원문\n둘째 줄";
+  const history = (name, extra = "", actor = other) =>
+    api("history?title=" + encodeURIComponent(name) + extra, actor);
+  const latest = async name => (await api("page?revision=1&title=" + encodeURIComponent(name), other)).page;
+  const revision = async (name, id) =>
+    (await api("revision?" + new URLSearchParams({title:name, id}), other)).revision;
+  const protect = (name, level, reason, status = 200) =>
+    api("page/protection", admin, "PUT", {title:name, level, reason}, status);
+  const recent = async (name, type) =>
+    (await api("recent?details=1&type=" + type, other)).changes.filter(row => row.title === name);
+  function checkAcl(row, permission, previous, deleted = 0) {
+    assert.equal(row.previous_id, previous.id);
+    assert.equal(row.rev_no, previous.rev_no + 1);
+    assert.equal(row.editor, "담당자");
+    assert.equal(row.delta, 0);
+    assert.equal(row.is_deleted, deleted);
+    assert.equal(row.acl_change.scope, "document");
+    assert.equal(row.acl_change.permission, permission);
+    assert.ok(row.acl_change.description.trim());
+    assert.equal(typeof row.acl_change.reason, "string");
+  }
+
+  // A real ACL revision has a number and a source, but does not invalidate a pending edit.
+  await save(title, writer, content, 200, {createOnly:true, summary:"ACL 변경"});
+  const original = await latest(title);
+  const proposal = await api("edit-request", writer, "POST", {
+    title, content:"승인된 본문", consent:true, baseUpdatedAt:original.updated_at
+  }, 201);
+  const permission = "create_thread", doc = acl(title, permission);
+  const ip = "198.51.100.72", rules = [rule("ip", "deny", ip), members];
+  const changed = await api("acl", admin, "PUT", {
+    title, scope:"document", permission, version:0, rules, reason:"회원 전용 토론"
+  });
+  const first = await history(title, "&include=content");
+  assert.equal(first.total, 2);
+  const [change, base] = first.revisions;
+  checkAcl(change, permission, base);
+  assert.equal(base.editor, "작성자");
+  assert.ok(!base.acl_change, "a summary must not forge an ACL event");
+  assert.equal(change.acl_change.reason, "회원 전용 토론");
+  assert.equal(change.content, content);
+  const saved = await revision(title, change.id);
+  assert.deepEqual(saved.acl_change, change.acl_change);
+  assert.equal(saved.content, content);
+  const live = await latest(title);
+  assert.equal(live.revisionId, change.id);
+  assert.equal(live.updated_at, original.updated_at);
+  assert.equal(live.content, content);
+  const aclChanges = await recent(title, "acl");
+  assert.deepEqual(aclChanges.map(r => [r.id, r.change_type, r.delta]), [[change.id, "acl", 0]]);
+  assert.ok(!("content" in aclChanges[0]));
+  for (const result of [first, saved, aclChanges, await api("recent")]) {
+    assert.ok(!JSON.stringify(result).includes(ip), "public history must not disclose an ACL address");
+  }
+  await doc.put([deny], 0, admin, 409);
+  await doc.put(rules, changed.version);
+  assert.equal((await history(title)).total, 2, "stale and unchanged ACL writes leave no revision");
+
+  // An insert failure must not persist either the ACL change or the protection change.
+  const prior = await doc.get();
+  db.exec(`CREATE TRIGGER fail_acl_revision BEFORE INSERT ON revisions
+    BEGIN SELECT RAISE(ABORT, 'ACL revision failure'); END`);
+  try {
+    await doc.put([deny], prior.version, admin, 500);
+    await protect(title, "admin", "롤백 시험", 500);
+  } finally {
+    db.exec("DROP TRIGGER fail_acl_revision");
+  }
+  const afterFailure = await doc.get();
+  assert.deepEqual(afterFailure.rules, prior.rules);
+  assert.deepEqual(afterFailure.log, prior.log);
+  assert.equal(afterFailure.version, prior.version);
+  assert.equal(afterFailure.fixedProtection, "none");
+  assert.equal((await history(title)).total, 2);
+
+  await protect(title, "registered", "회원만 편집");
+  const log = await history(title, "&type=acl");
+  assert.equal(log.total, 2);
+  const [protection, oldChange] = log.revisions;
+  checkAcl(protection, "edit", change);
+  assert.equal(protection.acl_change.reason, "회원만 편집");
+  assert.equal(oldChange.id, change.id);
+  assert.equal((await revision(title, protection.id)).content, content);
+  assert.equal((await latest(title)).revisionId, protection.id);
+  assert.equal((await latest(title)).updated_at, original.updated_at);
+  assert.deepEqual((await history(title, "&type=acl&limit=1&offset=1")).revisions.map(r => r.id), [change.id]);
+  assert.equal((await history(title, "&type=acl&number=1")).revMissing, true);
+  assert.deepEqual((await history(title, "&type=title")).revisions.map(r => r.id), [base.id]);
+  assert.equal((await recent(title, "edit")).length, 0);
+  const pending = (await api("discussion-requests?id=" + proposal.id, admin)).requests[0];
+  assert.equal(pending.stale, false);
+  await api("edit-request", admin, "PATCH", {id:proposal.id, action:"accept"});
+  assert.equal((await page(title)).content, "승인된 본문");
+
+  // Moving carries old ACL revisions. A later ACL change cannot resurrect a deleted page.
+  await save(moved, admin, "승인된 본문", 200, {originalTitle:title});
+  assert.deepEqual((await history(moved, "&type=acl")).revisions.map(r => r.id), [protection.id, change.id]);
+  await api("page?title=" + encodeURIComponent(moved), admin, "DELETE", {reason:"정리"});
+  const marker = (await history(moved)).revisions[0];
+  assert.equal(marker.is_deleted, 1);
+  await protect(moved, "none", "", 404);
+  await acl(moved, permission).set([deny]);
+  const archive = await history(moved);
+  assert.equal(archive.deleted, true);
+  assert.equal(await page(moved), null);
+  const deletedChange = archive.revisions[0];
+  checkAcl(deletedChange, permission, marker, 1);
+  assert.equal((await revision(moved, deletedChange.id)).content, "");
+  assert.deepEqual((await recent(moved, "acl")).map(r => r.id), [deletedChange.id, protection.id, change.id]);
+  assert.deepEqual((await recent(moved, "delete")).map(r => r.id), [marker.id]);
+  await api("revision/restore", admin, "POST", {title:moved, id:deletedChange.id}, 400);
+  await api("revision/restore", admin, "POST", {title:moved, id:change.id});
+  assert.equal((await page(moved)).content, content);
+  assert.equal((await history(moved)).revisions[0].restored_no, change.rev_no);
+  assert.deepEqual((await acl(moved, permission).get()).rules, [deny], "restoring content must not roll back the ACL");
+
+  const missing = "ACL 판 미생성";
+  const missingAcl = acl(missing, "edit");
+  await missingAcl.set([members]);
+  assert.ok((await missingAcl.get()).log.length);
+  assert.equal(await page(missing), null);
+  const empty = await history(missing);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.deleted, false);
+  assert.equal((await recent(missing, "acl")).length, 0);
+  await create(missing);
+  assert.equal((await history(missing)).revisions[0].rev_no, 1);
+
+  // Imported pages without any revisions need a baseline for comparison and Blame.
+  const imported = "ACL 판 이관";
+  db.prepare("INSERT INTO pages (title, content, created_at, updated_at) VALUES (?, ?, '2020-01-01', '2020-01-01')")
+    .run(imported, content);
+  await acl(imported, "move").set([writerOnly]);
+  const [onImport, baseline] = (await history(imported, "&include=content")).revisions;
+  assert.equal(baseline.content, content);
+  assert.ok(!baseline.acl_change);
+  assert.equal(onImport.content, content);
+  checkAcl(onImport, "move", baseline);
+}
+
+async function ruleDetails({api, acl, create, page, admin, writer, other, save}) {
+  const title = "사용자:작성자";
+  await create(title);
+  const local = acl(title, "edit"), namespace = acl(title, "edit", "namespace");
+  await namespace.set([rule("self")]);
+  assert.equal((await page(title, writer)).canEdit, true);
+  assert.equal((await page(title, other)).canEdit, false);
+  assert.equal((await api("history?title=" + title)).total, 1, "namespace writes cannot add arbitrary page revisions");
+  const own = await namespace.get();
+  assert.equal(own.log[0].after[0].condition, "self");
+  assert.equal((await acl("User:별칭", "edit", "namespace").get()).log[0].id, own.log[0].id);
+  await namespace.set([]);
+  await local.set([rule("member15")]);
+  assert.equal((await page(title, writer)).canEdit, false);
+  const joined = db.prepare("SELECT created_at FROM users WHERE username='작성자'").get().created_at;
+  const update = db.prepare("UPDATE users SET created_at = ? WHERE username='작성자'");
+  try {
+    update.run(new Date(Date.now() - 15 * 86400000).toISOString());
+    assert.equal((await page(title, writer)).canEdit, true);
+    assert.equal((await page(title, other)).canEdit, false);
+  } finally { update.run(joined); }
+  const exceptWriter = {...writerOnly, negated:true};
+  const edit = await local.set([exceptWriter, rule("user", "deny", "작성자")]);
+  assert.equal((await page(title, writer)).canEdit, false);
+  assert.equal((await page(title, other)).canEdit, true);
+  await local.put([{...allow, negated:"false"}], edit.version, admin, 400);
+  const read = acl(title, "read");
+  await read.set([{...allow, negated:true}]);
+  await api("history?title=" + title, other, "GET", undefined, 403);
+  assert.ok(!JSON.stringify(await api("recent?details=1&type=acl")).includes(title));
+  await read.set([]);
+  await local.set([]);
+  const target = {title, scope:"document", permission:"move"};
+  const query = "acl?" + new URLSearchParams(target);
+  const legacy = {user:"이전 담당자", at:"2026-01-01", count:0};
+  db.prepare("INSERT INTO wiki_acl VALUES ('document', ?, 'move', '[]', 1, ?)").run(title, JSON.stringify([legacy]));
+  const put = (version, rules, reason, status) => api("acl", admin, "PUT", {...target, version, rules, reason}, status);
+  await put(1, [members], "가".repeat(151), 400);
+  await api(query + "&before=bad", admin, "GET", undefined, 400);
+  let changed;
+  for (let version = 1; version <= 33; version++) {
+    changed = await put(version, version % 2 ? [members] : [], "확인 203.0.113.19");
+  }
+  assert.equal(changed.hasMore, true);
+  assert.equal(changed.log.length, 30);
+  assert.equal(changed.log[0].version, 34);
+  assert.deepEqual(changed.log[0].before, []);
+  assert.deepEqual(changed.log[0].after, [members]);
+  assert.ok(!JSON.stringify(changed.log).includes("203.0.113.19"));
+  const older = query + "&before=" + changed.log.at(-1).id;
+  const tail = await api(older, admin);
+  assert.equal(tail.hasMore, false);
+  assert.deepEqual(tail.log.slice(0, 3).map(change => change.version), [4, 3, 2]);
+  assert.deepEqual(tail.log.at(-1), legacy);
+  for (const actor of [guest, other]) assert.deepEqual((await api(older, actor)).log, []);
+  const last = (await api("history?title=" + title + "&type=acl&limit=1")).revisions[0];
+  assert.match(last.acl_change.description, /insert,move,allow,perm:member/);
+  assert.ok(!JSON.stringify(last).includes("203.0.113.19"));
+  // An expired rule on a title that has never existed cannot stop an unrelated move.
+  const targetTitle = "미리 설정한 이름";
+  const targetAcl = acl(targetTitle, "read");
+  await targetAcl.set([rule("everyone", "deny", "", new Date(Date.now() + 60000).toISOString())]);
+  db.prepare("UPDATE wiki_acl SET rules=json_set(rules, '$[0].expiresAt','2000-01-01T00:00:00.000Z') WHERE target=?").run(targetTitle);
+  await save(targetTitle, admin, "이동 본문", 200, {originalTitle:title});
+  assert.equal((await page(targetTitle, other)).content, "이동 본문");
+  assert.equal((await acl(targetTitle, "move").get()).log[0].id, changed.log[0].id);
+  assert.equal((await acl(title, "move").get()).log.length, 0);
+}
+
 async function safeguards({api, acl, create, save, page, admin, writer}) {
   const title = "기존 보호";
   await create(title);
@@ -328,6 +541,61 @@ async function safeguards({api, acl, create, save, page, admin, writer}) {
   const blocked = await save(ordinary, writer, "차단 중", 403);
   assert.equal(blocked.code, "BLOCKED");
   assert.equal((await page(ordinary)).content, "원문");
+}
+
+async function aliasWrites({api, acl, save, create, admin, writer}) {
+  const owner = {...writer, "CF-Connecting-IP": "192.0.2.125"};
+  const source = "과거 토론 제목", target = "현재 토론 제목";
+  await create(source);
+  const topic = {pageTitle: source, title: "제목 이동 토론", body: "내용"};
+  const {id} = await api("discussions", owner, "POST", topic, 201);
+  const reply = {id, body: "댓글"};
+  const post = await api("discussion/reply", owner, "POST", reply, 201);
+  const proposal = {title: source, content: "제안", consent: true};
+  const edit = await api("edit-request", owner, "POST", proposal, 201);
+  await save(target, admin, "원문", 200, {originalTitle: source});
+  // Simulate moves predating the migration of associated titles.
+  db.prepare("UPDATE discussions SET page_title = ? WHERE id = ?").run(source, id);
+  db.prepare("UPDATE edit_requests SET page_title = ? WHERE id = ?").run(source, edit.id);
+  const topicPath = "discussion?id=" + id, requestPath = "discussion-requests?id=" + edit.id;
+  const controls = async allowed => {
+    assert.equal((await api("discussions?title=" + source, owner)).canCreate, allowed);
+    const {discussion} = await api(topicPath, owner);
+    assert.equal(discussion.canManageThread, allowed);
+    assert.equal(discussion.canReply, allowed);
+    const [item] = (await api(requestPath, owner)).requests;
+    assert.equal(item.canEdit, allowed);
+    assert.equal(item.canClose, allowed);
+  };
+  const rules = async (title, values) => {
+    for (const permission of ["create_thread", "write_thread_comment", "edit_request"]) {
+      await acl(title, permission).set(values);
+    }
+  };
+  // The target's write rules apply even when all reads are public.
+  await rules(target, [deny]);
+  await controls(false);
+  await api("discussion", owner, "PATCH", {id, action:"close"}, 403);
+  await api("discussion/reply", owner, "POST", reply, 403);
+  await api("discussion/post", owner, "PATCH", {id: post.id, body:"수정"}, 403);
+  await api("discussion/post?id=" + post.id, owner, "DELETE", undefined, 403);
+  await api("edit-request", owner, "PATCH", {id: edit.id, action:"reject"}, 403);
+  assert.equal((await api(topicPath, admin)).discussion.canReply, true);
+  await rules(target, [writerOnly]);
+  await controls(true);
+  await api("discussion/reply", owner, "POST", reply, 201);
+  await api("edit-request", owner, "PATCH", {id: edit.id, action:"reject"});
+  await rules(source, [deny]);
+  await controls(false);
+  assert.equal((await api(requestPath, owner)).requests[0].canReopen, false);
+  await api("edit-request", owner, "PATCH", {id: edit.id, action:"reopen"}, 403);
+  await rules(source, []);
+  await rules(target, []);
+  await acl(target, "read").set([deny]);
+  for (const path of [topicPath, requestPath]) {
+    assert.equal((await api(path, owner, "GET", undefined, 403)).code, "READ_DENIED");
+  }
+  await acl(target, "read").set([]);
 }
 
 test().catch(error => { console.error(String(error)); process.exitCode = 1; }).finally(() => db.close());

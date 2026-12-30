@@ -212,9 +212,105 @@ async function blockHistory(env, params, isAdmin) {
   return { type: "blocked", available: true, isAdmin, items: results, total, page, limit, pages };
 }
 
+// worker/src/acl-history.js
+async function ensureAclEvents(db) {
+  await db.prepare(`CREATE TABLE IF NOT EXISTS wiki_acl_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, target TEXT NOT NULL,
+    permission TEXT NOT NULL, event TEXT NOT NULL
+  )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_acl_events ON wiki_acl_events(scope, target, permission, id DESC)").run();
+}
+async function aclLog(db, scope, target, permission, before, legacy) {
+  const { results } = await db.prepare(`SELECT id, event FROM wiki_acl_events
+    WHERE scope = ? AND target = ? AND permission = ? AND id < ? ORDER BY id DESC LIMIT 31`).bind(scope, target, permission, before || Number.MAX_SAFE_INTEGER).all();
+  const log = results.slice(0, 30).map(({ id, event }) => ({ id, ...JSON.parse(event) }));
+  const hasMore = results.length > 30 || results.length === 30 && legacy.length > 0;
+  if (!hasMore) log.push(...legacy);
+  return { log, hasMore };
+}
+var actionCode = { allow: "allow", deny: "deny", namespace: "gotons" };
+var conditionCode = {
+  everyone: "perm:any",
+  member: "perm:member",
+  admin: "perm:admin",
+  anonymous: "not perm:member",
+  member15: "perm:auto_verified_member",
+  self: "perm:match_username_and_document_title",
+  blocked: "aclgroup:\uCC28\uB2E8\uB41C \uC0AC\uC6A9\uC790"
+};
+function conditionName(rule) {
+  const condition = rule.condition === "ip" ? "ip:\uBE44\uACF5\uAC1C" : conditionCode[rule.condition] || rule.condition + ":" + publicReason(rule.value);
+  if (rule.negated && rule.condition === "anonymous") return "perm:member";
+  return (rule.negated ? "not " : "") + condition;
+}
+var signature = (rule) => JSON.stringify([rule.condition, rule.value, rule.action, rule.expiresAt, Boolean(rule.negated)]);
+function describeAclChange(permission, before, after) {
+  const from = before.map(signature), to = after.map(signature);
+  const removed = before.filter((_, i) => !to.includes(from[i]));
+  const added = after.filter((_, i) => !from.includes(to[i]));
+  const start = from.findIndex((v, i) => v !== to[i]);
+  if (!removed.length && !added.length && start === -1) return null;
+  let operation, label, rule;
+  if (!removed.length && !added.length) {
+    operation = "move";
+    label = "\uC21C\uC11C \uBCC0\uACBD";
+    rule = after[start];
+  } else if (!removed.length && added.length === 1) {
+    operation = "insert";
+    label = "\uCD94\uAC00";
+    rule = added[0];
+  } else if (!added.length && removed.length === 1) {
+    operation = "delete";
+    label = "\uC0AD\uC81C";
+    rule = removed[0];
+  } else if (removed.length === 1 && added.length === 1) {
+    operation = "update";
+    label = "\uC218\uC815";
+    rule = added[0];
+  } else {
+    return { summary: "\uADDC\uCE59 \uC77C\uAD04 \uBCC0\uACBD", description: "update," + permission + ",\uADDC\uCE59 " + after.length + "\uAC1C\uB85C ACL \uBCC0\uACBD" };
+  }
+  const summary = "\uADDC\uCE59 " + label + " \xB7 " + conditionName(rule);
+  const condition = conditionName(rule);
+  const particle = /[가-힣]$/.test(condition) && (condition.charCodeAt(condition.length - 1) - 44032) % 28 === 0 ? "\uB85C" : "\uC73C\uB85C";
+  const description = [operation, permission, actionCode[rule.action], condition].join(",") + particle + " ACL \uBCC0\uACBD";
+  return { summary, description };
+}
+function recordAclChange(db, scope, target, permission, event) {
+  const { user, at, reason, description } = event;
+  const writes = [
+    db.prepare(`INSERT INTO wiki_acl_events (scope, target, permission, event)
+      SELECT ?, ?, ?, ? WHERE changes() = 1`).bind(scope, target, permission, JSON.stringify(event))
+  ];
+  if (scope !== "document") return writes;
+  writes.push(db.prepare(`WITH live AS (
+      SELECT content, updated_at FROM pages WHERE title = ?1
+    ), last AS (
+      SELECT content, is_deleted FROM revisions WHERE title = ?1 ORDER BY id DESC LIMIT 1
+    ), snapshots AS (
+      SELECT 0 AS seq, content, '\uC544\uC628\uC704\uD0A4' AS editor, updated_at AS stamp,
+        'ACL \uBCC0\uACBD \uC804 \uC6D0\uBB38 \uBCF4\uC874' AS summary, 0 AS deleted, NULL AS metadata FROM live
+      WHERE NOT EXISTS (SELECT 1 FROM last WHERE last.is_deleted = 0 AND last.content = live.content)
+      UNION ALL
+      SELECT 1, content, ?2, ?3, ?4, 0, ?5 FROM live
+      UNION ALL
+      SELECT 1, '', ?2, ?3, ?4, 1, ?5 FROM last WHERE is_deleted = 1 AND NOT EXISTS (SELECT 1 FROM live)
+    )
+    INSERT INTO revisions (title, content, editor, created_at, summary, is_deleted, acl_change)
+    SELECT ?1, content, editor, stamp, summary, deleted, metadata
+    FROM snapshots WHERE changes() = 1 ORDER BY seq`).bind(
+    target,
+    user,
+    at,
+    description + (reason ? " \xB7 " + reason : ""),
+    JSON.stringify({ scope, permission, description, reason })
+  ));
+  return writes;
+}
+
 // worker/src/acl.js
 var permissions = ["read", "edit", "move", "delete", "create_thread", "write_thread_comment", "edit_request", "acl"];
-var conditions = ["everyone", "member", "anonymous", "admin", "user", "ip", "geoip", "blocked"];
+var conditions = ["everyone", "member", "anonymous", "admin", "user", "ip", "geoip", "blocked", "self", "member15"];
 var initialized2 = /* @__PURE__ */ new WeakSet();
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
@@ -233,6 +329,7 @@ async function ensureAclSchema(db) {
     rules TEXT NOT NULL, version INTEGER NOT NULL, log TEXT NOT NULL,
     PRIMARY KEY(scope, target, permission)
   )`).run();
+  await ensureAclEvents(db);
   initialized2.add(db);
 }
 function normalizeRule(input, scope, now) {
@@ -257,9 +354,13 @@ function normalizeRule(input, scope, now) {
     if (!Number.isFinite(stamp) || stamp <= now) fail(400, "\uB9CC\uB8CC \uC2DC\uAC01\uC740 \uD604\uC7AC\uBCF4\uB2E4 \uB098\uC911\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
     expiresAt = new Date(stamp).toISOString();
   }
-  return { condition, value, action, expiresAt };
+  if (input.negated != null && typeof input.negated !== "boolean") fail(400, "\uC870\uAC74 \uC77C\uCE58 \uC5EC\uBD80\uB97C \uD655\uC778\uD558\uC138\uC694.");
+  return { condition, value, action, expiresAt, ...input.negated ? { negated: true } : {} };
 }
-function matches(rule, viewer) {
+function matches(rule, viewer, title) {
+  return matchesCondition(rule, viewer, title) !== Boolean(rule.negated);
+}
+function matchesCondition(rule, viewer, title) {
   switch (rule.condition) {
     case "everyone":
       return true;
@@ -267,6 +368,10 @@ function matches(rule, viewer) {
       return !!viewer.admin;
     case "member":
       return !!viewer.username;
+    case "member15":
+      return viewer.member15;
+    case "self":
+      return !!viewer.username && /^(사용자|user):/i.test(title) && title.slice(title.indexOf(":") + 1).toLowerCase() === viewer.username.toLowerCase();
     case "anonymous":
       return !viewer.username;
     case "user":
@@ -291,20 +396,20 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
   if (!results.length && !managing) return null;
   const now = Date.now();
   const entries = /* @__PURE__ */ new Map();
-  let restricted = false, needsBlock = false;
+  let restricted = false;
   for (const row of results) {
-    if (row.permission === "read") restricted = true;
     const list = JSON.parse(row.rules).filter((rule) => !rule.expiresAt || Date.parse(rule.expiresAt) > now);
-    if (list.some((rule) => rule.condition === "blocked")) needsBlock = true;
+    if (list.length && row.permission === "read") restricted = true;
     if (list.length) entries.set(key(row.scope, row.target, row.permission), list);
   }
   const user = await getUser();
   const viewer = {
     username: user?.username,
     admin: user?.isAdmin,
+    member15: Date.parse(user?.joinedAt) <= now - 15 * 864e5,
     ip: canonicalIP(request.headers.get("CF-Connecting-IP")),
     country: request.cf?.country || "",
-    blocked: (needsBlock || managing) && !!await activeBlock(request, env, user)
+    blocked: !!await activeBlock(request, env, user)
   };
   const rulesFor = (title, permission, scope) => entries.get(key(scope, scope === "document" ? title : namespace(title), permission));
   function allowed(title, permission) {
@@ -314,21 +419,21 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
     if ((permission === "move" || permission === "delete") && !viewer.username) return false;
     const local = rulesFor(title, permission, "document");
     if (local) {
-      const rule = local.find((item) => matches(item, viewer));
+      const rule = local.find((item) => matches(item, viewer, title));
       if (!rule || rule.action === "deny") return false;
       if (rule.action === "allow") return true;
     }
     const inherited = rulesFor(title, permission, "namespace") || defaults(permission);
-    return inherited.find((item) => matches(item, viewer))?.action === "allow";
+    return inherited.find((item) => matches(item, viewer, title))?.action === "allow";
   }
   const canRead = (title) => !restricted || allowed(title, "read");
   function publicRead(title) {
     if (!restricted) return true;
     const first = rulesFor(title, "read", "document")?.[0];
-    if (first && first.condition !== "everyone") return false;
+    if (first && (first.negated || first.condition !== "everyone")) return false;
     if (first && first.action !== "namespace") return first.action === "allow";
     const inherited = rulesFor(title, "read", "namespace")?.[0];
-    return !inherited || inherited.condition === "everyone" && inherited.action === "allow";
+    return !inherited || !inherited.negated && inherited.condition === "everyone" && inherited.action === "allow";
   }
   let excluded;
   async function deniedTitles() {
@@ -346,7 +451,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
   function requirePermission(title, permission) {
     if (!canRead(title) || !allowed(title, permission)) fail(403, "\uBB38\uC11C ACL\uC5D0 \uB530\uB77C \uC774 \uC791\uC5C5\uC744 \uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   }
-  async function describe(title, scope, permission, protection, change) {
+  async function describe(title, scope, permission, protection, change, beforeId) {
     if (!title || !["document", "namespace"].includes(scope) || !permissions.includes(permission)) {
       fail(400, "\uBB38\uC11C\uBA85\uACFC ACL \uC885\uB958\uB97C \uD655\uC778\uD558\uC138\uC694.");
     }
@@ -356,44 +461,59 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
     if (change && !canManage) fail(403, "ACL \uBCC0\uACBD\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC740 \uACE0\uC815\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
     const record = await db.prepare("SELECT version, log, rules FROM wiki_acl WHERE scope = ? AND target = ? AND permission = ?").bind(scope, target, permission).first();
     let version = record?.version ?? 0;
-    let log = record ? JSON.parse(record.log) : [];
+    const legacy = record ? JSON.parse(record.log) : [];
     let rules2 = record ? JSON.parse(record.rules).filter((rule) => !rule.expiresAt || Date.parse(rule.expiresAt) > now) : [];
     if (change) {
       if (change.version !== version) fail(409, "ACL\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
       if (!Array.isArray(change.rules) || change.rules.length > 100) fail(400, "\uADDC\uCE59\uC740 \uCD5C\uB300 100\uAC1C\uAE4C\uC9C0 \uB4F1\uB85D\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+      const before = rules2;
+      if (change.reason != null && (typeof change.reason !== "string" || change.reason.length > 150)) {
+        fail(400, "\uBCC0\uACBD \uC0AC\uC720\uB294 150\uC790 \uC774\uD558\uB85C \uC785\uB825\uD558\uC138\uC694.");
+      }
       rules2 = change.rules.map((rule) => normalizeRule(rule, scope, now));
       const seen = /* @__PURE__ */ new Set();
       for (const rule of rules2) {
-        const identity = rule.condition + ":" + rule.value.toLowerCase();
+        const identity = (rule.negated ? "!" : "") + rule.condition + ":" + rule.value.toLowerCase();
         if (seen.has(identity)) fail(400, "\uAC19\uC740 \uC870\uAC74\uC758 \uADDC\uCE59\uC774 \uC774\uBBF8 \uC788\uC2B5\uB2C8\uB2E4.");
         seen.add(identity);
       }
-      const at = new Date(now).toISOString();
-      log.unshift({ user: user.username, at, count: rules2.length });
-      log = log.slice(0, 30);
-      const saved = await db.prepare(`INSERT INTO wiki_acl (scope, target, permission, rules, version, log)
-        SELECT ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (
-          SELECT 1 FROM wiki_acl WHERE scope = ? AND target = ? AND permission = ? AND version = ?)
-        ON CONFLICT(scope, target, permission) DO UPDATE SET
-          rules = excluded.rules, version = excluded.version, log = excluded.log WHERE wiki_acl.version = ?`).bind(
-        scope,
-        target,
-        permission,
-        JSON.stringify(rules2),
-        version + 1,
-        JSON.stringify(log),
-        version,
-        scope,
-        target,
-        permission,
-        version,
-        version
-      ).run();
-      if (!saved.meta.changes) fail(409, "\uB2E4\uB978 \uAD00\uB9AC\uC790\uAC00 \uBA3C\uC800 \uBCC0\uACBD\uD588\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
-      version++;
-      entries.set(key(scope, target, permission), rules2.length ? rules2 : void 0);
-      if (permission === "read") restricted = true;
+      const details = describeAclChange(permission, before, rules2);
+      if (details) {
+        const event = {
+          ...details,
+          user: user.username,
+          at: new Date(now).toISOString(),
+          count: rules2.length,
+          reason: publicReason(change.reason?.trim() || ""),
+          version: version + 1,
+          before,
+          after: rules2
+        };
+        const write = db.prepare(`INSERT INTO wiki_acl (scope, target, permission, rules, version, log)
+          SELECT ?, ?, ?, ?, ?, '[]' WHERE ? = 0 OR EXISTS (
+            SELECT 1 FROM wiki_acl WHERE scope = ? AND target = ? AND permission = ? AND version = ?)
+          ON CONFLICT(scope, target, permission) DO UPDATE SET
+            rules = excluded.rules, version = excluded.version WHERE wiki_acl.version = ?`).bind(
+          scope,
+          target,
+          permission,
+          JSON.stringify(rules2),
+          version + 1,
+          version,
+          scope,
+          target,
+          permission,
+          version,
+          version
+        );
+        const [saved] = await db.batch([write, ...recordAclChange(db, scope, target, permission, event)]);
+        if (!saved.meta.changes) fail(409, "\uB2E4\uB978 \uAD00\uB9AC\uC790\uAC00 \uBA3C\uC800 \uBCC0\uACBD\uD588\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
+        version++;
+        entries.set(key(scope, target, permission), rules2.length ? rules2 : void 0);
+        if (permission === "read") restricted = true;
+      }
     }
+    const history = canManage ? await aclLog(db, scope, target, permission, beforeId, legacy) : { log: [], hasMore: false };
     const main = title === FRONT_PAGE || title === "\uB300\uBB38";
     const level = main ? "admin" : protection?.level;
     const baseline = permission === "edit" && scope === "document" && level && level !== "none" ? [permanent(level === "admin" ? "admin" : "member", "namespace")] : [];
@@ -414,7 +534,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
       fixedProtection: level || "none",
       protectionReason: protection?.reason || "",
       main,
-      log: canManage ? log : []
+      ...history
     };
   }
   return { restricted, canRead, publicRead, deniedTitles, allowed, requirePermission, describe, user };
@@ -512,7 +632,7 @@ async function listStars(env, user) {
   await ensureStars(db);
   const { results } = await db.prepare(`SELECT s.title, s.starred_at AS starredAt,
     COALESCE(p.updated_at, (SELECT created_at FROM revisions
-      WHERE title = s.title ORDER BY id DESC LIMIT 1), s.starred_at) AS updatedAt,
+      WHERE title = s.title AND acl_change IS NULL ORDER BY id DESC LIMIT 1), s.starred_at) AS updatedAt,
     p.title IS NULL AS deleted,
     (SELECT count(*) FROM page_stars other WHERE other.title = s.title) AS count
     FROM page_stars s LEFT JOIN pages p ON p.title = s.title
@@ -1632,7 +1752,7 @@ async function getSessionUser(request, env, includePasswordFields = false) {
   await ensureUserSchema(env);
   const tokenHash = await sha256(token);
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const userFields = includePasswordFields ? "users.id, users.username, users.salt, users.password_hash, users.password_iterations" : "users.id, users.username";
+  const userFields = includePasswordFields ? "users.id, users.username, users.salt, users.password_hash, users.password_iterations" : "users.id, users.username, users.created_at";
   const user = await env.DB.prepare(
     "SELECT " + userFields + ", sessions.expires_at, sessions.absolute_expires_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND sessions.absolute_expires_at > ?"
   ).bind(tokenHash, now, now).first();
@@ -1648,6 +1768,7 @@ async function currentUser(request, env) {
     return {
       id: user.id,
       username: user.username,
+      joinedAt: user.created_at,
       role: admin ? "admin" : "user",
       isAdmin: Boolean(admin),
       hasAccount: true,
@@ -1682,7 +1803,7 @@ async function ensureRevisionSchema(env) {
   const db = env.DB;
   await db.prepare("CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, content TEXT NOT NULL, editor TEXT NOT NULL, created_at TEXT NOT NULL)").run();
   const { results } = await db.prepare("PRAGMA table_info(revisions)").all();
-  for (const [name, type] of [["summary", "TEXT NOT NULL DEFAULT ''"], ["is_deleted", "INTEGER NOT NULL DEFAULT 0"]]) {
+  for (const [name, type] of [["summary", "TEXT NOT NULL DEFAULT ''"], ["is_deleted", "INTEGER NOT NULL DEFAULT 0"], ["acl_change", "TEXT"]]) {
     if (results.some((column) => column.name === name)) continue;
     try {
       await db.prepare(`ALTER TABLE revisions ADD COLUMN ${name} ${type}`).run();
@@ -1704,6 +1825,7 @@ function adminAuthorSql(author) {
   ))`;
 }
 var revisionMetadataSql = `
+  r.acl_change,
   CASE WHEN r.is_deleted = 0 AND r.summary LIKE '\uC774\uC804 \uBC84\uC804 #% \uBCF5\uC6D0' THEN (
     SELECT (SELECT count(*) FROM revisions p WHERE p.title = src.title AND p.id <= src.id)
     FROM revisions src
@@ -1716,8 +1838,11 @@ async function ensureRevisionReadSchema(env) {
   await ensureUserSchema(env);
   await ensureWikiAdminSchema(env);
 }
+function withAclChange(row) {
+  return row.acl_change ? { ...row, acl_change: JSON.parse(row.acl_change) } : row;
+}
 function withAuthorRole(row) {
-  return { ...row, is_admin: Boolean(row.is_admin) };
+  return { ...withAclChange(row), is_admin: Boolean(row.is_admin) };
 }
 function preserveLiveRevision(db, title, summary) {
   return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
@@ -1902,7 +2027,7 @@ async function ownsEditRequest(request, user, row) {
 function publicRequestName(name) {
   return name?.startsWith("IP ") ? "\uBE44\uB85C\uADF8\uC778 \uC0AC\uC6A9\uC790" : name;
 }
-async function describeEditRequest(env, request, user, row, detail) {
+async function describeEditRequest(env, request, user, row, detail, canRequest) {
   const { id, page_title, created_at, reviewed_at, status } = row;
   const result = { id, page_title, created_at, reviewed_at, status };
   const owner = detail && await ownsEditRequest(request, user, row);
@@ -1911,7 +2036,7 @@ async function describeEditRequest(env, request, user, row, detail) {
     await ensureRevisionSchema(env);
     const rev = await env.DB.prepare(`SELECT r.id, r.editor,
       (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
-      (SELECT MAX(p.id) FROM revisions p WHERE p.title = r.title AND p.id < r.id AND p.is_deleted = 0) AS base_id
+      (SELECT MAX(p.id) FROM revisions p WHERE p.title = r.title AND p.id < r.id AND p.is_deleted = 0 AND p.acl_change IS NULL) AS base_id
       FROM revisions r WHERE r.title = ? AND r.created_at = ? AND r.is_deleted = 0 AND r.summary LIKE ?
       ORDER BY r.id DESC LIMIT 1`).bind(page_title, reviewed_at, "\uD3B8\uC9D1 \uC694\uCCAD #" + id + " \uC2B9\uC778:%").first();
     if (!rev) return result;
@@ -1926,7 +2051,7 @@ async function describeEditRequest(env, request, user, row, detail) {
   await ensureRevisionSchema(env);
   const revision = (stamp) => env.DB.prepare(`SELECT id, content,
     (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no
-    FROM revisions r WHERE title = ? AND created_at = ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1`).bind(page_title, stamp).first();
+    FROM revisions r WHERE title = ? AND created_at = ? AND is_deleted = 0 AND acl_change IS NULL ORDER BY id DESC LIMIT 1`).bind(page_title, stamp).first();
   const [page, base, accepted] = await Promise.all([
     env.DB.prepare("SELECT content, updated_at FROM pages WHERE title = ?").bind(page_title).first(),
     revision(row.base_updated_at),
@@ -1935,7 +2060,7 @@ async function describeEditRequest(env, request, user, row, detail) {
   const stale = !page || page.updated_at !== row.base_updated_at;
   const baseContent = row.base_content ?? base?.content ?? (stale ? null : page.content);
   const info = (rev) => rev ? { id: rev.id, rev_no: rev.rev_no } : null;
-  const canManage = Boolean(user?.isAdmin || owner);
+  const canManage = canRequest && Boolean(user?.isAdmin || owner);
   return {
     ...result,
     reviewed_by: name(row.reviewed_by),
@@ -1951,9 +2076,9 @@ async function describeEditRequest(env, request, user, row, detail) {
     stale,
     version: row.version,
     canAccept: Boolean(user?.isAdmin && !stale),
-    canEdit: owner,
+    canEdit: canRequest && owner,
     canClose: canManage,
-    canReopen: Boolean(user?.isAdmin || owner && row.requester === row.reviewed_by)
+    canReopen: canManage && Boolean(user?.isAdmin || row.requester === row.reviewed_by)
   };
 }
 function cleanImageName(value, contentType) {
@@ -2193,12 +2318,29 @@ function pageNamespace(title) {
 function canReadPage(env, title) {
   return !title || !env.acl || env.acl.canRead(title);
 }
+async function relatedPageAccess(env, title) {
+  const titles = [title || ""];
+  if (title && env.acl) {
+    await ensurePageAliasSchema(env);
+    const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
+    if (alias?.title && alias.title !== title) titles.push(alias.title);
+  }
+  return {
+    canRead: titles.every((name) => canReadPage(env, name)),
+    allowed: (permission) => !env.acl || titles.every((name) => env.acl.allowed(name, permission)),
+    requirePermission(permission) {
+      for (const name of titles) env.acl?.requirePermission(name, permission);
+    }
+  };
+}
 async function canReadRelatedPage(env, title) {
-  if (!canReadPage(env, title)) return false;
-  if (!title || !env.acl?.restricted) return true;
-  await ensurePageAliasSchema(env);
-  const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
-  return canReadPage(env, alias?.title);
+  return !env.acl?.restricted || (await relatedPageAccess(env, title)).canRead;
+}
+async function checkRelatedWrite(env, title, permission, cors) {
+  const access = await relatedPageAccess(env, title);
+  if (!access.canRead) return readDenied(cors);
+  access.requirePermission(permission);
+  return null;
 }
 function readDenied(cors, method) {
   if (method === "HEAD") return new Response(null, { status: 403, headers: { ...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8" } });
@@ -3532,6 +3674,7 @@ var index_default = {
       if (url.pathname === "/api/stars" && request.method === "GET") {
         const viewer = await currentUser(request, env);
         if (!viewer?.id) return response({ error: "\uB0B4 \uBB38\uC11C\uD568\uC744 \uBCF4\uB824\uBA74 \uD68C\uC6D0 \uACC4\uC815\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 401, cors);
+        await ensureRevisionSchema(env);
         return response({ items: await listStars(env, viewer) }, 200, cors);
       }
       if (url.pathname === "/api/star" && ["GET", "PUT"].includes(request.method)) {
@@ -3561,7 +3704,10 @@ var index_default = {
         const permission = values.permission ?? (scope === "document" ? "edit" : "read");
         await ensurePageProtectionSchema(env);
         const protection = title === LICENSE_PAGE ? LICENSE_PROTECTION : await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
-        const data = await env.acl.describe(title, scope, permission, protection, change);
+        const before = !change && values.before != null ? Number(values.before) : void 0;
+        if (before != null && (!Number.isSafeInteger(before) || before < 1)) return response({ error: "\uB0B4\uC5ED \uBC88\uD638\uB97C \uD655\uC778\uD558\uC138\uC694." }, 400, cors);
+        if (change) await ensureRevisionSchema(env);
+        const data = await env.acl.describe(title, scope, permission, protection, change, before);
         if (change) {
           invalidateNamuServerIndexes();
           if (permission === "read") await clearPersistentNamuRenderCache(env);
@@ -3800,13 +3946,42 @@ var index_default = {
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "\uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         await ensurePageProtectionSchema(env);
-        if (level === "none") {
-          await env.DB.prepare("DELETE FROM page_protections WHERE title = ?").bind(title).run();
-          return response({ ok: true, title, protection: { level: "none", reason: "", protectedBy: user.username } }, 200, cors);
-        }
+        await ensureRevisionSchema(env);
+        const db = env.DB;
         const now = (/* @__PURE__ */ new Date()).toISOString();
-        await env.DB.prepare("INSERT INTO page_protections (title, level, reason, protected_by, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason, protected_by = excluded.protected_by, updated_at = excluded.updated_at").bind(title, level, reason, user.username, now).run();
-        return response({ ok: true, title, protection: { level, reason, protectedBy: user.username, updatedAt: now } }, 200, cors);
+        const labels = { none: "\uBCF4\uD638 \uD574\uC81C", registered: "\uB85C\uADF8\uC778\uB41C \uC0AC\uC6A9\uC790", admin: "\uAD00\uB9AC\uC790" };
+        const protectionRules = (value) => !value || value === "none" ? [] : [{
+          condition: value === "admin" ? "admin" : "member",
+          value: "",
+          action: "namespace",
+          expiresAt: null,
+          fixed: true
+        }];
+        const prior = await db.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
+        if ((prior?.level ?? "none") === level && (level === "none" || prior.reason === reason)) {
+          return response({ ok: true, title, protection: { level, reason: prior?.reason || "" } }, 200, cors);
+        }
+        const change = level === "none" ? db.prepare(`DELETE FROM page_protections WHERE title = ?1 AND level = ?2 AND reason = ?3
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ?1)`).bind(title, prior.level, prior.reason) : db.prepare(`INSERT INTO page_protections (title, level, reason, protected_by, updated_at)
+              SELECT title, ?2, ?3, ?4, ?5 FROM pages WHERE title = ?1
+                AND (?6 IS NULL OR EXISTS (SELECT 1 FROM page_protections WHERE title = ?1 AND level = ?6 AND reason = ?7))
+              ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason,
+                protected_by = excluded.protected_by, updated_at = excluded.updated_at
+              WHERE level = ?6 AND reason = ?7`).bind(title, level, reason, user.username, now, prior?.level ?? null, prior?.reason ?? null);
+        const event = {
+          user: user.username,
+          at: now,
+          count: level === "none" ? 0 : 1,
+          summary: "\uD3B8\uC9D1 \uBCF4\uD638 \xB7 " + labels[level],
+          description: "\uD3B8\uC9D1 ACL \uBCC0\uACBD \xB7 " + labels[level],
+          reason: publicReason(reason),
+          before: protectionRules(prior?.level),
+          after: protectionRules(level)
+        };
+        const [saved] = await db.batch([change, ...recordAclChange(db, "document", title, "edit", event)]);
+        if (!saved.meta.changes) return response({ error: "\uBB38\uC11C\uB098 \uBCF4\uD638 \uC124\uC815\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694." }, 409, cors);
+        invalidateNamuServerIndexes();
+        return response({ ok: true, title, protection: { level, reason: level === "none" ? "" : reason, protectedBy: user.username, updatedAt: now } }, 200, cors);
       }
       if (url.pathname === "/api/page/official" && request.method === "PUT") {
         const user = await currentUser(request, env);
@@ -3935,7 +4110,8 @@ var index_default = {
       if (url.pathname === "/api/discussions" && request.method === "GET") {
         await ensureDiscussionReadSchema(env);
         const pageTitle = cleanTitle(url.searchParams.get("title"));
-        if (!await canReadRelatedPage(env, pageTitle)) return readDenied(cors);
+        const access = await relatedPageAccess(env, pageTitle);
+        if (!access.canRead) return readDenied(cors);
         const preview = pageTitle && url.searchParams.get("preview") === "1";
         const author = (url.searchParams.get("author") || "").trim();
         const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 80);
@@ -3987,7 +4163,7 @@ var index_default = {
         ]);
         const discussions = items.results.map((row) => ({ ...withAuthorRole(row), last_is_admin: Boolean(row.last_is_admin) }));
         if (preview) await addDiscussionPreviews(env, discussions);
-        const canCreate = !env.acl || env.acl.allowed(pageTitle, "create_thread");
+        const canCreate = access.allowed("create_thread");
         return response({ discussions, total: Number(count?.total || 0), limit, offset, pageTitle, query, status, canCreate }, 200, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "GET") {
@@ -4000,14 +4176,17 @@ var index_default = {
                  ${adminAuthorSql("d.author")} AS is_admin
           FROM discussions d WHERE id = ? AND deleted_at = ''`).bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
+        const access = await relatedPageAccess(env, discussion.page_title);
+        if (!access.canRead) return readDenied(cors);
         const posts = await env.DB.prepare(`
           SELECT id, discussion_id, CASE WHEN is_deleted = 0 THEN body ELSE '' END AS body,
                  author, created_at, edited_at, is_deleted, ${adminAuthorSql("p.author")} AS is_admin,
                  1 + ROW_NUMBER() OVER (ORDER BY p.id) AS number
           FROM discussion_posts p WHERE discussion_id = ? ORDER BY id ASC LIMIT 500`).bind(id).all();
-        const canReply = !env.acl || env.acl.allowed(discussion.page_title, "write_thread_comment");
-        return response({ discussion: { ...withAuthorRole(discussion), canReply }, posts: posts.results.map(withAuthorRole) }, 200, cors);
+        const viewer = await currentUser(request, env);
+        const canReply = access.allowed("write_thread_comment");
+        const canManageThread = access.allowed("create_thread") && Boolean(viewer?.isAdmin || viewer?.username === discussion.author && discussion.status !== "paused");
+        return response({ discussion: { ...withAuthorRole(discussion), canReply, canManageThread }, posts: posts.results.map(withAuthorRole) }, 200, cors);
       }
       if (url.pathname === "/api/discussion-requests" && request.method === "GET") {
         const params = url.searchParams;
@@ -4041,9 +4220,12 @@ var index_default = {
         const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC" : "COALESCE(NULLIF(reviewed_at,''), NULLIF(edited_at,''), created_at) DESC, id DESC";
         const user = await currentUser(request, env);
         await ensureEditRequestSchema(env);
-        if (detail && env.acl?.restricted) {
+        let canRequest = true;
+        if (detail && env.acl) {
           const target = await env.DB.prepare("SELECT page_title FROM edit_requests WHERE id = ?").bind(Number(params.get("id"))).first();
-          if (!await canReadRelatedPage(env, target?.page_title)) return readDenied(cors);
+          const access = await relatedPageAccess(env, target?.page_title);
+          if (!access.canRead) return readDenied(cors);
+          canRequest = access.allowed("edit_request");
         }
         const fields = "id, page_title, created_at, reviewed_at, status, published, edited_at, delta, requester" + (detail ? ", proposed_content, summary, base_updated_at, base_content, owner_hash, reviewed_by, close_reason, version" : "");
         const [items, count] = await Promise.all([
@@ -4051,7 +4233,7 @@ var index_default = {
           env.DB.prepare("SELECT COUNT(*) AS total FROM edit_requests" + where).bind(...values).first()
         ]);
         if (items.results.some((row) => !canReadPage(env, row.page_title))) return readDenied(cors);
-        const requests = await Promise.all(items.results.map((row) => describeEditRequest(env, request, user, row, detail)));
+        const requests = await Promise.all(items.results.map((row) => describeEditRequest(env, request, user, row, detail, canRequest)));
         return response({ requests, total: count.total, limit, offset, pageTitle, status, isAdmin: Boolean(user?.isAdmin) }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
@@ -4064,7 +4246,8 @@ var index_default = {
         const title = String(body.title || "").trim().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 120);
         const content = String(body.body || "").trim().slice(0, 1e4);
         const pageTitle = cleanTitle(body.pageTitle || "");
-        env.acl?.requirePermission(pageTitle, "create_thread");
+        const denied = await checkRelatedWrite(env, pageTitle, "create_thread", cors);
+        if (denied) return denied;
         if (title.length < 2) return response({ error: "\uD1A0\uB860 \uC81C\uBAA9\uC740 2\uC790 \uC774\uC0C1 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         if (!content) return response({ error: "\uD1A0\uB860 \uB0B4\uC6A9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         if (pageTitle) {
@@ -4088,8 +4271,8 @@ var index_default = {
         if (!content) return response({ error: "\uB2F5\uAE00 \uB0B4\uC6A9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         const discussion = await env.DB.prepare("SELECT id, page_title, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
-        env.acl?.requirePermission(discussion.page_title, "write_thread_comment");
+        const denied = await checkRelatedWrite(env, discussion.page_title, "write_thread_comment", cors);
+        if (denied) return denied;
         if (discussion.is_paused) return response({ error: "\uC911\uC9C0\uB41C \uD1A0\uB860\uC5D0\uB294 \uB2F5\uAE00\uC744 \uC791\uC131\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
         if (discussion.status !== "open") return response({ error: "\uC885\uB8CC\uB41C \uD1A0\uB860\uC5D0\uB294 \uB2F5\uAE00\uC744 \uC791\uC131\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -4115,8 +4298,8 @@ var index_default = {
         if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "pause", "edit"].includes(action)) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBCC0\uACBD \uC694\uCCAD\uC774 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         const discussion = await env.DB.prepare("SELECT id, page_title, author, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
-        env.acl?.requirePermission(discussion.page_title, "create_thread");
+        const denied = await checkRelatedWrite(env, discussion.page_title, "create_thread", cors);
+        if (denied) return denied;
         if (!user.isAdmin && (action === "pause" || discussion.is_paused)) return response({ error: "\uD1A0\uB860 \uC911\uC9C0\uC640 \uC911\uC9C0\uB41C \uD1A0\uB860\uC758 \uBCC0\uACBD\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "\uD1A0\uB860 \uC791\uC131\uC790 \uB610\uB294 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uBCC0\uACBD\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -4151,8 +4334,8 @@ var index_default = {
         if (!post || Number(post.is_deleted)) return response({ error: "\uC218\uC815\uD560 \uB2F5\uAE00\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         if (env.acl) {
           const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
-          if (!await canReadRelatedPage(env, thread?.page_title || "")) return readDenied(cors);
-          env.acl.requirePermission(thread?.page_title || "", "write_thread_comment");
+          const denied = await checkRelatedWrite(env, thread?.page_title || "", "write_thread_comment", cors);
+          if (denied) return denied;
         }
         if (!user.isAdmin && post.author !== user.username) return response({ error: "\uBCF8\uC778\uC774 \uC791\uC131\uD55C \uB2F5\uAE00\uB9CC \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         const age = Date.now() - Date.parse(post.created_at);
@@ -4174,8 +4357,8 @@ var index_default = {
         if (!post || Number(post.is_deleted)) return response({ error: "\uC0AD\uC81C\uD560 \uB2F5\uAE00\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         if (env.acl) {
           const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
-          if (!await canReadRelatedPage(env, thread?.page_title || "")) return readDenied(cors);
-          env.acl.requirePermission(thread?.page_title || "", "write_thread_comment");
+          const denied = await checkRelatedWrite(env, thread?.page_title || "", "write_thread_comment", cors);
+          if (denied) return denied;
         }
         if (!user.isAdmin && post.author !== user.username) return response({ error: "\uBCF8\uC778\uC774 \uC791\uC131\uD55C \uB2F5\uAE00\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -4193,8 +4376,8 @@ var index_default = {
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBC88\uD638\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         const discussion = await env.DB.prepare("SELECT id, page_title, author, reply_count, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
-        env.acl?.requirePermission(discussion.page_title, "create_thread");
+        const denied = await checkRelatedWrite(env, discussion.page_title, "create_thread", cors);
+        if (denied) return denied;
         if (!user.isAdmin && discussion.is_paused) return response({ error: "\uC911\uC9C0\uB41C \uD1A0\uB860\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "\uD1A0\uB860 \uC791\uC131\uC790 \uB610\uB294 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         if (!user.isAdmin && Number(discussion.reply_count) > 0) return response({ error: "\uB2F5\uAE00\uC774 \uC788\uB294 \uD1A0\uB860\uC740 \uAD00\uB9AC\uC790\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uD1A0\uB860\uC744 \uC885\uB8CC\uD574 \uC8FC\uC138\uC694." }, 403, cors);
@@ -4371,19 +4554,20 @@ var index_default = {
         if (url.searchParams.get("details") === "1") {
           await ensurePageAliasSchema(env);
           const requested = url.searchParams.get("type");
-          const type = ["new", "move", "restore", "edit", "delete"].includes(requested) ? requested : "all";
+          const type = ["new", "move", "restore", "edit", "delete", "acl"].includes(requested) ? requested : "all";
           const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
           const result2 = await env.DB.prepare(`
             WITH metadata AS (
-              SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted,
+              SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, r.acl_change,
                      (SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
                        ORDER BY p.id DESC LIMIT 1) AS previous_id,
                      (SELECT a.alias FROM page_aliases a
-                       WHERE a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                       WHERE r.acl_change IS NULL AND a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
                 FROM revisions r
                WHERE (?1 = '' OR r.editor = ?1)
             ), typed AS (
               SELECT metadata.*, CASE
+                WHEN acl_change IS NOT NULL THEN 'acl'
                 WHEN is_deleted = 1 THEN 'delete'
                 WHEN moved_from IS NOT NULL THEN 'move'
                 WHEN previous_id IS NULL THEN 'new'
@@ -4401,7 +4585,7 @@ var index_default = {
               LEFT JOIN revisions prev ON prev.id = m.previous_id
              ORDER BY m.id DESC
           `).bind(editor, type, ...visibility.values).all();
-          return response({ changes: result2.results || [] }, 200, cors);
+          return response({ changes: (result2.results || []).map(withAclChange) }, 200, cors);
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions WHERE " + visibility.sql + " ORDER BY id DESC LIMIT 200").bind(...visibility.values).all();
         return response({ changes: result.results || [] }, 200, cors);
@@ -4560,8 +4744,11 @@ var index_default = {
         const page = await findWikiPage(env, title);
         if (!canReadPage(env, page?.title)) return readDenied(cors);
         if (page && url.searchParams.get("revision") === "1") {
-          const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
-          if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
+          await ensureRevisionSchema(env);
+          const latest = await env.DB.prepare(`SELECT id, created_at, acl_change IS NOT NULL AND is_deleted = 0 AND
+            content = (SELECT content FROM pages WHERE title = ?1 AND updated_at = ?2) AS same_acl_text
+            FROM revisions WHERE title = ?1 ORDER BY id DESC LIMIT 1`).bind(page.title, page.updated_at).first();
+          if (latest && (latest.created_at === page.updated_at || latest.same_acl_text)) page.revisionId = latest.id;
         }
         const deleted = !page && await wasPageDeleted(env, title);
         return response(await viewerDocument(request, env, title, { page, deleted }), 200, cors);
@@ -4586,15 +4773,15 @@ var index_default = {
         const before = number("before", Number.MAX_SAFE_INTEGER);
         const historySql = `
           WITH sequence AS (
-            SELECT r.id, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
+            SELECT r.id, r.acl_change IS NOT NULL AS is_acl, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
                    LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
                    (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
-                    AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                    AND r.acl_change IS NULL AND a.created_at = r.created_at LIMIT 1) AS moved_from
             FROM revisions r WHERE r.title = ? AND r.id <= ?
           ), filtered AS (
-            SELECT * FROM sequence WHERE ? = 0 OR previous_id IS NULL OR moved_from IS NOT NULL
+            SELECT * FROM sequence WHERE ?3 = 0 OR (?3 = 1 AND (previous_id IS NULL OR moved_from IS NOT NULL)) OR (?3 = 2 AND is_acl)
           )`;
-        const args = [title, before, params.get("type") === "title" ? 1 : 0];
+        const args = [title, before, params.get("type") === "title" ? 1 : params.get("type") === "acl" ? 2 : 0];
         const counts = await env.DB.prepare(historySql + `
           SELECT count(*) AS total, count(CASE WHEN ${anchorColumn} > ? THEN 1 END) AS newer,
                  count(CASE WHEN ${anchorColumn} = ? THEN 1 END) AS found FROM filtered
@@ -4714,7 +4901,8 @@ var index_default = {
           const history = await env.DB.prepare(`SELECT 1 FROM revisions WHERE title = ?
             UNION ALL SELECT 1 FROM page_stars WHERE title = ? LIMIT 1`).bind(title, title).first();
           if (history) return response({ error: "\uC0AD\uC81C\uB41C \uBB38\uC11C\uC758 \uC5ED\uC0AC\uAC00 \uB0A8\uC544 \uC788\uB294 \uC81C\uBAA9\uC73C\uB85C \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
-          const targetAcl = await db.prepare("SELECT 1 FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules <> '[]' LIMIT 1").bind(title).first();
+          const targetAcl = await db.prepare(`SELECT 1 FROM wiki_acl, json_each(wiki_acl.rules) AS rule
+            WHERE scope = 'document' AND target = ? AND coalesce(json_extract(rule.value, '$.expiresAt'), '9999') > ? LIMIT 1`).bind(title, now).first();
           if (targetAcl) return response({ error: "\uC774\uB3D9\uD560 \uC81C\uBAA9\uC5D0 \uBCC4\uB3C4 \uBB38\uC11C ACL\uC774 \uC124\uC815\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4." }, 409, cors);
           await Promise.all([ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
           const aliasCollision = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
@@ -4730,7 +4918,10 @@ var index_default = {
               AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(title, originalTitle, title, now));
           }
           writes.push(
-            db.prepare("DELETE FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules = '[]' AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, title, now),
+            db.prepare(`DELETE FROM wiki_acl WHERE scope = 'document' AND target = ?
+              AND NOT EXISTS (SELECT 1 FROM json_each(wiki_acl.rules) AS rule WHERE coalesce(json_extract(rule.value, '$.expiresAt'), '9999') > ?)
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(title, now, title, now),
+            db.prepare("UPDATE wiki_acl_events SET target = ? WHERE scope = 'document' AND target = ? AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, originalTitle, title, now),
             db.prepare("UPDATE wiki_acl SET target = ? WHERE scope = 'document' AND target = ? AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, originalTitle, title, now)
           );
           for (const table of ["discussions", "edit_requests"]) {
@@ -4775,7 +4966,8 @@ var index_default = {
         const content = String(body.content || "");
         const summary = String(body.summary || "").trim().slice(0, 200);
         if (!title) return response({ error: "\uD3B8\uC9D1 \uC694\uCCAD \uB300\uC0C1 \uBB38\uC11C\uB97C \uC9C0\uC815\uD558\uC138\uC694." }, 400, cors);
-        env.acl?.requirePermission(title, "edit_request");
+        const denied = await checkRelatedWrite(env, title, "edit_request", cors);
+        if (denied) return denied;
         if (content.length > 2e5) return response({ error: "\uC81C\uC548 \uBB38\uC11C\uB294 200,000\uC790 \uC774\uD558\uB85C \uC791\uC131\uD574 \uC8FC\uC138\uC694." }, 413, cors);
         if (!content.trim()) return response({ error: "\uC81C\uC548\uD560 \uBB38\uC11C \uB0B4\uC6A9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
         const page = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ?").bind(title).first();
@@ -4826,8 +5018,10 @@ var index_default = {
           return response({ error: "\uC62C\uBC14\uB978 \uD3B8\uC9D1 \uC694\uCCAD \uCC98\uB9AC \uAC12\uC774 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         }
         const editRequest = await env.DB.prepare("SELECT * FROM edit_requests WHERE id = ?").bind(id).first();
-        if (editRequest && !await canReadRelatedPage(env, editRequest.page_title)) return readDenied(cors);
-        if (editRequest) env.acl?.requirePermission(editRequest.page_title, action === "accept" ? "edit" : "edit_request");
+        if (editRequest) {
+          const denied = await checkRelatedWrite(env, editRequest.page_title, action === "accept" ? "edit" : "edit_request", cors);
+          if (denied) return denied;
+        }
         const owner = editRequest && await ownsEditRequest(request, user, editRequest);
         if (!user?.isAdmin && !owner || action === "accept" && !user?.isAdmin || action === "edit" && !owner || action === "reopen" && !user?.isAdmin && editRequest.reviewed_by !== editRequest.requester) {
           return response({ error: "\uC774 \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC98\uB9AC\uD560 \uAD8C\uD55C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." }, 403, cors);

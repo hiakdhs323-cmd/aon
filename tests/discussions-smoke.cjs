@@ -167,6 +167,12 @@ async function test() {
 }
 
 async function testEditRequests(api, {admin, writer, moderator, reader}) {
+  // Interleave another page so the history numbers cannot be mistaken for row IDs.
+  db.exec(`
+    INSERT INTO revisions (title, content, created_at) VALUES
+      ('연습장','초안','2025-12-01'), ('다른 문서','별개','2025-12-01'),
+      ('연습장','원문','2026-01-01'), ('다른 문서','별개 수정','2026-01-01');
+  `);
   // Legacy and default-private proposals retain the five-column public contract.
   await api("page/protection", admin, "PUT", {title: "연습장", level: "admin"});
   const proposal = {title: "연습장", content: "비공개 본문", summary: "비공개 사유", consent: true};
@@ -227,12 +233,6 @@ async function testEditRequests(api, {admin, writer, moderator, reader}) {
   assert.deepEqual(Object.keys(await requestDetail(personal.id, reader)).sort(), privateFields);
   await patch(writer, personal.id, "reject");
 
-  // Interleave another page so the history numbers cannot be mistaken for row IDs.
-  db.exec(`
-    INSERT INTO revisions (title, content, created_at) VALUES
-      ('연습장','초안','2025-12-01'), ('다른 문서','별개','2025-12-01'),
-      ('연습장','원문','2026-01-01'), ('다른 문서','별개 수정','2026-01-01');
-  `);
   const publish = {title: "연습장", content: "원문 추가", summary: "공개 제안", consent: true, publish: true};
   const signed = await api("edit-request", writer, "POST", publish, 201);
   assert.equal(signed.key, null);
@@ -317,12 +317,14 @@ async function testEditRequests(api, {admin, writer, moderator, reader}) {
   assert.equal(result.reviewed_by, "담당자");
   assert.equal(result.reviewed_at, approved.updated_at);
   assert.deepEqual(result.base, authored.base);
-  assert.deepEqual(result.accepted, {id: 5, rev_no: 3});
+  assert.deepEqual(result.accepted, {id: 6, rev_no: 4});
   const history = async () => (await api("history?title=연습장&include=content")).revisions;
   const saved = await history();
   assert.equal(saved[0].id, result.accepted.id);
   assert.equal(saved[0].content, edits.content);
-  assert.equal(saved[0].previous_id, result.base.id);
+  assert.equal(saved[0].previous_id, saved[1].id);
+  assert.equal(saved[1].acl_change.permission, "edit");
+  assert.equal(saved[1].previous_id, result.base.id);
   assert.equal(saved[1].content, result.base_content);
   await patch(moderator, signed.id, "accept", {}, 404);
 
