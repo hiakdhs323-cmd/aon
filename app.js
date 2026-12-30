@@ -343,12 +343,22 @@ function ensureDocumentViewTargets(){
  if(!article){article=document.createElement("article");article.id="article";article.className="namumark-content-host";view.append(article)}
  return {title,crumb,message,article,protection:$("page-protection")};
 }
+function markArticleNamespace(host) {
+ const text = host.textContent;
+ const prefix = /^(아온위키|AonWiki|사용자|User|분류|Category|파일|File|틀|Template|도움말|Help)(?=:)/i.exec(text);
+ if (!prefix) return;
+ const name = document.createElement("span");
+ name.className = "article-namespace";
+ name.textContent = prefix[0];
+ host.replaceChildren(name, text.slice(prefix[0].length));
+}
 function setArticleTitleLink(host,title,label){
  if(!host)return;
  const link=document.createElement("a");
  link.className="article-title-link";
  link.href=routeFor(title);
  link.textContent=String(label||title);
+ markArticleNamespace(link);
  link.addEventListener("click",event=>{
   event.preventDefault();
   openPage(title);
@@ -7917,6 +7927,7 @@ window.addEventListener("hashchange", event => {
 const initialIdentity = refreshIdentity().catch(()=>{}).finally(()=>syncDocumentEditControls());
 if(document.body.dataset.ssrPage==="true"){
  if(initialSsrState?.exists){
+  markArticleNamespace($("title"));
   syncReaderDetails(initialSsrState.updatedAt, initialSsrState);
   syncDocumentEditControls();
   if($("article")?.dataset.clientRenderPending==="true"){

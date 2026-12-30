@@ -111,6 +111,26 @@ assert.ok(app.includes('counts.push("문서 "+pageTotal.toLocaleString("ko-KR")+
           app.includes('counts.push("파일 "+fileTotal.toLocaleString("ko-KR")+"개")'),
   "search summary must show document and file counts relevant to the selected scope");
 
+// Small screens use icon-only actions. Keep their names available to screen readers.
+for (const [id, icon, label] of [["discussion-tab", "doc-talk", "토론"], ["history-tab", "doc-book", "역사"]]) {
+  assert.ok(app.includes(JSON.stringify([id, icon, label])));
+}
+assert.ok(app.includes('element.setAttribute("aria-label",String(label||""))'));
+assert.match(html, /id="document-menu-toggle"[^>]*aria-label="문서 도구 더 보기"/);
+assert.match(html, /id="save-page"[^>]*aria-label="내 문서함에 추가"/);
+
+// Namespace styling must preserve the literal title, including subsequent colons.
+const markNamespace = new Function("document", "host",
+  app.slice(app.indexOf("function markArticleNamespace("), app.indexOf("function setArticleTitleLink(")) +
+  "\nmarkArticleNamespace(host);");
+for (const [textContent, prefix] of [["아온위키:대문", "아온위키"], ["사용자:A:B", "사용자"],
+  ["Template:자료", "Template"], ["일반 문서", ""], ["18:30", ""]]) {
+  const host = {textContent, replaceChildren(span, rest) { this.prefix = span.textContent; this.textContent = this.prefix + rest; }};
+  markNamespace({createElement() { return {}; }}, host);
+  assert.equal(host.prefix || "", prefix);
+  assert.equal(host.textContent, textContent);
+}
+
 // The Worker substitutes these exact slots before it serves a reader page.
 const readerSlots = [
   '<html lang="ko">',

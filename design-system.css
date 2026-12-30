@@ -1720,7 +1720,14 @@ html:where(:not([data-reader])),
   #wiki-header :is([role=menuitem], [role=option]) { min-height: 44px; }
 }
 @media (max-width: 830px) {
-  #wiki-header .topbar-inner { gap: 0 8px; padding-inline: 12px; grid-template-columns: max-content minmax(0,1fr) 38px; }
+  #wiki-header .topbar-inner { gap: 0 4px; padding-inline: 12px; grid-template-columns: max-content minmax(0,1fr) 38px; }
+  #wiki-header .header-actions { margin-right: -4px; }
+  #wiki-header .brand { gap: 5px; }
+  #wiki-header #account-toggle { min-width: 38px; }
+  #wiki-header #search #query::placeholder { font-size: .85rem; }
+  #wiki-header :is(.top-nav-link, #account-toggle, #search > button, [role=menuitem]),
+  #document-view .article-tools button { touch-action: manipulation; }
+  #wiki-header :is(.top-nav-link, #account-toggle):active { background: var(--nav-hover) !important; }
   #wiki-header #search { margin-inline: -12px; }
   #wiki-header .brand-name { font-size: 1.2rem; }
   #wiki-header .brand-symbol { width: 24px; height: 24px; }
@@ -1740,7 +1747,6 @@ html:where(:not([data-reader])),
   #wiki-header .brand-symbol { width: 22px; height: 22px; }
   #wiki-header .brand-name { font-size: 1.05rem; }
   #wiki-header .top-nav { gap: 0; }
-  #wiki-header .top-nav-link { width: 36px; }
 }
 
 .search-suggestions[hidden] {
@@ -3091,25 +3097,87 @@ html[data-theme] body .layout > .global-rail .rail-scroll-tools button:hover { c
 }
 @media (max-width: 830px) {
   html[data-theme] { --sheet-inset: 12px; }
-  html[data-reader] #document-view #title, html[data-reader] #title > a { font-size: 1.65rem; }
+  html[data-theme=light] body[data-workspace] > .layout > main.main {
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px var(--wiki-border);
+  }
+  html[data-theme=light][data-reader] #document-view > .article {
+    border: 1px solid var(--wiki-border);
+    border-radius: 8px;
+  }
+  html[data-reader] #document-view #title, html[data-reader] #title > a {
+    font-size: 1.9rem;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  html[data-reader] #title .article-namespace { box-shadow: inset 0 -.25em light-dark(#ddd,#555); }
+  html[data-reader] #article.namumark-wasm-content { display: flow-root; }
+  html[data-reader] #document-view .title-actions {
+    margin: 4px 0 26px;
+    font-size: .95rem;
+    line-height: 1.5;
+  }
+  #document-view .article-tools > button,
+  #document-view .article-tools #document-menu-toggle {
+    flex-shrink: 1;
+    min-width: 40px;
+    &:enabled:active { background: var(--tool-hover); }
+  }
+  #document-view .article-tools .document-more { flex: none; }
+  #document-view .article-tools > button > * { flex: none; }
+  #document-view #document-menu {
+    max-height: min(55dvh, 460px);
+    overscroll-behavior: contain;
+  }
+  #document-view #document-menu button { min-height: 44px; }
+  #document-view #document-menu button:active { background: var(--tool-hover); }
+  :is(#document-view #wiki-categories, #editor-preview-categories, .revision-categories) .wiki-categories {
+    border-color: var(--wiki-border);
+    border-radius: 4px;
+    gap: 0 3px;
+  }
+  :is(#article, #editor-preview, .revision-rendered-content).namumark-wasm-content {
+    line-height: 1.5 !important;
+    padding-top: 0;
+  }
+  html[data-theme] .layout > .global-rail {
+    gap: 18px !important;
+    margin-top: 20px !important;
+  }
+  html[data-theme] body[data-workspace] .layout > .global-rail { margin-top: 42px !important; }
+  .global-rail .rail-panel:not(.rail-scroll-tools) { padding: 24px; border-width: 1px 0; }
+  html[data-theme] body .layout > .global-rail .rail-scroll-tools { margin-top: 0; }
+  .global-rail .rail-list {
+    counter-reset: position;
+    & li:has(> a) { counter-increment: position; gap: 6px; }
+    & li:has(> a)::before {
+      content: counter(position);
+      flex: none;
+      width: 1.25rem;
+      font-weight: 700;
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+    & li time { display: none; }
+  }
 }
 @media (max-width: 740px) {
-  html[data-reader] #document-view .article-titlebar { gap: 0; margin-bottom: 22px; }
+  html[data-reader] #document-view .article-titlebar { gap: 0; margin-bottom: 1.5em; }
   html[data-reader] #document-view #title { flex-basis: 100%; }
-  html[data-reader] #document-view .title-actions { margin: 6px 0 12px; font-size: .95rem; }
+  html[data-reader] #document-view .title-actions { margin-bottom: 13px; }
   html[data-reader] #document-view .title-actions:not(:has(> :not([hidden]))) { margin: 0 0 12px; }
   #document-view .article-tools { order: 2; }
 }
-@media (max-width: 415px) {
-  #document-view .article-tools { --tool-padding: clamp(5px, calc(10vw - 29.5px), 12px); }
-}
+/* Keep the full desktop controls until there is only room for their icons. */
 @media (max-width: 350px) {
-  #document-view .article-tools { --tool-padding: 5px; }
-  #document-view .article-tools > button, #document-view .article-tools #document-menu-toggle { min-height: 35px; padding-block: 5px; }
-  #document-view :is(#history-tab,#discussion-tab) .aon-icon-label { display: none; }
-}
-@media (max-width: 300px) {
+  #document-view :is(#history-tab,#discussion-tab) .aon-icon-label,
   #document-view #save-page-count { display: none; }
+}
+@media (max-width: 310px) {
+  #document-view #edit .aon-icon-label { display: none; }
+}
+@media (max-width: 700px) {
+  body[data-workspace=directory] #document-view .article-titlebar h1 { flex-basis: auto; }
 }
 
 /* Account forms share the page heading, buttons and focus treatment. */
@@ -4218,11 +4286,13 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk] {
     & .discussion-form-actions { margin-top: 12px; }
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 830px) {
   html[data-theme] body[data-workspace=discussion] main.main:has(#discussion-view[data-talk]) {
     --sheet-inset: 13px;
-    padding-top: 18px !important;
+    padding-top: 12px !important;
   }
+}
+@media (max-width: 740px) {
   body[data-workspace=discussion] .main > #discussion-view[data-talk] {
     --talk-gap: 20px;
     & .discussion-page-heading { flex-direction: column; align-items: stretch; }
@@ -4859,5 +4929,186 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
     & ol { margin: 0; padding-inline-start: 1.5em; }
     & ol li { margin-block: 2px; border: 0; padding: 0; }
     & button { margin-top: 8px; }
+  }
+}
+
+/* Mobile document and namespace ACLs. Keep the desktop action buttons. */
+@media (max-width: 767px) {
+  body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
+    --acl-rule: light-dark(#eceeef, var(--wiki-border));
+    & .discussion-page-heading h1 { max-width: 100%; word-break: normal; }
+    @media (min-width: 641px) {
+      & .discussion-page-heading { flex-flow: row wrap; align-items: start; }
+      & .discussion-page-actions { flex: none; }
+    }
+
+    & .acl-tabs { scroll-padding-inline: 12px; }
+    & .discussion-page-heading + .acl-tabs a { padding-inline: 13px; }
+    & .acl-table th:nth-child(4) { min-width: 0; }
+    & .acl-table td[colspan] { text-wrap: balance; }
+    & :is(.acl-table td[colspan],.acl-hint,.acl-status,.acl-form small,.acl-log) {
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+    @media (max-width: 350px) {
+      & .acl-table table:has(td[colspan]) th { padding-inline: .4rem; }
+    }
+
+    & .acl-form {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      & label { grid-template-columns: minmax(0, 1fr); }
+      & :is(.acl-mode,label:has([name=condition],[name=value],[name=expiry],[name=reason])) {
+        grid-column: 1 / -1;
+      }
+      &:has(label:not([hidden]) [name=expiry],label[hidden] [name=position]) label:has([name=duration],[name=position]) {
+        grid-column: 1 / -1;
+      }
+      & :is(input,select) { min-width: 0; max-width: 100%; font-size: 1rem; }
+      & > button[type=button] { justify-self: start; }
+      & > button[type=submit]:has(+ button[hidden]) { grid-column: 1 / -1; }
+      @media (max-width: 374px) {
+        & label { grid-column: 1 / -1; }
+      }
+    }
+  }
+}
+
+/* Mobile editor. Let controls wrap without overlapping the source or preview. */
+@media (min-width: 320px) and (max-width: 767px) {
+  @container edit-form (min-width: 516px) {
+    #editor-view #editor-form .editor-page-heading { flex-flow: row wrap !important; }
+    #editor-view #editor-form .editor-title-line { width: auto !important; max-width: 100%; }
+  }
+  #editor-view #editor-form {
+    & .editor-heading-actions { max-width: 100%; flex-wrap: wrap; }
+    & .editor-actions { justify-content: flex-end !important; }
+    & .editor-tabs, & .editor-markup-toolbar {
+      height: auto;
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+    & .editor-preview-page, & .editor-preview-document { min-width: 0; max-width: 100%; }
+    & .editor-preview-controls { min-width: 0; align-items: center; }
+    & #editor-preview-status { max-width: 100% !important; overflow-wrap: anywhere; }
+    & #editor-tools summary { min-height: 26px; }
+  }
+}
+
+/* Mobile history and Recent Changes share the desktop button and theme styles. */
+@media (max-width: 767px) {
+  html[data-theme] body[data-workspace=discussion] main.main:has(#record-body > .history-navigation) {
+    --sheet-inset: 13px;
+    padding-top: 12px !important;
+  }
+  #discussion-view .record-heading:has(.history-heading-actions) {
+    gap: 11px;
+    margin-bottom: 24px;
+    /* Anchor the menu to the full heading if the history label wraps to a new line. */
+    & #record-heading {
+      position: relative;
+      min-width: 126px;
+      max-width: 100%;
+      font-size: 1.9rem;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+    }
+    & .history-kind { position: static; font-size: 1.2rem; white-space: nowrap; }
+    & .history-heading-actions .button { padding-inline: 15px; }
+    @media (min-width: 601px) {
+      flex-direction: row;
+      justify-content: space-between;
+      & .history-heading-actions { align-self: start; }
+    }
+  }
+  #record-body.wiki-history {
+    & .history-navigation .history-search { flex-basis: 8.475rem; }
+    & .history-compare-actions { margin-bottom: .95rem; }
+    & .history-version-info .history-author { font-weight: 700; }
+    & .history-version-info .history-acl { white-space: normal; word-break: normal; overflow-wrap: anywhere; }
+    @media (min-width: 721px) {
+      & .history-pagination { flex: none; }
+      & .history-pagination .button { min-width: 4.35rem; }
+      & .history-pagination .button, & .history-search .button,
+      & .history-navigation .history-search input, & .history-compare-actions .button-primary { padding-block: .3rem; }
+    }
+  }
+
+  body[data-workspace=directory] #document-view .article:has(.recent-feed) #title {
+    font-size: 1.9rem;
+    font-weight: 700;
+    letter-spacing: normal;
+  }
+  body[data-workspace=directory] #article .recent-feed {
+    font-size: .95rem;
+    letter-spacing: normal;
+    & .activity-tabs {
+      display: flex;
+      flex-wrap: nowrap;
+      width: max-content;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: thin;
+      margin: 24px 0 16px;
+    }
+    & .activity-tabs a {
+      flex: none;
+      font-size: clamp(.84rem, 4.15vw, .95rem);
+      padding: 8px clamp(4px, 7vw - 21px, 12px);
+    }
+    & table.recent-change-list, & .recent-change-list tbody { display: block; }
+    & .recent-change-list thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    & .recent-change-list tbody { border-top: 1px solid var(--wiki-border); }
+    & .recent-change-list tbody tr {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      grid-template-areas: "time time" "name name" "tools editor";
+      gap: 0 8px;
+      align-items: center;
+      padding: 8px;
+      border-bottom: 1px solid var(--wiki-border);
+      @media (max-width: 360px) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "time" "name" "tools" "editor";
+      }
+    }
+    & .recent-change-list tbody td:is(.activity-author,.activity-tools,.activity-time) {
+      display: block;
+      width: auto;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+    }
+    /* Place an optional edit summary below the action row, keeping its source order intact. */
+    & .recent-change-list tbody td.activity-name { display: contents; }
+    & .change-line {
+      grid-area: name;
+      display: block;
+      margin: .15rem 0 .25rem;
+      font-size: 1.05rem;
+      line-height: 1.5;
+    }
+    & .change-delta { margin-inline-start: .35rem; font-size: .8rem; }
+    & .recent-change-list tbody td.activity-time { grid-area: time; text-align: start; font-size: .85rem; color: var(--wiki-muted); }
+    & .recent-change-list tbody td.activity-tools { grid-area: tools; padding-top: .4rem; }
+    & .recent-change-list tbody td.activity-author {
+      grid-area: editor;
+      text-align: end;
+      font-size: .95rem;
+      @media (max-width: 360px) { text-align: start; }
+    }
+    & .change-actions { gap: .4rem; }
+    & .change-actions button { min-width: 3.225rem; min-height: 1.7rem; font-size: .8rem; }
+    @media (min-width: 721px) {
+      & .change-actions button { min-width: 2.6rem; }
+    }
+    & .change-summary {
+      grid-column: 1/-1;
+      display: block;
+      margin: 0;
+      font-size: .9rem;
+      line-height: 1.5;
+    }
   }
 }
