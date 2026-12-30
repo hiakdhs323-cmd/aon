@@ -396,6 +396,7 @@ function applyWorkspaceTheme(name) {
   document.body.classList.toggle("editor-active", name === "editor");
 }
 function setWorkspace(name, currentNav = null) {
+  $("history-toast")?.remove();
   if (name && name !== "member") currentRevisionId = null;
   if (name !== "editor" && name !== "member" && !$("editor-view").hidden) {
     clearTimeout(editorPreviewTimer);
@@ -403,7 +404,10 @@ function setWorkspace(name, currentNav = null) {
     serverRenderVersions.set(preview, (serverRenderVersions.get(preview) || 0) + 1);
     preview.removeAttribute("aria-busy");
   }
-  if (name !== "member") $("revision-notice")?.remove();
+  if (name !== "member") {
+    $("revision-notice")?.remove();
+    $("document-menu").querySelectorAll(".revision-tool").forEach(button => button.remove());
+  }
   if (name !== "member" && memberReturn) clearMemberView();
   for (const link of document.querySelectorAll(".top-nav-link")) {
     if (link === currentNav) link.setAttribute("aria-current", "page");
@@ -5646,7 +5650,7 @@ function renderSourceDiff(panel, beforeText, afterText, beforeLabel = "원본", 
 let historyItemsForCompare = [];
 let historyDocumentTitle = "";
 let revisionA = null, revisionB = null;
-const historySections = [["history", "문서 역사"], ["activity", "문서 활동"], ["title", "표제어 역사"]];
+const historyTypes = {history: "문서 역사", activity: "문서 활동", title: "표제어 역사"};
 const historyPageSize = 30;
 let historyView = {type: "history", offset: 0, rev: 0, total: 0};
 
@@ -5730,28 +5734,91 @@ async function showMissingDocument(title, deleted, requestId) {
 function historyRoute(title, options = {}) {
   return "#/history?" + new URLSearchParams({title, ...options});
 }
-function syncHistoryRoute(options = {}) {
+function revisionLabel(revision) {
+  return "r" + (revision.rev_no ?? revision.id);
+}
+function historyToast(message) {
+  $("history-toast")?.remove();
+  const toast = document.createElement("div");
+  toast.id = "history-toast";
+  toast.setAttribute("role", "status");
+  document.body.append(toast);
+  toast.textContent = message;
+  setTimeout(() => toast.remove(), 3000);
+}
+// A URL namespace UUID (v5) gives legacy and new revisions the same stable
+// identifier across renames, independently of their visible document numbers.
+async function revisionUuid(id) {
+  const namespace = Uint8Array.of(0x6b,0xa7,0xb8,0x11,0x9d,0xad,0x11,0xd1,0x80,0xb4,0x00,0xc0,0x4f,0xd4,0x30,0xc8);
+  const name = new TextEncoder().encode(DEFAULT_API_URL + "/api/revision?id=" + id);
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-1", new Uint8Array([...namespace, ...name])));
+  bytes[6] = (bytes[6] & 15) | 0x50;
+  bytes[8] = (bytes[8] & 63) | 0x80;
+  const hex = Array.from(bytes.subarray(0, 16), b => b.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join("-");
+}
+function historyPageParams() {
+  const {type, number, rev, revMissing, offset, limit} = historyView;
+  const params = {};
+  if (type !== "history") params.type = type;
+  if (number) params.number = number;
+  else if (rev && !revMissing) params.rev = rev;
+  else if (offset) params.offset = offset;
+  if (limit < historyPageSize) params.limit = limit;
+  return params;
+}
+function syncHistoryRoute(options = {}, singleRevision = null) {
   if (memberReturn || $("discussion-view").hidden || !location.hash.startsWith("#/history?")) return;
-  const route = {...options};
-  if (historyView.type !== "history") route.type = historyView.type;
-  if (historyView.rev && !historyView.revMissing) route.rev = historyView.rev;
-  else if (historyView.offset) route.offset = historyView.offset;
-  history.replaceState(history.state, "", historyRoute(historyDocumentTitle, route));
-  const suffix = options.from ? "비교" : options.display === "blame" ? "Blame" : options.to ? "r" + options.to + (options.display === "source" ? " RAW" : " 판") : "역사";
+  const route = historyRoute(historyDocumentTitle, {...historyPageParams(), ...options});
+  const openingDetail = options.to && !new URLSearchParams(location.hash.split("?")[1]).has("to");
+  if (openingDetail) history.pushState(history.state, "", route);
+  else history.replaceState(history.state, "", route);
+  const single = singleRevision || historyItemsForCompare.find(item => item.id === options.to);
+  const suffix = options.from ? "비교" : options.display === "blame" ? (single ? revisionLabel(single) + " Blame" : "Blame") :
+    options.to ? (single ? revisionLabel(single) + " RAW" : "RAW") : "역사";
   const title = historyDocumentTitle + " (" + suffix + ")";
   document.title = title + " - AonWiki";
   $("discussion-view").setAttribute("aria-label", title);
   const kind = document.createElement("span");
   kind.className = "history-kind";
-  kind.textContent = " (" + suffix + ")";
-  $("record-heading").replaceChildren(workspaceDocumentLink(historyDocumentTitle), kind);
+  if (options.to) kind.textContent = " (" + suffix + ")";
+  else {
+    const label = historyView.type === "history" ? "역사" : historyTypes[historyView.type];
+    const toggle = addText(kind, "button", "(" + label + ")");
+    toggle.type = "button";
+    toggle.title = "역사 종류";
+    toggle.setAttribute("aria-label", "역사 종류 · " + label);
+    toggle.setAttribute("aria-haspopup", "menu");
+    toggle.setAttribute("aria-expanded", "false");
+    const menu = document.createElement("span");
+    menu.className = "history-types";
+    menu.setAttribute("role", "menu");
+    menu.hidden = true;
+    for (const [type, text] of Object.entries(historyTypes)) {
+      const item = addText(menu, "a", text);
+      item.href = historyRoute(historyDocumentTitle, {type});
+      item.setAttribute("role", "menuitem");
+      if (type === historyView.type) item.setAttribute("aria-current", "page");
+    }
+    initHeaderMenu(toggle, menu);
+    kind.append(menu);
+  }
+  const documentLink = workspaceDocumentLink(historyDocumentTitle);
+  const separator = historyDocumentTitle.indexOf(":");
+  if (separator > 0) {
+    const ns = document.createElement("span");
+    ns.className = "history-namespace";
+    ns.textContent = historyDocumentTitle.slice(0, separator);
+    documentLink.replaceChildren(ns, historyDocumentTitle.slice(separator));
+  }
+  $("record-heading").replaceChildren(documentLink, kind);
   const header = $("record-heading").parentElement;
   header.querySelector(".history-heading-actions")?.remove();
   if ($("record-back")) $("record-back").hidden = true;
   if (!options.to) {
     const actions = document.createElement("div");
     actions.className = "history-heading-actions";
-    const edit = makeHistoryButton(historyDeleted || historyCanEdit ? "편집" : "편집 요청",
+    const edit = makeHistoryButton("편집",
       () => editLatestDocument(historyDocumentTitle, edit, $("record-status")), "file-pen-line");
     actions.append(edit, makeHistoryButton("역링크", () => loadBacklinks(historyDocumentTitle), "anchor"));
     header.append(actions);
@@ -5762,6 +5829,7 @@ function syncHistoryRoute(options = {}) {
 function historyItemDetails(item, previousId, compact = false, controls = null) {
   const info = document.createElement("div");
   info.className = "history-version-info";
+  const version = revisionLabel(item);
   addText(info, "time", formatRevisionDate(item.created_at)).dateTime = item.created_at;
   if (!compact) {
     const actions = document.createElement("div");
@@ -5769,7 +5837,7 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
     const link = (label, display, action, from) => {
       const entry = addText(actions, "a", label);
       entry.href = historyRoute(historyDocumentTitle, {to: item.id, display, ...(from ? {from} : {})});
-      entry.setAttribute("aria-label", "r" + item.id + " " + label);
+      entry.setAttribute("aria-label", version + " " + label);
       entry.onclick = event => {
         if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         event.preventDefault();
@@ -5780,28 +5848,25 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
     link("보기", "render", () => showRevisionRendered(item.id));
     link("RAW", "source", () => showRevisionSource(item.id));
     link("Blame", "blame", () => showRevisionBlame(item.id));
-    if (historyDeleted || (historyCanRestore && !item.is_deleted)) {
-      const label = "이 리비전으로 되돌리기";
-      let restore;
-      if (item.is_deleted) {
-        restore = addText(actions, "span", label);
-        restore.setAttribute("role", "button");
-        restore.setAttribute("aria-disabled", "true");
-        restore.title = "이미 삭제된 문서입니다.";
-      } else if (!historyCanRestore && !loggedInName && !isWikiAdmin) {
-        restore = addText(actions, "a", label);
-        restore.href = "#/member/login";
-        restore.title = "로그인 후 되돌릴 수 있습니다.";
-      } else {
-        restore = makeHistoryButton(label, () => restoreRevision(item.id), "rotate-ccw");
-        actions.append(restore);
-      }
-      restore.classList.add("history-restore");
-      restore.setAttribute("aria-label", "r" + item.id + " 리비전으로 되돌리기");
+    const label = "이 리비전으로 되돌리기";
+    let restore;
+    if (item.is_deleted) {
+      restore = addText(actions, "span", label);
+      restore.setAttribute("aria-disabled", "true");
+      restore.title = "삭제 기록은 복원할 수 없습니다.";
+    } else if (!historyCanRestore && !loggedInName && !isWikiAdmin) {
+      restore = addText(actions, "a", label);
+      restore.href = "#/member/login";
+      restore.title = "로그인 후 되돌릴 수 있습니다.";
+    } else {
+      restore = makeHistoryButton(label, () => restoreRevision(item.id));
+      actions.append(restore);
     }
+    restore.classList.add("history-restore");
+    restore.setAttribute("aria-label", version + " " + label);
     if (previousId) {
       const compare = link("비교", "source", () => renderRevisionComparison(previousId, item.id), previousId);
-      compare.title = "이전 판 r" + previousId + "과 비교";
+      compare.title = "이전 판 r" + (item.rev_no - 1) + "과 비교";
     }
     info.append(actions);
   }
@@ -5812,17 +5877,23 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
 
 // The deleted article and the full list share revision data, in different reading orders.
 function appendRevisionDetails(info, item, title, preview = false) {
-  const restored = !item.is_deleted && /^이전 버전 #(\d+) 복원$/.exec(item.summary);
+  const restored = !item.is_deleted && item.restored_no;
   const action = item.is_deleted ? "삭제" : item.moved_from ? item.moved_from + "에서 이동" :
-    restored ? "r" + restored[1] + "으로 되돌림" : item.previous_id === null ? "새 문서" : "";
-  const number = addText(info, "a", "r" + item.id);
+    restored ? "r" + restored + "으로 되돌림" : item.previous_id === null ? "새 문서" : "";
+  const version = revisionLabel(item);
+  const number = addText(info, "a", version);
   number.className = "history-number";
   number.href = historyRoute(title, {to: item.id, display: "render"});
-  number.title = "r" + item.id + " 판 보기";
-  if (!preview) number.onclick = event => {
+  number.title = preview ? version + " 판 보기" : version + "의 UUID 복사";
+  if (!preview) number.onclick = async event => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
-    showRevisionRendered(item.id);
+    try {
+      await navigator.clipboard.writeText(await revisionUuid(item.id));
+      historyToast(version + "의 UUID가 복사되었습니다.");
+    } catch {
+      historyToast("UUID를 복사하지 못했습니다. 클립보드 권한을 확인하세요.");
+    }
   };
   if (action) {
     const label = addText(info, "em", "(" + action + ")");
@@ -5835,38 +5906,59 @@ function appendRevisionDetails(info, item, title, preview = false) {
     delta.className = "history-delta " + (item.delta > 0 ? "revision-plus" : item.delta < 0 ? "revision-minus" : "");
     delta.title = "글자 수 변화 " + amount + "자";
   }
+  const request = /^편집 요청 #(\d+) 승인:\s*(.*)$/.exec(item.summary || "");
+  if (request) {
+    const tag = addText(info, "em", "(편집 요청)");
+    tag.title = "편집 요청 #" + request[1];
+    tag.className = "history-action";
+  }
   if (item.editor) {
     const author = addText(info, "a", item.editor);
     author.className = "history-author";
     author.href = recentRoute("all", item.editor);
+    if (item.is_admin) {
+      const badge = createAonUiIcon("badge-check", "history-admin");
+      badge.title = "관리자";
+      author.setAttribute("aria-label", item.editor + " (관리자)");
+      author.append(badge);
+    }
   } else addText(info, "span", "알 수 없음");
   const automatic = item.is_deleted ? item.summary === "문서 삭제" : restored || action === item.summary;
-  const summary = automatic ? "" : item.summary || "";
+  const summary = automatic ? "" : request ? request[2] : item.summary || "";
   if (summary || preview) addText(info, "span", "(" + summary + ")").className = "change-summary";
 }
-function changeHistoryPage(type, offset = 0, rev = 0) {
-  return openPageHistory(historyDocumentTitle, null, null, false, "source", {type, offset, rev, keepSelection: true});
+function changeHistoryPage(view) {
+  return openPageHistory(historyDocumentTitle, null, null, true, "source", {...view, keepSelection: true});
 }
 function historyPagination() {
   const {type, total, offset} = historyView;
   const nav = document.createElement("nav");
   nav.className = "history-pagination";
   nav.setAttribute("aria-label", "역사 페이지");
-  const last = Math.max(0, Math.floor((total - 1) / historyPageSize) * historyPageSize);
-  for (const [label, icon, next] of [
-    ["이전", "chevron-left", offset - historyPageSize], ["다음", "chevron-right", offset + historyPageSize]
+  const next = offset + historyItemsForCompare.length;
+  for (const [label, icon, active, view] of [
+    ["이전", "chevron-left", offset > 0, {type, offset: Math.max(0, offset - historyPageSize), limit: Math.min(offset, historyPageSize)}],
+    ["다음", "chevron-right", next < total, {type, offset: next}]
   ]) {
-    const button = makeHistoryButton(label, () => changeHistoryPage(type, next), icon);
-    button.disabled = next < 0 || next > last || next === offset;
+    const button = document.createElement("a");
+    button.className = "button";
+    setAonIconLabel(button, icon, label);
+    if (active) {
+      button.href = historyRoute(historyDocumentTitle, view);
+      button.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        changeHistoryPage(view);
+      };
+    } else {
+      button.setAttribute("aria-disabled", "true");
+    }
     nav.append(button);
   }
   return nav;
 }
 function historyNavigation(body) {
-  const {type, rev, revMissing} = historyView;
-  const tabs = activityTabs("역사 종류", historySections, type,
-    key => historyRoute(historyDocumentTitle, {type: key}), key => changeHistoryPage(key));
-  tabs.classList.add("history-tabs");
+  const {type, number, rev, revMissing} = historyView;
   const bar = document.createElement("div");
   bar.className = "history-navigation";
   const search = document.createElement("form");
@@ -5874,39 +5966,37 @@ function historyNavigation(body) {
   search.setAttribute("role", "search");
   search.setAttribute("aria-label", "리비전 검색");
   const input = document.createElement("input");
-  input.type = "search";
+  input.type = "number";
   input.name = "rev";
+  input.min = "1";
+  input.required = true;
   input.placeholder = "r";
   input.setAttribute("aria-label", "리비전 번호");
   input.inputMode = "numeric";
-  input.maxLength = 17;
-  if (rev) input.value = "r" + rev;
+  if (number) input.value = number;
+  const clear = makeHistoryButton("×", () => {
+    input.value = "";
+    clear.hidden = true;
+    input.focus();
+  });
+  clear.className = "history-clear";
+  clear.replaceChildren(createAonUiIcon("x"));
+  clear.setAttribute("aria-label", "리비전 번호 지우기");
+  clear.hidden = !input.value;
+  input.oninput = () => { clear.hidden = !input.value; };
   const go = document.createElement("button");
   go.type = "submit";
   go.className = "button";
   go.setAttribute("aria-label", "리비전 검색");
   go.append(createAonUiIcon("share"));
-  search.append(input, go);
+  search.append(input, clear, go);
   search.onsubmit = event => {
     event.preventDefault();
-    const raw = input.value.trim().replace(/^r/i, "");
-    const number = Number(raw);
-    if (input.value.trim() && (!/^\d+$/.test(raw) || !Number.isSafeInteger(number) || number < 1)) {
-      $("record-status").textContent = "리비전 번호는 1 이상의 숫자로 입력하세요.";
-      input.focus();
-      return;
-    }
-    changeHistoryPage(type, 0, number);
+    if (Number.isSafeInteger(input.valueAsNumber)) changeHistoryPage({type, number: input.valueAsNumber});
   };
   bar.append(historyPagination(), search);
   body.append(bar);
-  const sections = document.createElement("details");
-  sections.className = "history-sections";
-  sections.open = type !== "history";
-  addText(sections, "summary", "역사 종류");
-  sections.append(tabs);
-  body.append(sections);
-  if (revMissing) $("record-status").textContent = "이 목록에서 r" + rev + " 리비전을 찾을 수 없습니다.";
+  if (rev && revMissing) $("record-status").textContent = "해당 리비전을 찾을 수 없습니다.";
 }
 function showHistoryList() {
   syncHistoryRoute();
@@ -5920,20 +6010,22 @@ function showHistoryList() {
   }
   const tools = document.createElement("div");
   tools.className = "history-compare-actions";
-  const source = makeHistoryButton("선택 리비전 비교", () => renderRevisionComparison(revisionA, revisionB), "git-compare", "button-primary");
-  const label = addText(tools, "span", "");
-  label.className = "history-selection-label";
-  label.setAttribute("role", "status");
-  tools.append(source, label);
+  const source = makeHistoryButton("선택 리비전 비교", () => {
+    if (revisionA && revisionB && revisionA < revisionB) renderRevisionComparison(revisionA, revisionB);
+  }, "git-compare", "button-primary");
+  tools.append(source);
   body.append(tools);
   const list = document.createElement("ol");
   list.className = "history-version-list";
   body.append(list);
-  const syncSelection = (changed = false) => {
-    source.disabled = !revisionA || !revisionB || revisionA === revisionB;
-    label.hidden = !changed && !source.disabled;
-    label.textContent = source.disabled && historyView.total < 2 ? "비교할 이전 버전이 없습니다." :
-      source.disabled ? "서로 다른 두 버전을 선택하세요." : "기준 r" + revisionA + " → 비교 r" + revisionB;
+  const syncSelection = () => {
+    for (const input of list.querySelectorAll("input[type=radio]")) {
+      const id = Number(input.value);
+      const invalid = input.name === "olduuid" ? revisionB && id >= revisionB : revisionA && id <= revisionA;
+      input.disabled = Boolean(invalid);
+      input.parentElement.style.visibility = invalid ? "hidden" : "";
+    }
+    source.setAttribute("aria-disabled", String(!revisionA || !revisionB || revisionA >= revisionB));
   };
   historyItemsForCompare.forEach((item, index) => {
     const row = document.createElement("li");
@@ -5943,15 +6035,15 @@ function showHistoryList() {
     for (const side of ["A", "B"]) {
       const choice = document.createElement("input");
       choice.type = "radio";
-      choice.name = "history-" + side;
+      choice.name = side === "A" ? "olduuid" : "uuid";
       choice.value = String(item.id);
       choice.checked = (side === "A" ? revisionA : revisionB) === item.id;
-      choice.title = "r" + item.id + (side === "A" ? " 기준 버전" : " 비교 버전");
+      choice.title = revisionLabel(item) + (side === "A" ? " 기준 버전" : " 비교 버전");
       choice.setAttribute("aria-label", choice.title);
       choice.onchange = () => {
         if (side === "A") revisionA = item.id;
         else revisionB = item.id;
-        syncSelection(true);
+        syncSelection();
       };
       const target = document.createElement("label");
       target.append(choice);
@@ -5966,9 +6058,7 @@ function showHistoryList() {
     list.append(row);
   });
   syncSelection();
-  const sections = body.querySelector(".history-sections");
-  if (!sections.open) body.append(sections);
-  if (historyDeleted || historyView.total > historyPageSize) list.after(historyPagination());
+  list.after(historyPagination());
   const target = list.querySelector(".history-target");
   if (target) {
     target.focus({preventScroll: true});
@@ -5991,13 +6081,13 @@ async function restoreRevision(id) {
   }
   const item = historyItemsForCompare.find(value => Number(value.id) === Number(id));
   const title = historyDocumentTitle || currentTitle;
-  const version = "r" + id + " 판" + (item ? " (" + formatRevisionDate(item.created_at) + "에 수정)" : "");
+  const version = (item ? revisionLabel(item) : "선택한") + " 판" + (item ? " (" + formatRevisionDate(item.created_at) + "에 수정)" : "");
   if (!window.confirm("'" + title + "' 문서를 " + version + "으로 되돌리시겠습니까?\n현재 문서 내용은 역사에 보존됩니다.")) return;
   try {
     await api("/api/revision/restore", { method: "POST", body: JSON.stringify({ id: Number(id), title }) });
     invalidateNamuDatabaseCache();
     await loadPage(title, true);
-    $("message").textContent = "r" + id + " 판으로 복원했습니다. 이전 기록은 문서 역사에 남아 있습니다.";
+    $("message").textContent = (item ? revisionLabel(item) : "선택한") + " 판으로 복원했습니다. 이전 기록은 문서 역사에 남아 있습니다.";
     loadGlobalRail();
   } catch (error) {
     status.textContent = error.message;
@@ -6030,8 +6120,9 @@ function showRevisionRendered(id, push = true) {
 async function renderRevisionPage(revision, requestId) {
   const {id, title, created_at, content, is_deleted} = revision;
   const current = () => requestId === pageNavigationSequence;
-  document.title = title + " (r" + id + " 판) - AonWiki";
-  addText($("title"), "span", " (r" + id + " 판)").className = "history-kind";
+  const suffix = " (" + revisionLabel(revision) + " 판)";
+  document.title = title + suffix + " - AonWiki";
+  addText($("title"), "span", suffix).className = "history-kind";
   currentContent = "";
   currentProtection = {level: "none", reason: ""};
   currentOfficial = false;
@@ -6044,23 +6135,23 @@ async function renderRevisionPage(revision, requestId) {
   const notice = document.createElement("div");
   notice.id = "revision-notice";
   notice.setAttribute("role", "note");
-  const info = document.createElement("div");
-  addText(info, "strong", is_deleted ? "문서 삭제 기록" : "이전 판");
-  info.append(" · ");
-  addText(info, "time", formatRevisionDate(created_at)).dateTime = created_at;
-  info.append(is_deleted ? "에 문서가 삭제되었습니다. " : "에 수정된 판입니다. ");
-  info.append(workspaceDocumentLink(title, "최신 버전으로 이동"));
-  const tools = document.createElement("div");
-  const raw = addText(tools, "a", "RAW");
-  raw.href = historyRoute(title, {to: id, display: "source"});
-  if (historyCanRestore && !is_deleted) {
-    const restore = addText(tools, "button", "이 판으로 되돌리기");
-    restore.type = "button";
-    restore.onclick = () => restoreRevision(id);
-  }
-  notice.append(info, tools);
+  addText(notice, "strong", is_deleted ? "[문서 삭제 기록]" : "[주의!]");
+  notice.append(is_deleted ? " " : " 문서의 이전 버전(");
+  addText(notice, "time", formatRevisionDate(created_at)).dateTime = created_at;
+  notice.append(is_deleted ? "에 문서가 삭제되었습니다. " : "에 수정)을 보고 있습니다. ");
+  notice.append(workspaceDocumentLink(title, "최신 버전으로 이동"));
   $("wiki-categories").before(notice);
+  // Keep the reader notice short, with revision-only actions in its existing menu.
+  function menuAction(label, icon, action) {
+    const button = makeHistoryButton(label, action, icon, "revision-tool");
+    button.setAttribute("role", "menuitem");
+    $("document-menu").append(button);
+  }
+  menuAction("RAW", "file-code", () => {
+    location.hash = historyRoute(title, {to: id, display: "source"});
+  });
   if (is_deleted) return;
+  if (historyCanRestore) menuAction("이 리비전으로 되돌리기", "rotate-ccw", () => restoreRevision(id));
   const article = $("article");
   addText(article, "p", "문서를 불러오는 중…").setAttribute("role", "status");
   const metadata = await renderNamuMarkup(content, article, title, null, current);
@@ -6076,14 +6167,17 @@ async function showRevisionBlame(id) {
   const root = document.createElement("div");
   const toolbar = document.createElement("div");
   toolbar.className = "revision-preview-actions";
-  toolbar.append(makeHistoryButton("r" + id + " 보기", () => showRevisionRendered(id), "eye"),
+  let selected = historyItemsForCompare.find(item => item.id === id);
+  const view = makeHistoryButton(selected ? revisionLabel(selected) + " 보기" : "보기", () => showRevisionRendered(id), "eye");
+  toolbar.append(view,
     makeHistoryButton("RAW", () => showRevisionSource(id), "file-code"),
     makeHistoryButton("역사 목록", showHistoryList, "history", "history-back"));
-  body.replaceChildren(toolbar, root);
+  body.replaceChildren(root, toolbar);
   let before = id, newer = null, pending = new Map(), lines = [], checked = 0;
   function assign(older) {
     const next = new Map();
-    const by = {id: newer.id, editor: newer.editor, created_at: newer.created_at};
+    const {id, editor, created_at, rev_no, is_admin, restored_no} = newer;
+    const by = {id, editor, created_at, rev_no, is_admin, restored_no};
     for (const row of diffRevisionLines(older?.content, newer.content)) {
       const index = pending.get(row.right);
       if (index === undefined) continue;
@@ -6095,26 +6189,46 @@ async function showRevisionBlame(id) {
   function showLines() {
     const table = document.createElement("table");
     table.className = "revision-blame";
-    table.setAttribute("aria-label", "r" + id + " 줄별 마지막 편집자");
-    const header = table.createTHead().insertRow();
-    for (const name of ["리비전", "기여자", "줄", "원문"]) addText(header, "th", name).scope = "col";
+    const label = revisionLabel(selected);
+    table.setAttribute("aria-label", label + " 줄별 마지막 편집자");
+    const columns = document.createElement("colgroup");
+    for (const name of ["author", "number", "text"]) {
+      const column = document.createElement("col");
+      column.className = "blame-" + name;
+      columns.append(column);
+    }
+    table.append(columns);
+    const header = addText(table.createTHead().insertRow(), "th", label);
+    header.colSpan = 3;
     const rows = table.createTBody();
     root.replaceChildren(table);
     if (pending.size) toolbar.prepend(makeHistoryButton("이전 기여 계속 분석", scan, "history", "blame-more"));
     let index = 0;
     function showBatch() {
       const end = Math.min(lines.length, index + 500);
+      let group, groupId;
       while (index < end) {
         const {by, text} = lines[index++];
         const row = rows.insertRow();
-        const version = row.insertCell();
-        if (by) {
-          const link = addText(version, "a", "r" + by.id);
-          link.href = historyRoute(title, {to: by.id, display: "render"});
-          link.title = formatRevisionDate(by.created_at);
-        } else version.textContent = "…";
-        row.insertCell().textContent = by ? by.editor || "알 수 없음" : "…";
-        row.insertCell().textContent = index;
+        if (group && groupId === by?.id) group.rowSpan++;
+        else {
+          group = row.insertCell();
+          group.className = "blame-credit";
+          groupId = by?.id;
+          if (by) {
+            const link = addText(group, "a", revisionLabel(by));
+            link.href = historyRoute(title, {to: by.id, display: "render"});
+            link.title = formatRevisionDate(by.created_at);
+            const author = addText(group, "a", by.editor || "알 수 없음");
+            author.href = recentRoute("all", by.editor);
+            if (by.is_admin) author.append(createAonUiIcon("badge-check", "history-admin"));
+            if (by.restored_no) addText(group, "em", "(r" + by.restored_no + "으로 되돌림)");
+            group.style.setProperty("--blame-tone", (by.rev_no % 5 * 4 + 6) + "%");
+          } else group.textContent = "…";
+        }
+        const line = row.insertCell();
+        line.className = "blame-line";
+        line.textContent = index;
         addText(row.insertCell(), "code", text);
       }
       if (index < lines.length) root.append(makeHistoryButton("더 보기", event => {
@@ -6128,7 +6242,7 @@ async function showRevisionBlame(id) {
     toolbar.querySelector(".blame-more")?.remove();
     try {
       for (let batch = 0; batch < 10; batch++) {
-        status.textContent = "r" + id + "의 줄별 기여 분석 중… (" + checked + "개 리비전 확인)";
+        status.textContent = (selected ? revisionLabel(selected) + "의 " : "") + "줄별 기여 분석 중… (" + checked + "개 리비전 확인)";
         const params = new URLSearchParams({title, before, include: "content", limit: 10});
         const data = await api("/api/history?" + params);
         if (!root.isConnected || $("discussion-view").hidden) return;
@@ -6139,6 +6253,9 @@ async function showRevisionBlame(id) {
             throw new Error("리비전 원문을 불러올 수 없습니다.");
           }
           if (!newer) {
+            selected = revision;
+            setAonIconLabel(view, "eye", revisionLabel(selected) + " 보기");
+            syncHistoryRoute({to: id, display: "blame"}, selected);
             lines = revision.content ? revision.content.split(/\r?\n/).map(text => ({text})) : [];
             lines.forEach((_, index) => pending.set(index + 1, index));
           } else assign(revision);
@@ -6210,7 +6327,7 @@ async function displayRevisions(ids, mode) {
   body.append(source, rendered, toolbar, metadata);
   function select(display) {
     if (display === "render" && !comparing) return showRevisionRendered(a.id);
-    syncHistoryRoute({...options, display});
+    syncHistoryRoute({...options, display}, a);
     const preview = display === "render";
     copy.hidden = source.hidden = preview;
     rendered.hidden = !preview;
@@ -6219,7 +6336,7 @@ async function displayRevisions(ids, mode) {
       button.setAttribute("aria-pressed", String(active));
     }
     if (!preview && !source.childElementCount) {
-      if (comparing) renderSourceDiff(source, a.content, b.content, "r" + a.id, "r" + b.id);
+      if (comparing) renderSourceDiff(source, a.content, b.content, revisionLabel(a), revisionLabel(b));
       else {
         const code = addText(source, "pre", String(a.content || ""));
         code.className = "revision-source-code";
@@ -6231,7 +6348,7 @@ async function displayRevisions(ids, mode) {
         const pane = document.createElement("section");
         pane.className = "revision-render-pane";
         const heading = document.createElement("h3");
-        const link = addText(heading, "a", "r" + revision.id + " · " + formatRevisionDate(revision.created_at));
+        const link = addText(heading, "a", revisionLabel(revision) + " · " + formatRevisionDate(revision.created_at));
         link.href = historyRoute(revision.title, {to: revision.id, display: "render"});
         const categories = document.createElement("div");
         categories.className = "wiki-categories-host revision-categories";
@@ -6255,11 +6372,13 @@ async function displayRevisions(ids, mode) {
 async function openPageHistory(title, previousId = null, revisionId = null, push = true, display = "source", view = null) {
   if (!title) return showHome(false);
   const params = view || (push ? {} : Object.fromEntries(new URLSearchParams(location.hash.split("?")[1])));
-  const type = historySections.some(([key]) => key === params.type) ? params.type : "history";
-  const offset = Number.isSafeInteger(+params.offset) && +params.offset > 0 ? Math.floor(+params.offset / historyPageSize) * historyPageSize : 0;
-  const rev = Number.isSafeInteger(+params.rev) && +params.rev > 0 ? +params.rev : 0;
-  const query = new URLSearchParams({title, type, offset, limit: historyPageSize});
+  const type = Object.hasOwn(historyTypes, params.type) ? params.type : "history";
+  const positive = key => Number.isSafeInteger(+params[key]) && +params[key] > 0 ? +params[key] : 0;
+  const offset = positive("offset"), rev = positive("rev"), number = positive("number");
+  const limit = Math.min(historyPageSize, positive("limit") || historyPageSize);
+  const query = new URLSearchParams({title, type, offset, limit});
   if (rev) query.set("rev", rev);
+  else if (number) query.set("number", number);
   const options = previousId && revisionId ? {from: previousId, to: revisionId, display} : revisionId ? {to: revisionId, display} : {};
   const {body, status, requestId} = openRecordView(title + " (역사)", historyRoute(title, options), push, title);
   body.classList.add("wiki-history");
@@ -6274,10 +6393,10 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     body.classList.toggle("deleted-page-history", historyDeleted);
     status.textContent = "";
     historyItemsForCompare = (data.revisions || []).map(item => ({...item, id: Number(item.id)}));
-    historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, revMissing: data.revMissing};
+    historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, number, limit, revMissing: data.revMissing};
     if (!view?.keepSelection) {
-      revisionB = revisionId || historyItemsForCompare[0]?.id;
-      revisionA = previousId || historyItemsForCompare.find(item => item.id !== revisionB)?.id;
+      revisionA = previousId || null;
+      revisionB = previousId ? revisionId : null;
     }
     if (revisionId && previousId) await renderRevisionComparison(previousId, revisionId, display);
     else if (revisionId) await (display === "render" ? showRevisionRendered(revisionId, false) : display === "blame" ? showRevisionBlame(revisionId) : showRevisionSource(revisionId));

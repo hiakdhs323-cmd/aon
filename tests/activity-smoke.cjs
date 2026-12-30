@@ -51,9 +51,9 @@ async function main() {
     loader: { ".wasm": "empty" }, // These GET requests do not invoke the document parser.
   });
   const { default: worker } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
-  async function read(path) {
+  async function read(path, status = 200) {
     const response = await worker.fetch(new Request("https://wiki.example/api/" + path), { DB: { prepare } });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, status);
     return response.json();
   }
   const edit = sqlite.prepare("INSERT INTO revisions(title,content,editor,created_at) VALUES (?,?,'기여자',?)");
@@ -77,6 +77,19 @@ async function main() {
   assert.ok(history.revisions.every(row => !("content" in row)));
   const path = "history?title=" + encodeURIComponent("새 제목");
   assert.deepEqual(history.revisions.map(r => r.previous_id), [3, 1, null]);
+  assert.deepEqual(history.revisions.map(r => r.rev_no), [3, 2, 1]);
+  assert.ok(history.revisions.every(r => r.restored_no === null && r.is_admin === false));
+  const numbered = await read(path + "&limit=2&number=2");
+  assert.equal(numbered.offset, 1);
+  assert.equal(numbered.revMissing, false);
+  assert.deepEqual(numbered.revisions.map(r => [r.id, r.rev_no]), [[3, 2], [1, 1]]);
+  assert.equal((await read(path + "&limit=2&rev=3")).offset, 0);
+  for (const value of ["0", "4", "-1", "1.5", "invalid"]) {
+    assert.equal((await read(path + "&number=" + value)).revMissing, true);
+  }
+  const single = "revision?title=" + encodeURIComponent("새 제목");
+  assert.equal((await read(single + "&id=3")).revision.rev_no, 2);
+  await read(single + "&id=2", 404);
   const targeted = await read(path + "&limit=2&rev=1");
   assert.equal(targeted.total, 3);
   assert.equal(targeted.offset, 2);
@@ -87,6 +100,7 @@ async function main() {
   assert.equal(titles.revisions[0].moved_from, "이전 제목");
   const sources = await read(path + "&before=3&include=content");
   assert.equal(sources.total, 2);
+  assert.deepEqual(sources.revisions.map(r => r.rev_no), [2, 1]);
   assert.deepEqual(sources.revisions.map(r => r.content), ["아온", "아온🌿"]);
 
   // A predecessor outside the 200-row window must still be counted.
@@ -96,6 +110,47 @@ async function main() {
   assert.equal(many.changes.length, 200);
   assert.equal(many.changes[0].previous_id, 2);
   assert.equal(many.changes[0].delta, 3);
+  const middle = await read(path + "&number=101&limit=10");
+  assert.equal(middle.offset, 103);
+  assert.equal(middle.total, 204);
+  assert.deepEqual(middle.revisions.map(r => r.rev_no), [101,100,99,98,97,96,95,94,93,92]);
+  assert.equal((await read(path + "&limit=10&offset=93")).revisions.at(-1).rev_no, 102);
+  assert.equal((await read(path + "&limit=10&offset=113")).revisions[0].rev_no, 91);
+
+  // Use public history and single-revision reads to check attribution without
+  // exposing account data. An ordinary username alone cannot confer a role.
+  sqlite.exec(`
+    INSERT INTO users (id, username, salt, password_hash, created_at) VALUES
+      ('u1', '기록담당', 'salt', 'hash', '2025-01-01'), ('u2', '관리자', 'salt', 'hash', '2025-01-01');
+    INSERT INTO wiki_admins VALUES ('u1', '2025-01-01', 'bootstrap');
+    INSERT INTO page_aliases VALUES ('옛 이름', '기록', '2026-01-03');
+  `);
+  const change = sqlite.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary, is_deleted)
+    VALUES ('기록', ?, ?, ?, ?, ?)`);
+  change.run("첫판", "위키 관리자", "2026-01-01", "", 0);
+  // ID 3 exists under another title. It must never resolve here.
+  change.run("추가", "관리자", "2026-01-02", "이전 버전 #3 복원", 0);
+  const movedId = change.run("이동", "기록담당", "2026-01-03", "", 0).lastInsertRowid;
+  change.run("교정", "맞춤법 봇", "2026-01-04", "맞춤법·띄어쓰기 자동 교정 1건", 0);
+  change.run("", "위키 관리자", "2026-01-05", "문서 삭제", 1);
+  change.run("이동", "기록담당", "2026-01-06", "이전 버전 #" + movedId + " 복원", 0);
+  const log = "history?title=" + encodeURIComponent("기록");
+  const entries = (await read(log)).revisions;
+  assert.deepEqual(entries.map(r => r.rev_no), [6, 5, 4, 3, 2, 1]);
+  assert.deepEqual(entries.map(r => r.is_admin), [true, true, false, true, false, true]);
+  assert.deepEqual(entries.map(r => r.restored_no), [3, null, null, null, null, null]);
+  assert.equal((await read(log + "&limit=1")).revisions[0].restored_no, 3);
+  assert.equal((await read(log + "&type=title&number=2")).revMissing, true);
+  const moves = await read(log + "&type=title&number=3&before=" + movedId);
+  assert.deepEqual(moves.revisions.map(r => r.rev_no), [3, 1]);
+  assert.equal(moves.revisions[0].previous_id, entries[4].id);
+  for (const entry of entries) {
+    const {revision} = await read("revision?title=기록&id=" + entry.id);
+    for (const key of ["rev_no", "restored_no", "is_admin", "is_deleted"]) assert.equal(revision[key], entry[key]);
+    for (const key of ["user_id", "password_hash", "salt", "granted_by"]) {
+      assert.ok(!(key in revision) && !(key in entry));
+    }
+  }
 
   await read("discussions");
   const topic = sqlite.prepare(`INSERT INTO discussions

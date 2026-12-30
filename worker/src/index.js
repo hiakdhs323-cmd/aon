@@ -309,6 +309,31 @@ async function wasPageDeleted(env, title) {
   const latest = await env.DB.prepare("SELECT is_deleted FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(title).first();
   return latest?.is_deleted === 1;
 }
+// The stored restore summary references a global ID. Resolve it only for a
+// preceding, restorable revision of this title, even outside the visible page.
+// The token identity contains a space, which registered usernames cannot use.
+const revisionMetadataSql = `
+  CASE WHEN r.is_deleted = 0 AND r.summary LIKE '이전 버전 #% 복원' THEN (
+    SELECT (SELECT count(*) FROM revisions p WHERE p.title = src.title AND p.id <= src.id)
+    FROM revisions src
+    WHERE src.id = CAST(substr(r.summary, 8) AS INTEGER) AND src.title = r.title
+      AND src.id < r.id AND src.is_deleted = 0 AND r.summary = '이전 버전 #' || src.id || ' 복원'
+  ) END AS restored_no,
+  (r.editor = '위키 관리자' OR EXISTS (
+    SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id
+    WHERE u.username = r.editor COLLATE NOCASE
+  )) AS is_admin`;
+
+async function ensureRevisionReadSchema(env) {
+  await ensureRevisionSchema(env);
+  await ensureUserSchema(env);
+  await ensureWikiAdminSchema(env);
+}
+
+function revisionForReader(row) {
+  return { ...row, is_admin: Boolean(row.is_admin) };
+}
+
 // Some imported pages predate revisions. Capture only unrecorded live text
 // inside the same D1 transaction that removes or replaces it.
 function preserveLiveRevision(db, title, summary) {
@@ -2979,7 +3004,7 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
-        await ensureRevisionSchema(env);
+        await ensureRevisionReadSchema(env);
         await ensurePageAliasSchema(env);
         const params = url.searchParams;
         const number = (key, fallback = 0) => {
@@ -2989,11 +3014,16 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         const withSource = params.get("include") === "content";
         const limit = Math.min(withSource ? 10 : 50, number("limit", 50));
         const rev = number("rev");
+        const byNumber = !rev && params.has("number");
+        const anchor = byNumber ? number("number") : rev;
+        const anchorColumn = byNumber ? "rev_no" : "id";
         const before = number("before", Number.MAX_SAFE_INTEGER);
-        // Keep predecessors across page boundaries. Only read bodies for the selected window.
+        // Ascending row numbers stay stable when 'before' excludes newer IDs.
+        // Filter title changes and paginate only after numbering the full prefix.
         const historySql = `
           WITH sequence AS (
-            SELECT r.id, LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
+            SELECT r.id, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
+                   LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
                    (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
                     AND a.created_at = r.created_at LIMIT 1) AS moved_from
             FROM revisions r WHERE r.title = ? AND r.id <= ?
@@ -3002,15 +3032,21 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
           )`;
         const args = [title, before, params.get("type") === "title" ? 1 : 0];
         const counts = await env.DB.prepare(historySql + `
-          SELECT count(*) AS total, count(CASE WHEN id > ? THEN 1 END) AS newer,
-                 count(CASE WHEN id = ? THEN 1 END) AS found FROM filtered
-        `).bind(...args, rev, rev).first();
+          SELECT count(*) AS total, count(CASE WHEN ${anchorColumn} > ? THEN 1 END) AS newer,
+                 count(CASE WHEN ${anchorColumn} = ? THEN 1 END) AS found FROM filtered
+        `).bind(...args, anchor, anchor).first();
         const total = counts.total;
-        const revMissing = Boolean(rev && !counts.found);
-        const requested = rev ? (revMissing ? 0 : Math.floor(counts.newer / limit) * limit) : number("offset");
+        const revMissing = Boolean((rev || byNumber) && !counts.found);
+        // Legacy rev links select a whole page. A document number starts at
+        // that exact row and can be followed by any explicit offset.
+        let requested = number("offset");
+        if (revMissing) requested = 0;
+        else if (byNumber) requested = counts.newer;
+        else if (rev) requested = Math.floor(counts.newer / limit) * limit;
         const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
         const result = await env.DB.prepare(historySql + `
           SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, f.previous_id, f.moved_from,
+                 f.rev_no, ${revisionMetadataSql},
                  length(r.content) - coalesce(length(prev.content), 0) AS delta
                  ${withSource ? ", r.content" : ""}
           FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?) f
@@ -3021,19 +3057,22 @@ if (url.pathname === "/api/discussion" && request.method === "GET") {
         const canEdit = !(await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title));
         const canRestore = Boolean(viewer) && canEdit && !(await activeBlock(request, env, viewer));
         const deleted = await wasPageDeleted(env, title);
-        return response({ revisions: result.results || [], deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
+        return response({ revisions: (result.results || []).map(revisionForReader), deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
         const title = cleanTitle(url.searchParams.get("title"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 버전 ID가 아닙니다." }, 400, cors);
         if (!title) return response({ error: "문서 제목을 지정해야 합니다." }, 400, cors);
-        await ensureRevisionSchema(env);
-        const revision = await env.DB.prepare(
-          "SELECT id, title, content, editor, created_at, summary, is_deleted FROM revisions WHERE id = ? AND title = ?"
-        ).bind(id, title).first();
+        await ensureRevisionReadSchema(env);
+        const revision = await env.DB.prepare(`
+          SELECT r.id, r.title, r.content, r.editor, r.created_at, r.summary, r.is_deleted,
+                 (SELECT count(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
+                 ${revisionMetadataSql}
+          FROM revisions r WHERE r.id = ? AND r.title = ?
+        `).bind(id, title).first();
         if (!revision) return response({ error: "해당 문서에 속한 버전을 찾을 수 없습니다." }, 404, cors);
-        return response({ revision }, 200, cors);
+        return response({ revision: revisionForReader(revision) }, 200, cors);
       }
       if (url.pathname === "/api/revision/restore" && request.method === "POST") {
         const user = contributor;

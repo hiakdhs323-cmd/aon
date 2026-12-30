@@ -1164,6 +1164,25 @@ async function wasPageDeleted(env, title) {
   const latest = await env.DB.prepare("SELECT is_deleted FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(title).first();
   return latest?.is_deleted === 1;
 }
+var revisionMetadataSql = `
+  CASE WHEN r.is_deleted = 0 AND r.summary LIKE '\uC774\uC804 \uBC84\uC804 #% \uBCF5\uC6D0' THEN (
+    SELECT (SELECT count(*) FROM revisions p WHERE p.title = src.title AND p.id <= src.id)
+    FROM revisions src
+    WHERE src.id = CAST(substr(r.summary, 8) AS INTEGER) AND src.title = r.title
+      AND src.id < r.id AND src.is_deleted = 0 AND r.summary = '\uC774\uC804 \uBC84\uC804 #' || src.id || ' \uBCF5\uC6D0'
+  ) END AS restored_no,
+  (r.editor = '\uC704\uD0A4 \uAD00\uB9AC\uC790' OR EXISTS (
+    SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id
+    WHERE u.username = r.editor COLLATE NOCASE
+  )) AS is_admin`;
+async function ensureRevisionReadSchema(env) {
+  await ensureRevisionSchema(env);
+  await ensureUserSchema(env);
+  await ensureWikiAdminSchema(env);
+}
+function revisionForReader(row) {
+  return { ...row, is_admin: Boolean(row.is_admin) };
+}
 function preserveLiveRevision(db, title, summary) {
   return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
     SELECT p.title, p.content, '\uC544\uC628\uC704\uD0A4', p.updated_at, ?
@@ -3575,7 +3594,7 @@ var index_default = {
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
-        await ensureRevisionSchema(env);
+        await ensureRevisionReadSchema(env);
         await ensurePageAliasSchema(env);
         const params = url.searchParams;
         const number = (key, fallback = 0) => {
@@ -3585,10 +3604,14 @@ var index_default = {
         const withSource = params.get("include") === "content";
         const limit = Math.min(withSource ? 10 : 50, number("limit", 50));
         const rev = number("rev");
+        const byNumber = !rev && params.has("number");
+        const anchor = byNumber ? number("number") : rev;
+        const anchorColumn = byNumber ? "rev_no" : "id";
         const before = number("before", Number.MAX_SAFE_INTEGER);
         const historySql = `
           WITH sequence AS (
-            SELECT r.id, LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
+            SELECT r.id, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
+                   LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
                    (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
                     AND a.created_at = r.created_at LIMIT 1) AS moved_from
             FROM revisions r WHERE r.title = ? AND r.id <= ?
@@ -3597,15 +3620,19 @@ var index_default = {
           )`;
         const args = [title, before, params.get("type") === "title" ? 1 : 0];
         const counts = await env.DB.prepare(historySql + `
-          SELECT count(*) AS total, count(CASE WHEN id > ? THEN 1 END) AS newer,
-                 count(CASE WHEN id = ? THEN 1 END) AS found FROM filtered
-        `).bind(...args, rev, rev).first();
+          SELECT count(*) AS total, count(CASE WHEN ${anchorColumn} > ? THEN 1 END) AS newer,
+                 count(CASE WHEN ${anchorColumn} = ? THEN 1 END) AS found FROM filtered
+        `).bind(...args, anchor, anchor).first();
         const total = counts.total;
-        const revMissing = Boolean(rev && !counts.found);
-        const requested = rev ? revMissing ? 0 : Math.floor(counts.newer / limit) * limit : number("offset");
+        const revMissing = Boolean((rev || byNumber) && !counts.found);
+        let requested = number("offset");
+        if (revMissing) requested = 0;
+        else if (byNumber) requested = counts.newer;
+        else if (rev) requested = Math.floor(counts.newer / limit) * limit;
         const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
         const result = await env.DB.prepare(historySql + `
           SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, f.previous_id, f.moved_from,
+                 f.rev_no, ${revisionMetadataSql},
                  length(r.content) - coalesce(length(prev.content), 0) AS delta
                  ${withSource ? ", r.content" : ""}
           FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?) f
@@ -3616,19 +3643,22 @@ var index_default = {
         const canEdit = !await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title);
         const canRestore = Boolean(viewer) && canEdit && !await activeBlock(request, env, viewer);
         const deleted = await wasPageDeleted(env, title);
-        return response({ revisions: result.results || [], deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
+        return response({ revisions: (result.results || []).map(revisionForReader), deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
         const title = cleanTitle(url.searchParams.get("title"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uBC84\uC804 ID\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         if (!title) return response({ error: "\uBB38\uC11C \uC81C\uBAA9\uC744 \uC9C0\uC815\uD574\uC57C \uD569\uB2C8\uB2E4." }, 400, cors);
-        await ensureRevisionSchema(env);
-        const revision = await env.DB.prepare(
-          "SELECT id, title, content, editor, created_at, summary, is_deleted FROM revisions WHERE id = ? AND title = ?"
-        ).bind(id, title).first();
+        await ensureRevisionReadSchema(env);
+        const revision = await env.DB.prepare(`
+          SELECT r.id, r.title, r.content, r.editor, r.created_at, r.summary, r.is_deleted,
+                 (SELECT count(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
+                 ${revisionMetadataSql}
+          FROM revisions r WHERE r.id = ? AND r.title = ?
+        `).bind(id, title).first();
         if (!revision) return response({ error: "\uD574\uB2F9 \uBB38\uC11C\uC5D0 \uC18D\uD55C \uBC84\uC804\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        return response({ revision }, 200, cors);
+        return response({ revision: revisionForReader(revision) }, 200, cors);
       }
       if (url.pathname === "/api/revision/restore" && request.method === "POST") {
         const user = contributor;

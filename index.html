@@ -28,7 +28,7 @@
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261229-fold-v2">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
-<link rel="stylesheet" href="design-system.css?v=20261229-compact-v10">
+<link rel="stylesheet" href="design-system.css?v=20261230-history-v2">
 <style id="aonwiki-shell-styles">
 #wiki-header #theme-picker {
   display: grid;
@@ -411,13 +411,18 @@ body[data-workspace=directory] #article {
 /* A saved revision uses the live document layout, including the category bar. */
 #title .history-kind { font-size: .65em; font-weight: 400; letter-spacing: normal; }
 #revision-notice {
-  margin: 0 0 20px; padding: 10px 12px; border: 1px solid light-dark(#d48b91, #9d5057); border-radius: 4px;
-  color: light-dark(#652127, #ffd9de); background: light-dark(#fff0f1, #401e24);
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: .9rem; line-height: 1.6;
-  & > div:last-child { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-  & :is(a, button) { color: var(--wiki-link); cursor: pointer; }
-  & button { font: inherit; padding: 0; background: transparent; border: 0; }
-  & button:hover { text-decoration: underline; }
+  margin: 0 0 24px; padding: 8px 12px; border: 1px solid light-dark(#d48b91, #9d5057); border-radius: 4px;
+  color: var(--wiki-ink); background: light-dark(#fff0f1, #401e24);
+  font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere;
+  & time, & a { white-space: nowrap; }
+  & a { color: var(--wiki-link); }
+  & a:hover { text-decoration: underline; }
+}
+#history-toast {
+  position: fixed; bottom: 48px; right: min(32px, 4vw); z-index: 1000;
+  width: min(356px, 92vw); padding: 16px; border: 1px solid var(--wiki-border); border-radius: 8px;
+  background: var(--wiki-panel); color: var(--wiki-ink); box-shadow: 0 4px 15px #0002;
+  font-size: .8125rem; line-height: 1.5; pointer-events: none;
 }
 #document-view #message:has(.missing-page-panel) {
   background: none; margin: 0; padding: 0; border: 0; color: var(--wiki-ink);
@@ -1345,5 +1350,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261230-spelling-v1"></script>
+<script type="module" src="app.bundle.js?v=20261230-history-v2"></script>
 </body></html>
