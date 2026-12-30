@@ -812,11 +812,15 @@ function replaceNamuIncludesOutsideCode(source, replacer) {
   }
   return output;
 }
-function collectIncludeTargets(source) {
+function collectIncludeTargets(source, calls) {
   const targets = [];
   replaceNamuIncludesOutsideCode(source, (match, rawName) => {
-    const first = String(rawName || "").split(",")[0].trim();
-    if (first && !first.includes("=")) targets.push(first);
+    const comma = rawName.indexOf(",");
+    const first = (comma < 0 ? rawName : rawName.slice(0, comma)).trim();
+    if (first && !first.includes("=")) {
+      targets.push(first);
+      if (calls) calls.push([first, comma < 0 ? "" : rawName.slice(comma + 1)]);
+    }
     return match;
   });
   return [...new Set(targets)];
@@ -995,6 +999,43 @@ function collectWikiLinkTargets(source) {
   return [...targets];
 }
 
+// Resolve only placeholders used in link destinations. Keep the original
+// include and its formatting for WASM. All candidates still go through the
+// normal ACL checks and batched existence queries below.
+function addIncludeLinkTargets(calls, templates, targets) {
+  const patterns = new Map();
+  let remaining = 200000; // bound repeated template work to one page of markup
+  for (const [name, raw] of calls) {
+    const template = templates.get(name);
+    if (!template) continue;
+    if (!patterns.has(name)) {
+      const links = template.data.includes("@") ? collectWikiLinkTargets(template.data) : [];
+      patterns.set(name, links.filter(target => /@[^@\n]+@/.test(target)));
+    }
+    const links = patterns.get(name);
+    if (!links.length) continue;
+    const params = new Map();
+    // An escaped comma belongs to the value. WASM uses the first occurrence.
+    for (const part of raw.match(/(?:\\.|[^,\\])+/g) || []) {
+      const at = part.indexOf("=");
+      if (at < 1) continue;
+      const key = part.slice(0, at).trim();
+      if (!params.has(key)) params.set(key, part.slice(at + 1).trim().replace(/\\(.)/g, "$1"));
+    }
+    for (const pattern of links) {
+      remaining -= pattern.length;
+      if (remaining < 0) return;
+      const target = pattern.replace(/@([^@=\n]+)(?:=([^@\n]*))?@/g, (_, key, fallback = "") => {
+        const value = params.get(key) ?? fallback;
+        remaining -= value.length;
+        return remaining < 0 ? "" : value;
+      }).split("#", 1)[0].trim();
+      if (remaining < 0) return;
+      if (target && target.length <= 120 && !/^(?:https?|file|category|파일|분류):/i.test(target)) targets.add(target);
+    }
+  }
+}
+
 function normalizeNamuLookupKey(name) {
   const raw = String(name || "").trim();
   if (/^(?:\uD30C\uC77C|file):/i.test(raw)) return "file:" + raw.replace(/^(?:\uD30C\uC77C|file):/i, "").trim().toLocaleLowerCase();
@@ -1010,10 +1051,11 @@ async function buildNamuServerDatabase(env, title, content) {
   const source = String(content || "");
   const records = new Map([[title, { title, data: source }]]);
   const maxIncludes = 50;
+  const calls = [];
   // Only first-level includes from the document are resolved. Included
   // templates are not scanned for further includes: nested includes are
   // intentionally unsupported.
-  const batch = [...new Set(collectIncludeTargets(source))]
+  const batch = collectIncludeTargets(source, calls)
     .filter(name => name && name !== title && (!env.acl || env.acl.publicRead(name)))
     .slice(0, maxIncludes);
   if (batch.length) {
@@ -1028,6 +1070,7 @@ async function buildNamuServerDatabase(env, title, content) {
 
   const allMarkup = [...records.values()].map(item => item.data || "").join("\n");
   const linkTargets = new Set(collectWikiLinkTargets(allMarkup));
+  addIncludeLinkTargets(calls, records, linkTargets);
   // collectWikiLinkTargets already extracts category aliases; reuse that set
   // instead of scanning the same markup with a second category-only regex.
   const categoryAliases = new Set(
@@ -1491,6 +1534,8 @@ async function expandAonIncludes(env, source) {
   const rows = new Map((result.results || []).map(row => [String(row.title), String(row.content || "")]));
   return replaceNamuIncludesOutsideCode(text, (match, rawName) => {
     const name = String(rawName || "").split(",")[0].trim();
+    // Leave named arguments intact for the renderer and its link callbacks.
+    if (rawName.includes(",") && rawName.includes("=")) return match;
     if (!name || name.includes("=") || !rows.has(name)) return match;
     return "\n" + rows.get(name) + "\n";
   });
@@ -1554,7 +1599,8 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
     if (color) colors[key] = color;
   }
   const sourceDigest = namuFileHash(sourceText + "\n" + JSON.stringify(colors));
-  const cacheKey = "namutest-main-v7-include-category-isolation:" + String(title) + ":" + sourceDigest;
+  const includeVersion = /\[include\(/i.test(sourceText) ? ":link-targets-v1" : "";
+  const cacheKey = "namutest-main-v7-include-category-isolation:" + String(title) + ":" + sourceDigest + includeVersion;
   // This key omits transcluded sources. Never reuse old output after an ACL
   // change, or store per-viewer link lookups in a shared cache.
   const shared = !env.acl?.restricted;

@@ -131,6 +131,26 @@ assert.equal(
   "replacement output must not be recursively expanded"
 );
 assert.equal(expansionCalls, 1, "a source include must be expanded only once");
+// Use the same link candidates as the Worker, without an extra literal link
+// on the calling page that would otherwise hide the regression.
+const dynamicTargets = new Function(
+  worker.slice(includeHelperStart, includeHelperEnd) +
+  worker.slice(worker.indexOf("function collectWikiLinkTargets(source)"), worker.indexOf("function normalizeNamuLookupKey(name)")) +
+  `
+  return (source, template) => {
+    const calls = [], targets = new Set();
+    collectIncludeTargets(source, calls);
+    addIncludeLinkTargets(calls, new Map([["틀:상세 내용", {data: template}]]), targets);
+    return [...targets];
+  };`
+)();
+const includeLink = "[include(틀:상세 내용,문서명=아온,문단=2.1,설명=예시)]";
+const linkTemplate = "[[@문서명@]] [[@문서명@#s-@문단@|@설명@]]";
+assert.deepEqual(dynamicTargets(includeLink, linkTemplate), ["아온"]);
+assert.deepEqual(dynamicTargets("{{{" + includeLink + "}}}", linkTemplate), []);
+assert.deepEqual(dynamicTargets(includeLink + "[include(틀:상세 내용,문서명=가\\,나)]",
+  "[[사용자:@문서명@#개요]]"), ["사용자:아온", "사용자:가,나"]);
+assert.deepEqual(dynamicTargets("[include(틀:상세 내용)]", "[[@문서명=기본값@]]"), ["기본값"]);
 assert.match(worker, /Only first-level includes from the document are resolved/, "nested template includes must be explicitly disabled");
 assert.doesNotMatch(worker, /pendingIncludes\.push|for \(let depth = 0; depth < 3; depth\+\+\)/, "Worker must not recursively fetch or expand nested includes");
 assert.match(worker, /buildNamuServerDatabase\(env, title, source\)/, "browser fallback database must be built from original document source, not pre-expanded templates");
