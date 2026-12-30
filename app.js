@@ -208,7 +208,7 @@ function syncDocumentEditControls(){
   $("official-document").hidden = true;
  }
  const requestButton=$("edit-requests");if(requestButton)requestButton.hidden=!isWikiAdmin;
- if ($("discussion-requests")) $("discussion-requests").hidden = !isWikiAdmin;
+ for (const control of document.querySelectorAll("#discussion-view .discussion-admin-control")) control.hidden = !isWikiAdmin;
 }
 async function refreshIdentity(){
  const previousUser = loggedInName, previousRole = currentRole;
@@ -251,7 +251,7 @@ async function refreshIdentity(){
   if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||!isArticleView;
   identityResolved=true;
   syncDocumentEditControls();
-  for (const notice of document.querySelectorAll("#discussion-view .discussion-ip-notice")) notice.hidden = Boolean(loggedInName || isWikiAdmin);
+  for (const notice of document.querySelectorAll("#discussion-view .discussion-ip-notice")) updateDiscussionIdentity(notice);
   if (!$("editor-view").hidden) syncEditorIdentity();
 }
 
@@ -474,11 +474,14 @@ function readRoute(){
    const [type, query] = hash.slice("#/special/".length).split("?");
    loadSpecialPage(type, false, new URLSearchParams(query));return
   }
+  if(hash.startsWith("#/discussion-request/")){
+   loadTalkRequest(Number(hash.slice("#/discussion-request/".length)));return
+  }
   if(hash==="#/discussions"||hash.startsWith("#/discussions?")){
    const query=hash.includes("?")?hash.slice(hash.indexOf("?")+1):"";
    const params=new URLSearchParams(query);
    const pageTitle=params.get("title")||"";
-   loadDiscussionList(false,pageTitle,{q:params.get("q")||"",status:params.get("status")||"open"});return
+   loadDiscussionList(false,pageTitle,{q:params.get("q")||"",status:params.get("status")||"open",author:params.get("author")||""});return
   }
   if(hash.startsWith("#/discussion/")){
    const [id, query] = hash.slice("#/discussion/".length).split("?");
@@ -1665,6 +1668,38 @@ function discussionDate(value){
  return [date.getFullYear(), pair(date.getMonth()+1), pair(date.getDate())].join("-") + " " +
   [date.getHours(), date.getMinutes(), date.getSeconds()].map(pair).join(":");
 }
+function linkDiscussionReferences(box) {
+  const thread = box.closest('#discussion-view[data-talk="thread"]');
+  if (!thread || !box.textContent.includes("#")) return;
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.data.includes("#") && !node.parentElement.closest("a,button,code,pre,textarea,script,style")) nodes.push(node);
+  }
+  for (const node of nodes) {
+    let start = 0;
+    const result = document.createDocumentFragment();
+    for (const match of node.data.matchAll(/(?:^|[\s(,[>])#([1-9]\d{0,7})(?![a-zA-Z0-9_])/g)) {
+      const target = thread.querySelector("#post-" + match[1] + " .discussion-post-number");
+      if (!target) continue;
+      const offset = match.index + match[0].indexOf("#");
+      result.append(node.data.slice(start, offset));
+      const link = addText(result, "a", "#" + match[1]);
+      link.href = target.getAttribute("href");
+      link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || target.closest("[hidden]")) return;
+        event.preventDefault();
+        target.click();
+      };
+      start = offset + link.textContent.length;
+    }
+    if (start) {
+      result.append(node.data.slice(start));
+      node.replaceWith(result);
+    }
+  }
+}
 function discussionText(host,value,className="discussion-body",docTitle="토론"){
  const box=document.createElement("div");
  box.className=className+" wiki-content discussion-wiki-content discussion-render-pending";
@@ -1677,6 +1712,7 @@ function discussionText(host,value,className="discussion-body",docTitle="토론"
  host.append(box);
  const source=String(value||"");
  renderNamuMarkup(source,box,docTitle).then(()=>{
+  linkDiscussionReferences(box);
   box.classList.remove("discussion-render-pending");
  }).catch(error=>{
   box.classList.remove("discussion-render-pending");
@@ -1721,104 +1757,95 @@ function workspaceDocumentLink(title,label){
  link.addEventListener("click",event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();openPage(title)});
  return link;
 }
-function discussionActions(pageTitle) {
-  const actions = document.createElement("div");
-  actions.className = "discussion-page-actions";
+function discussionHeading(pageTitle, title, suffix = "토론") {
+  const head = document.createElement("div");
+  head.className = "discussion-page-heading";
+  const heading = addText(head, "h1", title);
   if (pageTitle) {
-    const page = workspaceDocumentLink(pageTitle, "문서");
-    setAonIconLabel(page, "file-text", "문서");
-    const historyLink = document.createElement("a");
-    historyLink.href = historyRoute(pageTitle);
-    setAonIconLabel(historyLink, "history", "역사");
-    actions.append(page, historyLink);
+    const link = workspaceDocumentLink(pageTitle);
+    const separator = pageTitle.indexOf(":");
+    if (separator > 0) {
+      link.replaceChildren();
+      addText(link, "span", pageTitle.slice(0, separator)).className = "talk-namespace";
+      link.append(pageTitle.slice(separator));
+    }
+    heading.replaceChildren(link);
+    addText(heading, "small", " (" + suffix + ")");
+    const actions = document.createElement("div");
+    actions.className = "discussion-page-actions";
+    const back = workspaceDocumentLink(pageTitle);
+    setAonIconLabel(back, "talk-return", "문서로");
+    actions.append(back);
+    head.append(actions);
   }
-  return actions;
+  return head;
 }
-function discussionSubmit(form, editor, footer, label, title) {
-  const {textarea} = editor;
-  const creating = form.classList.contains("discussion-create-form");
-  const submit = document.createElement("button");
+function updateDiscussionIdentity(notice) {
+  notice.hidden = Boolean(loggedInName || isWikiAdmin);
+  const address = currentVisitorIp ? "IP(" + currentVisitorIp + ")" : "IP";
+  notice.textContent = notice.hidden ? "" : "비로그인 상태로 토론에 참여합니다. 토론 내역에 " + address + " 주소 전체가 영구히 기록됩니다.";
+}
+function discussionSubmit(form, editor, footer, label, title, disabled = false) {
+  const {textarea, wrap} = editor;
+  const submit = addText(footer, "button", label);
   submit.type = "submit";
   submit.className = "primary-button";
-  setAonIconLabel(submit, "send", label);
+  submit.disabled = disabled;
   submit.title = label + " (Ctrl + Enter)";
-  submit.setAttribute("aria-keyshortcuts","Control+Enter Meta+Enter");
-  const preview = document.createElement("button");
-  preview.type = "button";
-  preview.className = "title-button";
-  preview.setAttribute("aria-expanded", "false");
-  setAonIconLabel(preview, "eye", "미리보기");
+  submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
   const output = document.createElement("div");
   output.className = "discussion-body discussion-preview";
   output.setAttribute("aria-label", "토론 미리보기");
   output.setAttribute("aria-live", "polite");
   output.hidden = true;
-  const raw = document.createElement("button");
-  if (creating) {
-    const tabs = document.createElement("div");
-    tabs.className = "discussion-input-tabs";
-    tabs.setAttribute("role", "group");
-    tabs.setAttribute("aria-label", "토론 내용");
-    raw.type = "button";
-    raw.textContent = "RAW 편집";
-    raw.setAttribute("aria-pressed", "true");
-    preview.textContent = "미리보기";
-    preview.setAttribute("aria-pressed", "false");
-    tabs.append(raw, preview);
-    editor.wrap.before(tabs);
-    editor.wrap.after(output);
+  const tabs = document.createElement("div");
+  tabs.className = "discussion-input-tabs";
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "토론 내용");
+  const raw = addText(tabs, "button", "RAW 편집");
+  const preview = addText(tabs, "button", "미리보기");
+  raw.type = preview.type = "button";
+  preview.disabled = disabled;
+  wrap.before(tabs);
+  wrap.after(output);
+  function switchMode(show) {
+    output.hidden = !show;
+    wrap.hidden = show;
+    raw.setAttribute("aria-pressed", String(!show));
+    preview.setAttribute("aria-pressed", String(show));
   }
-  const closePreview = () => {
-    output.hidden = true;
-    preview.setAttribute("aria-expanded", "false");
-    if (creating) {
-      editor.wrap.hidden = false;
-      raw.setAttribute("aria-pressed", "true");
-      preview.setAttribute("aria-pressed", "false");
-    }
-  };
-  raw.onclick = () => { closePreview(); textarea.focus(); };
-  preview.addEventListener("click", async () => {
-    if (!output.hidden) return creating ? undefined : closePreview();
-    if (!textarea.reportValidity()) return;
-    if (creating) {
-      editor.wrap.hidden = true;
-      raw.setAttribute("aria-pressed", "false");
-      preview.setAttribute("aria-pressed", "true");
-    }
-    preview.setAttribute("aria-expanded", "true");
-    output.hidden = false;
-    output.textContent = "미리보기 불러오는 중…";
+  switchMode(false);
+  raw.onclick = () => { switchMode(false); textarea.focus(); };
+  preview.onclick = async () => {
+    if (!output.hidden) return;
+    switchMode(true);
+    const card = document.createElement("article");
+    card.className = "discussion-post-card";
+    const post = {author: loggedInName || currentVisitorIp || "비로그인", created_at: new Date().toISOString()};
+    discussionPostHeader(card, post, Number(form.dataset.number || 1), null, false, true);
+    const content = addText(card, "div", "");
+    content.className = "discussion-body";
+    output.replaceChildren(card);
+    if (!textarea.value.trim()) return;
+    content.textContent = "미리보기 불러오는 중…";
     try {
-      await renderNamuMarkup(textarea.value, output, title);
-    } catch {
-      // renderNamuMarkup already places the error inside the preview.
-    }
-  });
-  textarea.addEventListener("input", closePreview);
+      await renderNamuMarkup(textarea.value, content, title, null, () => content.isConnected && !output.hidden);
+      linkDiscussionReferences(content);
+    } catch { /* The renderer displays errors in the preview. */ }
+  };
+  textarea.addEventListener("input", () => switchMode(false));
+  textarea.addEventListener("invalid", () => switchMode(false));
   textarea.addEventListener("keydown", event => {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
       if (!submit.disabled) form.requestSubmit(submit);
     }
   });
-  const count = addText(footer, "small", "");
-  count.className = "discussion-count";
-  const update = () => { count.textContent = textarea.value.length + " / " + textarea.maxLength; };
-  update();
-  textarea.addEventListener("input", update);
   if (!form.classList.contains("discussion-inline-edit-form")) {
-    const notice = addText(form, "p", "로그인하지 않고 작성하면 IP 주소가 공개되며 수정하거나 삭제할 수 없습니다.");
+    const notice = addText(form, "p", "");
     notice.className = "discussion-ip-notice";
-    notice.prepend(createAonUiIcon("circle-alert"));
-    notice.hidden = Boolean(loggedInName || isWikiAdmin);
-    textarea.addEventListener("focus", () => { notice.hidden = Boolean(loggedInName || isWikiAdmin); });
-  }
-  if (!creating) {
-    form.append(output);
-    footer.append(preview);
-  }
-  footer.append(submit);
+    updateDiscussionIdentity(notice);
+  } else setAonIconLabel(submit, "check", label);
   const status = document.createElement("p");
   status.className = "discussion-form-status";
   status.setAttribute("role", "status");
@@ -1828,18 +1855,18 @@ function discussionSubmit(form, editor, footer, label, title) {
 function buildDiscussionCreateForm(pageTitle=""){
  const form=document.createElement("form");
  form.className="discussion-create-form";
- form.hidden=true;
+ form.hidden=!pageTitle;
  const heading=addText(form,"h2","새 주제 생성");
  heading.className="discussion-form-heading";
- if(pageTitle){
+ if(pageTitle === FRONT_PAGE){
   const warning=addText(form,"div","");
   warning.className="discussion-page-warning";
   addText(warning,"strong","[경고!] ");
-  warning.append("이 토론은 "+pageTitle+" 문서의 토론입니다. "+pageTitle+" 문서와 관련 없는 토론은 각 문서의 토론에서 진행해 주시기 바랍니다.");
+  warning.append("이 토론은 "+pageTitle+" 문서의 토론입니다. "+pageTitle+" 문서와 관련 없는 토론은 각 문서의 토론에서 진행해 주시기 바랍니다. "+pageTitle+" 문서와 관련 없는 토론은 삭제될 수 있습니다.");
  }
  const titleLabel=document.createElement("label");
  titleLabel.className="discussion-field";
- titleLabel.append(document.createTextNode("주제 "));
+ titleLabel.append(document.createTextNode("주제 :"));
  const titleInput=document.createElement("input");
  titleInput.type="text";titleInput.minLength=2;titleInput.maxLength=120;titleInput.required=true;
  titleInput.setAttribute("aria-label","토론 제목");
@@ -1879,21 +1906,64 @@ function buildDiscussionCreateForm(pageTitle=""){
  });
  return form;
 }
-const topicTabs = [["open", "열린 토론"], ["oldest", "오래된 토론"], ["closed", "닫힌 토론"], ["all", "전체"]];
+const topicTabs = [["open", "열린 토론"], ["oldest", "오래된 토론"], ["paused", "중지된 토론"], ["closed", "닫힌 토론"],
+  ["pending", "열린 편집 요청"], ["accepted", "승인된 편집 요청"], ["rejected", "닫힌 편집 요청"], ["oldRequests", "오래된 편집 요청"]];
+const requestLabels = {pending:"열린 편집 요청", accepted:"승인된 편집 요청", rejected:"닫힌 편집 요청"};
 let lastDiscussionListState = {pageTitle: "", q: "", status: "open"};
-function discussionListUrl({pageTitle, q, status}) {
+function discussionListUrl({pageTitle, q, status, author}) {
   const params = new URLSearchParams();
   if (pageTitle) params.set("title", pageTitle);
   if (q) params.set("q", q);
+  if (author) params.set("author", author);
   if (status && status !== "open") params.set("status", status);
   return "#/discussions" + (params.size ? "?" + params : "");
 }
-function appendTopic(list, topic, {status, pageTitle}) {
-  const row = list.insertRow();
-  row.className = "discussion-list-item";
-  const main = row.insertCell();
-  main.className = "activity-name";
-  const link = addText(main, "a", topic.title);
+function talkAuthorLink(host, name, admin) {
+  if (!name) return addText(host, "span", "비공개");
+  const wrap = document.createElement("span");
+  wrap.className = "talk-dropdown talk-user";
+  const author = addText(wrap, "button", name.replace(/^IP /, ""));
+  author.className = name.startsWith("IP ") ? "discussion-author talk-ip" : "discussion-author";
+  author.type = "button";
+  author.setAttribute("aria-haspopup", "menu");
+  author.setAttribute("aria-expanded", "false");
+  if (admin) {
+    const badge = createAonUiIcon("badge-check", "talk-admin");
+    badge.title = "관리자";
+    author.append(badge);
+  }
+  const menu = talkMenu(wrap, author);
+  if (!name.startsWith("IP ")) talkMenuLink(menu, "사용자 문서", routeFor("사용자:" + name), "user");
+  talkMenuLink(menu, "문서 기여 내역", recentRoute("all", name), "file-text");
+  talkMenuLink(menu, "토론 기여 내역", discussionListUrl({author:name, status:"all"}), "messages-square");
+  host.append(wrap);
+  return author;
+}
+function talkMenu(wrap, toggle) {
+  const menu = document.createElement("div");
+  menu.className = "talk-menu";
+  menu.hidden = true;
+  menu.setAttribute("role", "menu");
+  wrap.append(menu);
+  initHeaderMenu(toggle, menu);
+  toggle.addEventListener("click", () => {
+    if (menu.hidden) return;
+    menu.style.left = menu.style.right = "";
+    const rect = menu.getBoundingClientRect();
+    if (rect.left < 5) { menu.style.right = "auto"; menu.style.left = "0"; }
+    if (rect.right > innerWidth - 5) { menu.style.left = "auto"; menu.style.right = "0"; }
+  });
+  return menu;
+}
+function talkMenuLink(menu, label, href, icon) {
+  const link = addText(menu, "a", label);
+  link.href = href;
+  link.setAttribute("role", "menuitem");
+  if (icon) setAonIconLabel(link, icon, label);
+  return link;
+}
+function discussionLink(host, topic, label = topic.title) {
+  const link = addText(host, "a", label);
   link.className = "discussion-topic-link";
   link.href = "#/discussion/" + topic.id;
   link.addEventListener("click", event => {
@@ -1901,200 +1971,286 @@ function appendTopic(list, topic, {status, pageTitle}) {
     event.preventDefault();
     loadDiscussionDetail(topic.id, true);
   });
-  if (topic.page_title && !pageTitle) {
+  return link;
+}
+function appendTopic(list, topic, requests) {
+  const row = list.insertRow();
+  row.className = "discussion-list-item";
+  const main = row.insertCell();
+  main.className = "activity-name";
+  if (requests) {
+    const link = addText(main, "a", "편집 요청 #" + topic.id);
+    link.href = "#/discussion-request/" + topic.id;
+    link.className = "discussion-topic-link";
+  } else {
+    const link = discussionLink(main, topic);
+    link.title = "발제자 " + topic.author + " · 답글 " + Number(topic.reply_count || 0).toLocaleString("ko-KR") + "개";
+  }
+  if (topic.page_title) {
     const related = addText(main, "a", topic.page_title);
     related.className = "discussion-related";
-    related.prepend(createAonUiIcon("file-text"));
-    related.href = discussionListUrl({pageTitle: topic.page_title, status});
+    related.prepend(createAonUiIcon("talk-file"));
+    related.href = discussionListUrl({pageTitle:topic.page_title});
     related.title = topic.page_title + " 문서의 토론 목록";
   }
-  if (status === "all" && topic.status === "closed") addText(main, "small", "닫힘").className = "topic-closed";
-  link.title = "발제자 " + topic.author + " · 답글 " + Number(topic.reply_count || 0).toLocaleString("ko-KR") + "개";
   const author = row.insertCell();
   author.className = "activity-author";
-  const name = topic.last_author || topic.author;
-  if (name) {
-    const contributor = addText(author, "a", name);
-    contributor.href = recentRoute("all", name);
-    contributor.title = name + "의 최근 기여";
-  } else author.textContent = "알 수 없음";
-  appendActivityTime(row, topic.last_post_at, true);
+  talkAuthorLink(author, requests ? topic.requester : topic.last_author || topic.author, topic.last_is_admin);
+  appendActivityTime(row, requests ? topic.reviewed_at || topic.created_at : topic.last_post_at, true);
+}
+function requestIndexLink(list, item) {
+  const row = document.createElement("li");
+  const link = addText(row, "a", "편집 요청 #" + item.id);
+  link.href = "#/discussion-request/" + item.id;
+  addText(row, "time", " · " + discussionDate(item.created_at)).dateTime = item.created_at;
+  list.append(row);
+}
+async function loadTalkRequest(id) {
+  if (!Number.isSafeInteger(id) || id < 1) return loadDiscussionList(false);
+  const requestId = prepareDiscussionView("#/discussion-request/" + id, false);
+  const article = $("discussion-view");
+  article.dataset.talk = "page";
+  const loading = makeDiscussionNotice(article, "편집 요청을 불러오는 중…");
+  try {
+    const data = await api("/api/discussion-requests?id=" + id);
+    if (requestId !== pageNavigationSequence) return;
+    const item = data.requests[0];
+    if (!item) throw new Error("편집 요청을 찾을 수 없습니다.");
+    const title = item.page_title + " (편집 요청 #" + id + ")";
+    document.title = title + " - AonWiki";
+    article.setAttribute("aria-label", title);
+    article.replaceChildren(discussionHeading(item.page_title, title, "편집 요청 #" + id));
+    addText(article, "h2", requestLabels[item.status]);
+    addText(article, "p", "요청 일시 · " + discussionDate(item.created_at));
+    if (item.reviewed_at) addText(article, "p", "처리 일시 · " + discussionDate(item.reviewed_at));
+    if (data.isAdmin) {
+      addText(article, "p", item.requester + (item.summary ? " · " + item.summary : ""));
+      if (item.status === "pending") addText(article, "a", "[편집 요청 관리]").href = "#/edit-requests";
+      addText(article, "pre", item.proposed_content).className = "talk-raw";
+    } else addText(article, "p", "요청자와 제안 내용은 관리자만 확인할 수 있습니다.");
+    addText(article, "a", "[토론 목록 보기]").href = discussionListUrl({pageTitle:item.page_title});
+  } catch (error) {
+    if (loading.isConnected) loading.textContent = error.message;
+  }
+}
+function talkIndex(parent) {
+  const list = document.createElement("ul");
+  list.className = "talk-index";
+  list.hidden = true;
+  parent.append(list);
+  return list;
+}
+function appendTopicPreview(host, topic, index) {
+  const section = document.createElement("section");
+  section.id = "topic-" + topic.id;
+  section.className = "talk-preview";
+  const heading = addText(section, "h2", index + ". ");
+  discussionLink(heading, topic);
+  const excerpts = topic.posts || [];
+  for (const post of [topic, ...excerpts]) {
+    const number = post === topic ? 1 : post.number;
+    if (post === excerpts[0] && number > 2) {
+      const more = discussionLink(section, topic, "more...");
+      more.className = "talk-more";
+      more.setAttribute("aria-label", topic.title + " 전체 댓글 보기");
+    }
+    const card = document.createElement("article");
+    card.className = "discussion-post-card";
+    discussionPostHeader(card, post, number, topic.id, false, true);
+    discussionText(card, post.body, "discussion-body", "토론:" + topic.title);
+    section.append(card);
+  }
+  host.append(section);
+  return section;
+}
+function talkFeed(host, params, requests, requestId, render, emptyText, limit = 40) {
+  let offset = 0;
+  const notice = makeDiscussionNotice(host, "불러오는 중…");
+  notice.setAttribute("role","status");
+  const more = addText(host, "button", "더 보기");
+  more.type = "button";
+  more.className = "discussion-load-more";
+  more.hidden = true;
+  async function load() {
+    if (more.disabled) return;
+    more.disabled = true;
+    params.set("offset", offset);
+    params.set("limit", limit);
+    try {
+      const data = await api((requests ? "/api/discussion-requests?" : "/api/discussions?") + params);
+      if (requestId !== pageNavigationSequence) return;
+      const items = requests ? data.requests : data.discussions;
+      notice.hidden = true;
+      if (!offset && !items.length && emptyText) {
+        notice.textContent = emptyText;
+        notice.hidden = false;
+      }
+      for (const item of items) render(item, ++offset);
+      more.hidden = !items.length || offset >= data.total;
+      setAonIconLabel(more, "chevron-down", "더 보기");
+    } catch (error) {
+      if (requestId !== pageNavigationSequence) return;
+      notice.hidden = more.hidden = false;
+      notice.textContent = error.message;
+      setAonIconLabel(more, "refresh-cw", "다시 시도");
+    } finally { more.disabled = false; }
+  }
+  more.onclick = load;
+  return load();
+}
+function discussionExtras(article, state, form) {
+  const tools = document.createElement("div");
+  tools.className = "talk-extra-tools";
+  const toolbar = document.createElement("form");
+  toolbar.className = "discussion-search-toolbar";
+  toolbar.setAttribute("role", "search");
+  toolbar.setAttribute("aria-label", "토론 검색");
+  const search = document.createElement("input");
+  search.type = "search";
+  search.maxLength = 80;
+  search.value = state.q;
+  search.placeholder = "토론 제목 또는 본문";
+  search.setAttribute("aria-label", "토론 검색어");
+  const submit = addText(toolbar, "button", "검색");
+  submit.type = "submit";
+  submit.className = "discussion-search-submit";
+  setAonIconLabel(submit, "search", "검색");
+  toolbar.prepend(search);
+  toolbar.id = "discussion-search";
+  toolbar.hidden = !state.q;
+  toolbar.onsubmit = event => {
+    event.preventDefault();
+    loadDiscussionList(true, state.pageTitle, {...state, q:search.value});
+  };
+  function tool(label, icon, target) {
+    const toggle = addText(tools, "button", label);
+    toggle.type = "button";
+    toggle.className = "discussion-tool";
+    setAonIconLabel(toggle, icon, label);
+    toggle.setAttribute("aria-controls", target.id);
+    toggle.setAttribute("aria-expanded", String(!target.hidden));
+    toggle.onclick = () => {
+      target.hidden = !target.hidden;
+      toggle.setAttribute("aria-expanded", String(!target.hidden));
+      if (!target.hidden) target.querySelector("input").focus();
+    };
+    return toggle;
+  }
+  tool("토론 검색", "search", toolbar);
+  if (!state.pageTitle && form) {
+    const create = tool("새 토론", "plus", form);
+    form.querySelector(".discussion-form-actions .title-button").onclick = () => {
+      create.setAttribute("aria-expanded", "false");
+      create.focus();
+    };
+  }
+  if (state.q || state.author) addText(tools, "a", "전체 목록").href = discussionListUrl({pageTitle:state.pageTitle});
+  const admin = addText(tools, "a", "편집 요청 관리");
+  admin.className = "discussion-admin-control";
+  admin.href = "#/edit-requests";
+  admin.hidden = !isWikiAdmin;
+  article.append(tools, toolbar);
 }
 async function loadDiscussionList(pushRoute = true, pageTitle = "", filters = {}) {
-  const query = String(filters.q || "").trim().slice(0, 80);
-  const status = topicTabs.some(([key]) => key === filters.status) ? filters.status : "open";
-  const state = {pageTitle, q: query, status};
+  const q = String(filters.q || "").trim().slice(0, 80);
+  const author = String(filters.author || "").trim().slice(0, 100);
+  const status = filters.status === "all" || topicTabs.some(([key]) => key === filters.status) ? filters.status : "open";
+  const state = {pageTitle, q, status, author};
   lastDiscussionListState = state;
-  const title = pageTitle ? pageTitle + " (토론)" : "최근 토론";
+  const requests = Object.hasOwn(requestLabels, status) || status === "oldRequests";
+  const overview = pageTitle && status === "open" && !q && !author;
+  const suffix = status === "closed" ? "닫힌 토론" : requests ? requestLabels[status] || "편집 요청" : "토론";
+  const title = pageTitle ? pageTitle + " (" + suffix + ")" : author ? author + " (토론 기여 내역)" : "최근 토론";
   document.title = title + " - AonWiki";
   const requestId = prepareDiscussionView(discussionListUrl(state), pushRoute);
   const article = $("discussion-view");
   article.dataset.talk = pageTitle ? "page" : "recent";
   article.setAttribute("aria-label", title);
-  const head = document.createElement("div");
-  head.className = "discussion-page-heading";
-  const heading = addText(head, "h1", title);
-  if (pageTitle) {
-    heading.replaceChildren(workspaceDocumentLink(pageTitle));
-    addText(heading, "small", " (토론)");
-  }
-  const actions = document.createElement("div");
-  actions.className = "discussion-page-actions";
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "discussion-tool";
-  toggle.title = pageTitle ? "토론 검색 및 필터" : "토론 검색";
-  setAonIconLabel(toggle, "search", toggle.title);
-  actions.append(toggle);
-  const form = buildDiscussionCreateForm(pageTitle);
-  form.id = "discussion-create-form";
-  form.hidden = !pageTitle;
-  if (pageTitle) {
-    const back = workspaceDocumentLink(pageTitle);
-    setAonIconLabel(back, "rotate-ccw", "문서로");
-    actions.append(back);
-  } else {
-    const create = document.createElement("button");
-    create.type = "button";
-    create.className = "discussion-tool";
-    create.title = "새 토론";
-    setAonIconLabel(create, "plus", create.title);
-    create.setAttribute("aria-controls", form.id);
-    create.setAttribute("aria-expanded", "false");
-    create.addEventListener("click", () => {
-      form.hidden = !form.hidden;
-      create.setAttribute("aria-expanded", String(!form.hidden));
-      if (!form.hidden) form.querySelector("input").focus();
-    });
-    form.querySelector(".discussion-form-actions .title-button").addEventListener("click", () => {
-      create.setAttribute("aria-expanded", "false");
-      create.focus();
-    });
-    actions.append(create);
-  }
-  head.append(actions);
-  article.append(head);
-  if (!pageTitle) article.append(form);
-  const listWrap = document.createElement("section");
-  listWrap.className = "discussion-list-section";
-  const tabs = activityTabs("토론 상태", topicTabs, status,
-    key => discussionListUrl({...state, status: key}),
-    key => loadDiscussionList(true, pageTitle, {q: query, status: key}));
-  const requestSection = pageTitle ? document.createElement("section") : null;
-  if (pageTitle) {
-    requestSection.className = "discussion-requests-section";
-    addText(requestSection, "h2", "편집 요청");
-    article.append(requestSection);
-    addText(listWrap, "h2", "토론");
-    const all = addText(tabs, "a", "최근 토론");
-    all.href = "#/discussions";
-    all.prepend(createAonUiIcon("messages-square"));
-    const revisions = addText(tabs, "a", "역사");
-    revisions.href = historyRoute(pageTitle);
-    revisions.prepend(createAonUiIcon("history"));
-  }
-  const requests = addText(requestSection || tabs, "a", pageTitle ? "[열린 편집 요청 보기]" : "열린 편집 요청");
-  const adminControl = requestSection || requests;
-  adminControl.id = "discussion-requests";
-  adminControl.hidden = !isWikiAdmin;
-  requests.href = "#/edit-requests";
-  requests.addEventListener("click", event => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    event.preventDefault();
-    openEditRequests();
-  });
-  const toolbar = document.createElement("form");
-  toolbar.className = "discussion-search-toolbar";
-  toolbar.setAttribute("role", "search");
-  toolbar.setAttribute("aria-label", "토론 검색");
-  const totalLabel = addText(toolbar, "span", "");
-  totalLabel.className = "discussion-total";
-  totalLabel.setAttribute("role", "status");
-  const search = document.createElement("input");
-  search.type = "search";
-  search.maxLength = 80;
-  search.value = query;
-  search.placeholder = "토론 제목 또는 본문";
-  search.setAttribute("aria-label", "토론 검색어");
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "discussion-search-submit";
-  setAonIconLabel(submit, "search", "검색");
-  toolbar.append(search, submit);
-  toolbar.id = "discussion-search";
-  toolbar.hidden = !query;
-  tabs.hidden = Boolean(pageTitle && toolbar.hidden && status === "open");
-  toggle.setAttribute("aria-controls", toolbar.id);
-  toggle.setAttribute("aria-expanded", String(!toolbar.hidden));
-  toggle.onclick = () => {
-    toolbar.hidden = !toolbar.hidden;
-    tabs.hidden = Boolean(pageTitle && toolbar.hidden && status === "open");
-    toggle.setAttribute("aria-expanded", String(!toolbar.hidden));
-    if (!toolbar.hidden) search.focus();
-  };
-  toolbar.addEventListener("submit", event => {
-    event.preventDefault();
-    loadDiscussionList(true, pageTitle, {q: search.value, status});
-  });
+  article.append(discussionHeading(pageTitle, title, suffix));
+  const params = new URLSearchParams({status: status === "oldest" ? "open" : status === "oldRequests" ? "pending" : status});
+  if (status === "oldest" || status === "oldRequests") params.set("sort", "oldest");
+  if (pageTitle) params.set("title", pageTitle);
+  if (q) params.set("q", q);
+  if (author) params.set("author", author);
+  const section = document.createElement("section");
+  section.className = "discussion-list-section";
   const list = document.createElement("div");
   list.className = "discussion-list";
-  listWrap.append(tabs, toolbar, list);
-  if (pageTitle) {
-    const closed = status === "closed";
-    const changeList = addText(listWrap, "a", closed ? "[열린 토론 목록 보기]" : "[닫힌 토론 목록 보기]");
-    changeList.href = discussionListUrl({...state, status: closed ? "open" : "closed"});
-    changeList.className = "discussion-switch";
+  const pending = [];
+  if (overview) {
+    const edits = document.createElement("section");
+    edits.className = "discussion-requests-section";
+    addText(edits, "h2", "편집 요청");
+    const entries = talkIndex(edits);
+    pending.push(talkFeed(edits, new URLSearchParams({title:pageTitle, status:"pending"}), true, requestId,
+      item => { entries.hidden = false; requestIndexLink(entries, item); }, ""));
+    const closed = addText(edits, "a", "[닫힌 편집 요청 보기]");
+    closed.href = discussionListUrl({pageTitle, status:"rejected"});
+    closed.className = "discussion-switch";
+    article.append(edits);
+    addText(section, "h2", "토론");
   }
-  article.append(listWrap);
-  if (pageTitle) article.append(form);
-  const params = new URLSearchParams({limit: "40", status: status === "oldest" ? "open" : status});
-  if (status === "oldest") params.set("sort", "oldest");
-  if (pageTitle) params.set("title", pageTitle);
-  if (query) params.set("q", query);
-  let rows, offset = 0;
-  const more = addText(listWrap, "button", "토론 더 보기");
-  more.type = "button";
-  more.className = "discussion-load-more";
-  more.hidden = true;
-  const notice = makeDiscussionNotice(list, "토론 목록을 불러오는 중…");
-  notice.setAttribute("role", "status");
-  async function fetchTopics() {
-    if (more.disabled) return;
-    more.disabled = true;
-    setAonIconLabel(more, "clock", "불러오는 중…");
-    params.set("offset", String(offset));
-    try {
-      const data = await api("/api/discussions?" + params);
-      if (requestId !== pageNavigationSequence) return;
-      const topics = data.discussions || [];
-      const total = Number(data.total ?? topics.length);
-      totalLabel.textContent = "전체 " + total.toLocaleString("ko-KR") + "건";
-      if (!offset && !topics.length) {
-        notice.textContent = query ? "검색 결과가 없습니다." : status === "open" ? "열린 토론이 없습니다." : "해당하는 토론이 없습니다.";
-        notice.hidden = Boolean(pageTitle && !query && status === "open");
-        more.hidden = true;
-        return;
-      }
-      notice.remove();
+  if (!pageTitle && !author) {
+    const tabs = activityTabs("토론 상태", topicTabs, status,
+      key => discussionListUrl({status:key}), key => loadDiscussionList(true, "", {status:key}));
+    section.append(tabs);
+    requestAnimationFrame(() => {
+      const selected = tabs.querySelector("[aria-current=page]");
+      if (selected) tabs.scrollLeft = Math.max(0, selected.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - selected.offsetWidth) / 2);
+    });
+  }
+  section.append(list);
+  article.append(section);
+  const empty = q ? "검색 결과가 없습니다." : requests ? "해당하는 편집 요청이 없습니다." : "해당하는 토론이 없습니다.";
+  if (pageTitle) {
+    const index = talkIndex(list);
+    const previews = document.createElement("div");
+    previews.className = "talk-previews";
+    if (overview) {
+      const closed = addText(section, "a", "[닫힌 토론 목록 보기]");
+      closed.href = discussionListUrl({pageTitle, status:"closed"});
+      closed.className = "discussion-switch";
+      section.append(previews);
+      params.set("preview","1");
+    }
+    pending.push(talkFeed(section, params, requests, requestId, (topic, position) => {
+      index.hidden = false;
+      if (requests) return requestIndexLink(index, topic);
+      const row = document.createElement("li");
+      index.append(row);
+      if (overview) {
+        const preview = appendTopicPreview(previews, topic, position);
+        const jump = addText(row, "a", position + ". " + topic.title);
+        jump.href = "#/discussion/" + topic.id;
+        jump.onclick = event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          preview.scrollIntoView({block:"start"});
+          preview.querySelector("h2 a").focus({preventScroll:true});
+        };
+      } else discussionLink(row, topic, position + ". " + topic.title);
+    }, overview ? "" : empty, overview ? 10 : 40));
+    if (!overview) {
+      const back = addText(section, "a", "[토론 목록 보기]");
+      back.href = discussionListUrl({pageTitle});
+      back.className = "discussion-switch";
+    }
+  } else {
+    let rows;
+    pending.push(talkFeed(section, params, requests, requestId, item => {
       if (!rows) rows = activityTable(list, "topic-table", "토론 목록", [
         ["제목", "activity-name"], ["수정자", "activity-author"], ["시간", "activity-time"]
       ]);
-      for (const topic of topics) appendTopic(rows, topic, state);
-      offset += topics.length;
-      more.hidden = !topics.length || offset >= total;
-      setAonIconLabel(more, "chevron-down", "토론 더 보기");
-    } catch (error) {
-      if (requestId !== pageNavigationSequence) return;
-      notice.textContent = error.message;
-      list.append(notice);
-      more.hidden = false;
-      setAonIconLabel(more, "history", "다시 시도");
-    } finally {
-      more.disabled = false;
-    }
+      appendTopic(rows, item, requests);
+    }, empty));
   }
-  more.onclick = fetchTopics;
-  await fetchTopics();
+  const form = overview || (!pageTitle && !requests) ? buildDiscussionCreateForm(pageTitle) : null;
+  if (!requests && (form || q || author)) {
+    if (form) form.id = "discussion-create-form";
+    discussionExtras(article, state, form);
+    if (form) article.append(form);
+  }
+  await Promise.all(pending);
 }
 function focusDiscussionPost(card) {
   if (!card) return;
@@ -2103,28 +2259,109 @@ function focusDiscussionPost(card) {
   card.scrollIntoView({block: "start"});
   card.querySelector(".discussion-post-number")?.focus({preventScroll: true});
 }
-function discussionPostHeader(card, post, number, topicId, starter) {
-  card.id = "post-" + number;
+function talkDropdown(host, label, icon) {
+  const wrap = document.createElement("div");
+  wrap.className = "talk-dropdown";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "talk-menu-toggle";
+  toggle.append(createAonUiIcon(icon));
+  toggle.title = label;
+  toggle.setAttribute("aria-label", label);
+  toggle.setAttribute("aria-expanded","false");
+  toggle.setAttribute("aria-haspopup","menu");
+  wrap.append(toggle);
+  host.append(wrap);
+  return talkMenu(wrap, toggle);
+}
+function discussionPostHeader(card, post, number, topicId, starter, excerpt = false) {
   const header = document.createElement("div");
   header.className = "discussion-post-header";
-  const anchor = addText(header, "a", "#" + number);
-  anchor.href = "#/discussion/" + topicId + "?post=" + number;
+  const anchor = addText(header, topicId ? "a" : "span", "#" + number);
   anchor.className = "discussion-post-number";
-  anchor.setAttribute("aria-label", number + "번 의견 바로가기");
-  anchor.addEventListener("click", event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    history.replaceState(history.state, "", anchor.href);
-    focusDiscussionPost(card);
-  });
-  addText(header, "strong", post.author || "알 수 없음");
+  if (topicId) {
+    anchor.href = "#/discussion/" + topicId + "?post=" + number;
+    anchor.setAttribute("aria-label", number + "번 의견 바로가기");
+  }
+  if (!excerpt && topicId) {
+    card.id = "post-" + number;
+    anchor.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      history.replaceState(history.state, "", anchor.href);
+      focusDiscussionPost(card);
+    };
+  }
+  if (topicId) talkAuthorLink(header, post.author, post.is_admin);
+  else addText(header, "span", post.author).className = "discussion-author";
   if (starter) {
     card.classList.add("discussion-starter");
-    addText(header, "span", "발제자").className = "discussion-author-role";
+    header.title = "발제자";
   }
-  const time = addText(header, "time", discussionDate(post.created_at) + (post.edited_at ? " · 수정됨" : ""));
+  const meta = document.createElement("span");
+  meta.className = "talk-meta";
+  header.append(meta);
+  const time = addText(meta, "time", discussionDate(post.created_at));
   time.dateTime = post.created_at || "";
+  if (post.edited_at) time.title = "수정됨 · " + discussionDate(post.edited_at);
   card.append(header);
+  if (excerpt || Number(post.is_deleted) || !topicId) return;
+  const menu = talkDropdown(meta, "#" + number + " 댓글 메뉴", "chevron-down");
+  const source = addText(menu, "button", "원문 보기");
+  source.type = "button";
+  source.setAttribute("role", "menuitem");
+  source.onclick = () => {
+    const body = card.querySelector(":scope > .discussion-body:not(.talk-raw)");
+    if (!body) return;
+    const raw = card.querySelector(":scope > .talk-raw");
+    body.hidden = !body.hidden;
+    if (raw) raw.remove();
+    else {
+      const text = document.createElement("pre");
+      text.className = "discussion-body talk-raw";
+      text.textContent = post.body;
+      body.after(text);
+    }
+    source.textContent = body.hidden ? "본문 보기" : "원문 보기";
+  };
+  return menu;
+}
+function talkThreadBar(article, topic, count) {
+  const bar = document.createElement("div");
+  bar.className = "talk-subhead";
+  addText(bar, "h2", topic.title).className = "discussion-topic-heading";
+  const tools = document.createElement("div");
+  tools.className = "talk-thread-tools";
+  const state = addText(tools, "span", {open:"열림", paused:"중지", closed:"닫힘"}[topic.status]);
+  state.className = "discussion-state";
+  state.dataset.status = topic.status;
+  state.title = "댓글 " + count + "개";
+  const statusIcon = {open: "talk-open", paused: "talk-paused", closed: "talk-closed"}[topic.status];
+  state.prepend(createAonUiIcon(statusIcon));
+  const menu = talkDropdown(tools, "토론 메뉴", "talk-menu");
+  const label = document.createElement("label");
+  const hidden = document.createElement("input");
+  hidden.type = "checkbox";
+  label.append(hidden, "숨겨진 댓글 보이지 않기");
+  menu.append(label);
+  const sync = () => {
+    for (const post of article.querySelectorAll(".talk-deleted")) post.hidden = hidden.checked;
+  };
+  hidden.onchange = sync;
+  const stateList = history.state?.discussionList;
+  if (topic.page_title) talkMenuLink(menu, "토론 목록", discussionListUrl({pageTitle:topic.page_title}), "talk-list");
+  talkMenuLink(menu, "최근 토론", discussionListUrl(stateList && !stateList.pageTitle ? stateList : {}), "messages-square");
+  if (topic.page_title) talkMenuLink(menu, "역사", historyRoute(topic.page_title), "history");
+  if (topic.status === "open") {
+    const reply = makeHistoryButton("댓글 달기", () => {
+      $("discussion-reply-form")?.querySelector(".discussion-input-tabs button")?.click();
+    }, "talk-reply");
+    reply.setAttribute("role", "menuitem");
+    menu.append(reply);
+  }
+  bar.append(tools);
+  article.append(bar);
+  return menu;
 }
 function discussionQuote(post, number) {
   const quote = document.createElement("button");
@@ -2136,6 +2373,7 @@ function discussionQuote(post, number) {
     const textarea = form?.querySelector("textarea");
     if (!textarea) return;
     const status = form.querySelector(".discussion-form-status");
+    form.querySelector(".discussion-input-tabs button")?.click();
     const quoted = String(post.body || "").split(/\r?\n/).map(line => "> " + line).join("\n");
     const heading = "> #" + number + " " + String(post.author || "사용자") + "님의 의견\n";
     const prefix = textarea.selectionStart ? "\n\n" : "";
@@ -2155,13 +2393,13 @@ function discussionQuote(post, number) {
 function buildDiscussionPostCard(post,index,docTitle,topic){
  const requestId=pageNavigationSequence;
  const card=document.createElement("article");card.className="discussion-post-card";
- discussionPostHeader(card, post, index + 2, topic.id, topic.author === post.author);
+ const actions = discussionPostHeader(card, post, index + 2, topic.id, topic.author === post.author);
  if(Number(post.is_deleted)){
+  card.classList.add("talk-deleted");
   addText(card,"p","삭제된 답글입니다.").className="discussion-body is-deleted";
   return card;
  }
  discussionText(card,post.body,"discussion-body",docTitle);
- const actions=document.createElement("div");actions.className="discussion-post-actions";
  if(topic.status==="open")actions.append(discussionQuote(post,index+2));
  if(isWikiAdmin||(loggedInName && loggedInName===post.author)){
   const edit=document.createElement("button");edit.type="button";edit.className="text-action";
@@ -2172,7 +2410,7 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
    const existing=card.querySelector(".discussion-inline-edit-form");
    if(existing){existing.remove();return}
    const editorForm=buildDiscussionBodyEditForm({
-    heading:"답글 수정",value:post.body,maxLength:6000,rows:5,
+    heading:"답글 수정",number:index+2,value:post.body,maxLength:6000,rows:5,
     onSave:async nextBody=>{
      await api("/api/discussion/post",{method:"PATCH",body:JSON.stringify({id:post.id,body:nextBody})});
      if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,index+2);
@@ -2192,7 +2430,7 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
   });
   actions.append(edit,remove);
  }
- if(actions.childElementCount)card.append(actions);
+ for (const control of actions.children) control.setAttribute("role", "menuitem");
  return card;
 }
 async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
@@ -2214,45 +2452,18 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   article.replaceChildren();
   document.title = topic.title + " (토론) - AonWiki";
   article.setAttribute("aria-label", topic.title);
-  const head = document.createElement("div");
-  head.className = "discussion-page-heading thread-heading";
-  const heading=addText(head, "h1", topic.title);
-  if(topic.page_title)heading.replaceChildren(workspaceDocumentLink(topic.page_title), " (토론)");
-  const actions=discussionActions(topic.page_title);
-  if(topic.status==="open"){
-   const jump=document.createElement("button");
-   jump.type="button";
-   jump.className="primary-button";
-   setAonIconLabel(jump,"messages-square","답글 작성");
-   jump.onclick=()=>$("discussion-reply-form")?.querySelector("textarea")?.focus();
-   actions.append(jump);
-  }
-  if(actions.childElementCount)head.append(actions);
-  const nav = document.createElement("nav");
-  nav.setAttribute("aria-label","토론 이동");
-  nav.className = "discussion-breadcrumb";
-  const sourceList = history.state?.discussionList;
-  const back = addText(nav, "a", sourceList?.pageTitle || !sourceList ? "토론 목록" : "최근 토론");
-  back.prepend(createAonUiIcon("clipboard-list"));
-  back.href = discussionListUrl(sourceList || {pageTitle:topic.page_title});
-  if(topic.page_title && sourceList && sourceList.pageTitle !== topic.page_title){
-    const local = addText(nav,"a","이 문서의 토론");
-    local.href = discussionListUrl({pageTitle:topic.page_title});
-  }
-  const state = addText(nav, "span", (topic.status === "closed" ? "닫힌 토론" : "열린 토론") + " · 답글 " + Number(topic.reply_count || 0));
-  state.className = "discussion-state";
-  state.prepend(createAonUiIcon(topic.status === "closed" ? "lock-keyhole" : "messages-square"));
-  const original=document.createElement("section");
-  original.className="discussion-original";
-  const docTitle="토론:"+String(topic.title||topic.page_title||id);
-  discussionPostHeader(original, topic, 1, id, true);
-  discussionText(original,topic.body,"discussion-body",docTitle);
-  article.append(head, nav);
-  if(topic.page_title)addText(article,"h2",topic.title).className="discussion-topic-heading";
+  const head = discussionHeading(topic.page_title, "토론");
+  head.classList.add("thread-heading");
+  article.append(head);
+  const controls = talkThreadBar(article, topic, topic.reply_count);
+  const original = document.createElement("section");
+  original.className = "discussion-original";
+  const docTitle = "토론:" + String(topic.title || topic.page_title || id);
+  const originalMenu = discussionPostHeader(original, topic, 1, id, true);
+  discussionText(original, topic.body, "discussion-body", docTitle);
   article.append(original);
-  const controls=document.createElement("div");controls.className="discussion-topic-actions";
-  if(topic.status==="open")controls.append(discussionQuote(topic,1));
-  if(isWikiAdmin||(loggedInName && loggedInName===topic.author)){
+  if (topic.status === "open") originalMenu.append(discussionQuote(topic, 1));
+  if (isWikiAdmin || (loggedInName && loggedInName === topic.author && topic.status !== "paused")) {
    const editTopic=document.createElement("button");editTopic.type="button";editTopic.className="title-button";
    setAonIconLabel(editTopic,"pencil-line","토론 수정");
    editTopic.hidden=!isWikiAdmin && topic.status!=="open";
@@ -2270,15 +2481,24 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     original.after(editorForm);
     editorForm.querySelector("textarea")?.focus();
    });
-   controls.append(editTopic);
-   const statusButton=document.createElement("button");statusButton.type="button";statusButton.className="title-button";
-   setAonIconLabel(statusButton,topic.status==="closed"?"messages-square":"lock-keyhole",topic.status==="closed"?"토론 다시 열기":"토론 종료");
-   statusButton.addEventListener("click",async()=>{
-    const action=topic.status==="closed"?"reopen":"close";
-    try{await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action})});if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false)}
-    catch(error){alert(error.message)}
-   });
-   controls.append(statusButton);
+   originalMenu.append(editTopic);
+   function statusAction(action, label, icon) {
+     const control = makeHistoryButton(label, async () => {
+       if (control.disabled) return;
+       control.disabled = true;
+       try {
+         await api("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id,action})});
+         if (requestId === pageNavigationSequence) await loadDiscussionDetail(topic.id,false);
+       } catch (error) {
+         control.disabled = false;
+         alert(error.message);
+       }
+     }, icon);
+     controls.append(control);
+   }
+   if (topic.status !== "open") statusAction("reopen", "토론 다시 열기", "talk-resume");
+   if (isWikiAdmin && topic.status === "open") statusAction("pause", "토론 중지", "talk-paused");
+   if (topic.status !== "closed") statusAction("close", "토론 종료", "talk-closed");
    if(isWikiAdmin||Number(topic.reply_count)===0){
     const remove=document.createElement("button");remove.type="button";remove.className="title-button danger-button";
     setAonIconLabel(remove,"trash-2","토론 삭제");
@@ -2290,7 +2510,9 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     controls.append(remove);
    }
   }
-  if(controls.childElementCount)original.append(controls);
+  for (const menu of [originalMenu, controls]) {
+    for (const control of menu.querySelectorAll("button")) control.setAttribute("role","menuitem");
+  }
   const replySection=document.createElement("section");replySection.className="discussion-replies";
   replySection.setAttribute("aria-label", "답글");
   const replyList=document.createElement("div");replyList.className="discussion-post-list";
@@ -2306,16 +2528,21 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   if (Number.isSafeInteger(postNumber) && postNumber > 0) requestAnimationFrame(() => {
     if (requestId === pageNavigationSequence) focusDiscussionPost($("post-" + postNumber));
   });
-  if(topic.status==="open"){
+  {
+   const disabled = topic.status !== "open";
    const form=document.createElement("form");form.className="discussion-reply-form";
    form.id="discussion-reply-form";
-   addText(form,"h2","답글 작성").className="discussion-form-heading";
-   const replyEditor=createDiscussionSyntaxEditor({required:true,maxLength:6000,rows:5,placeholder:"토론에 대한 의견을 작성하세요."});
+   form.dataset.number = posts.length + 2;
+   form.classList.toggle("is-closed", disabled);
+   addText(form,"h2","댓글 달기").className="discussion-form-heading";
+   const replyEditor = createDiscussionSyntaxEditor({required:true, maxLength:6000, rows:5,
+     value:disabled ? topic.status === "paused" ? "중지된 토론입니다." : "닫힌 토론입니다." : ""});
    const textarea=replyEditor.textarea;
+   textarea.disabled = disabled;
    textarea.setAttribute("aria-label", "답글 내용");
    const footer=document.createElement("div");footer.className="discussion-form-actions";
    form.append(replyEditor.wrap);
-   const {submit,status}=discussionSubmit(form,replyEditor,footer,"답글 등록",docTitle);
+   const {submit,status}=discussionSubmit(form,replyEditor,footer,"전송",docTitle,disabled);
    form.addEventListener("submit",async event=>{
     event.preventDefault();
     if(submit.disabled)return;
@@ -2327,8 +2554,6 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     catch(error){status.textContent=error.message;submit.disabled=false}
    });
    article.append(form);
-  }else{
-   makeDiscussionNotice(article,"이 토론은 종료되었습니다. 작성자 또는 위키 관리자가 다시 열면 답글을 작성할 수 있습니다.");
   }
  }catch(error){
   if(requestId!==pageNavigationSequence)return;
@@ -4684,6 +4909,7 @@ function createDiscussionSyntaxEditor(options={}){
 function buildDiscussionBodyEditForm(options={}){
  const form=document.createElement("form");
  form.className="discussion-inline-edit-form";
+ form.dataset.number = options.number || 1;
  const heading=addText(form,"h3",options.heading||"내용 수정");
  heading.className="discussion-form-heading";
  if(options.titleValue!==undefined){

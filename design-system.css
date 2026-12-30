@@ -3153,214 +3153,6 @@ html[data-theme] body[data-workspace=member] #member-view {
   html[data-theme] body[data-workspace=member] #member-view .member-actions :is(.auth-switch, #member-submit) { padding-inline: 9px; }
 }
 
-/* The same workspace also hosts history, special pages and file management. */
-body[data-workspace=discussion] #discussion-view[data-talk] {
-  --talk-heading: var(--wiki-panel-soft);
-  --talk-starter: var(--ui-soft-blue);
-  --talk-action: var(--ui-primary);
-
-  & [hidden] { display: none !important; }
-  & :is(button, .discussion-page-actions a, .discussion-breadcrumb a, .discussion-state) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-  }
-  & .aon-ui-icon { width: 1em; height: 1em; flex: none; }
-  & .discussion-page-heading { flex-wrap: wrap; gap: 10px; }
-  & .discussion-page-heading h1 a { color: var(--wiki-ink) !important; }
-  & .discussion-page-actions {
-    gap: 0;
-    flex-wrap: wrap;
-    max-width: 100%;
-    margin-left: auto;
-  }
-  & .discussion-page-actions > :is(a,button) {
-    width: auto;
-    min-height: 34px;
-    padding: 5px 12px;
-    border: 1px solid var(--wiki-border);
-    border-radius: 0;
-    color: var(--wiki-ink) !important;
-    background: var(--wiki-panel);
-    font-size: .875rem;
-    font-weight: 400;
-    line-height: 1.4;
-    white-space: nowrap;
-    &:first-child { border-radius: 4px 0 0 4px; }
-    &:last-child { border-radius: 0 4px 4px 0; }
-    &:only-child { border-radius: 4px; }
-    & + * { margin-left: -1px; }
-    &:hover { text-decoration: none; background: var(--wiki-subtle); }
-  }
-  & :is(.discussion-page-actions, .discussion-form-actions) button.primary-button {
-    border-color: var(--talk-action);
-    color: white !important;
-    background: var(--talk-action);
-    &:hover { filter: brightness(.92); }
-  }
-  & .activity-tabs {
-    align-items: center;
-    margin: 20px 0 12px;
-    border-bottom: 1px solid var(--wiki-border);
-    gap: 0;
-  }
-  & .activity-tabs a {
-    gap: 5px;
-    padding: 6px 14px;
-    min-height: 36px;
-    border: 1px solid transparent;
-    border-radius: 4px 4px 0 0;
-    color: var(--wiki-link) !important;
-    font-weight: 400;
-    &:hover { background: var(--wiki-subtle); }
-    &[aria-current] {
-      color: var(--wiki-ink) !important;
-      background: var(--wiki-panel);
-      border-color: var(--wiki-border) var(--wiki-border) var(--wiki-panel);
-    }
-  }
-  & .discussion-total { font-size: .875rem; }
-  & .discussion-search-toolbar { margin-bottom: 10px; }
-  & .discussion-search-toolbar :is(input[type=search], button) {
-    min-height: 34px;
-    height: 34px;
-    font-size: .875rem;
-    border-color: var(--wiki-border);
-  }
-  & .discussion-search-submit { background: var(--wiki-subtle); }
-  & .discussion-list-item { min-height: 0; }
-  & .topic-table .activity-name .discussion-related {
-    display: inline;
-    padding-left: 8px;
-    color: var(--wiki-muted) !important;
-    font-size: .825rem;
-  }
-  & .discussion-related .aon-ui-icon { margin-right: 4px; vertical-align: -.1em; }
-  & .topic-closed { font-weight: 600; }
-  & .discussion-breadcrumb { align-items: center; margin: 10px 0 16px; }
-  & .discussion-breadcrumb a { min-height: 30px; }
-  & :is(.discussion-topic-heading, .discussion-form-heading) {
-    margin: 20px 0 12px;
-    padding: 0 0 6px;
-    border: 0;
-    border-bottom: 1px solid var(--wiki-border);
-    color: var(--wiki-ink);
-    font-size: 1.25rem;
-    font-weight: 600;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  & .discussion-topic-heading { margin-top: 0; }
-  & :is(.discussion-original, .discussion-post-card) {
-    border: 1px solid var(--wiki-border) !important;
-    border-radius: 4px;
-    margin-bottom: 10px;
-    scroll-margin-top: 5rem;
-    &.discussion-selected { border-color: var(--wiki-accent) !important; }
-  }
-  & .discussion-post-header {
-    background: var(--talk-heading);
-    border-bottom: 0;
-    color: var(--wiki-ink) !important;
-    padding: 5px 10px;
-    gap: 2px 8px;
-  }
-  & .discussion-starter .discussion-post-header { background: var(--talk-starter); }
-  & .discussion-post-header .discussion-post-number {
-    color: var(--wiki-ink) !important;
-    font-weight: 600;
-  }
-  & .discussion-post-header strong { font-size: .875rem; }
-  & .discussion-author-role { font-size: .775rem; }
-  & .discussion-post-header time { font-variant-numeric: tabular-nums; }
-  & .discussion-body {
-    padding: 12px !important;
-    line-height: 1.6 !important;
-    overflow-wrap: anywhere;
-    &.is-deleted { color: var(--wiki-muted) !important; }
-  }
-  & .discussion-raw { white-space: pre-wrap; }
-  & :is(.discussion-topic-actions, .discussion-post-actions) {
-    margin: 0;
-    padding: 0 6px 5px;
-    gap: 2px;
-    & button { color: var(--wiki-link); }
-    & button:is(.danger-button, .danger-text) { color: var(--wiki-danger); }
-  }
-  & .discussion-create-form { border: 0; scroll-margin-top: 5rem; }
-  & :is(.discussion-create-form, .discussion-reply-form, .discussion-inline-edit-form) {
-    background: transparent !important;
-    border: none !important;
-    & .discussion-field { font-size: .9rem; color: var(--wiki-ink) !important; }
-    & .discussion-code-wrap:focus-within { outline-color: var(--wiki-accent); }
-    & .discussion-form-actions button { flex: none; padding: 5px 11px; }
-  }
-  & .discussion-count {
-    order: -1;
-    margin-right: auto;
-    font-size: .8125rem;
-    color: var(--wiki-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  & .discussion-ip-notice {
-    display: flex;
-    gap: 6px;
-    align-items: baseline;
-    margin: 8px 0 0;
-    color: var(--wiki-muted);
-    font-size: .8125rem;
-  }
-  & .discussion-preview {
-    margin-top: 10px;
-    border: 1px solid var(--wiki-border);
-    border-radius: 3px;
-    background: var(--wiki-subtle) !important;
-  }
-  & .discussion-form-actions button[aria-expanded=true] {
-    border-color: var(--wiki-accent);
-    color: var(--talk-action);
-    background: var(--wiki-subtle);
-  }
-}
-@media (min-width: 701px) {
-  body[data-workspace=discussion] #discussion-view[data-talk] .topic-table :is(th, td) { padding: 8px 10px; }
-}
-@media (max-width: 700px) {
-  body[data-workspace=discussion] #discussion-view[data-talk] {
-    & .discussion-page-actions > :is(a,button) { min-height: 36px; padding-inline: 9px; }
-    & .activity-tabs { margin: 12px 0; }
-    & .activity-tabs a { padding: 6px 5px; min-height: 36px; font-size: .825rem; }
-    & .discussion-search-toolbar :is(input[type=search], button) { min-height: 38px; }
-    & .discussion-search-toolbar input[type=search] { font-size: 1rem; }
-    & .topic-table .activity-name .discussion-related { display: block; padding: 2px 0 0; }
-    & .discussion-post-header { padding: 6px 8px; gap: 2px 6px; }
-    & .discussion-body { padding: 10px !important; }
-    & .discussion-form-actions button { padding-inline: 8px; }
-    & .discussion-post-actions button, & .discussion-topic-actions button { min-height: 34px; }
-  }
-}
-@media (max-width: 440px) {
-  body[data-workspace=discussion] #discussion-view[data-talk] {
-    & .activity-tabs a[href="#/discussions"] { display: none; }
-    & .discussion-page-actions > :is(a, button) { padding-inline: 8px; font-size: .8125rem; }
-    & :is(.discussion-create-form, .discussion-inline-edit-form) .discussion-count { flex-basis: 100%; }
-    & .discussion-form-actions { gap: 5px; }
-    & :is(.discussion-create-form, .discussion-reply-form, .discussion-inline-edit-form) .discussion-form-actions button {
-      padding-inline: 7px;
-      gap: 4px;
-      font-size: .8125rem;
-    }
-  }
-}
-@media (max-width: 360px) {
-  body[data-workspace=discussion] #discussion-view[data-talk] {
-    & .topic-table tbody tr { grid-template-columns: auto minmax(0, 1fr) auto; }
-    & .topic-table tbody td.activity-time { grid-column: auto; font-size: .725rem; }
-    & .discussion-reply-form .discussion-count { flex-basis: 100%; }
-  }
-}
-
 /* A deleted title keeps its history in the reading view, including on narrow screens. */
 #document-view:has(.deleted-notice) {
   & #save-page { display: none; }
@@ -3900,68 +3692,110 @@ html[data-theme] body .global-rail .rail-scroll-tools :is(#scroll-top, #scroll-b
   }
 }
 
-/* Document and recent discussion lists share the wiki directory layout. */
-body[data-workspace=discussion] .main > #discussion-view:is([data-talk=page],[data-talk=recent]) {
-  --activity-link: var(--wiki-link);
-  --activity-muted: var(--wiki-muted);
-  font: 400 .9375rem/1.5 var(--ui-font);
-  & .discussion-page-heading { align-items: flex-start; }
+/* Discussion lists, threads and composers share a sheet. The history and
+   special-page views reuse #discussion-view without the data-talk attribute. */
+@keyframes talk-tab-edges {
+  from { mask-image: linear-gradient(to right, #000 calc(100% - 6rem), transparent); }
+  5%, 95% { mask-image: linear-gradient(to right, transparent, #000 6rem, #000 calc(100% - 6rem), transparent); }
+  to { mask-image: linear-gradient(to right, transparent, #000 6rem); }
+}
+html[data-theme] body[data-workspace=discussion] main.main:has(#discussion-view[data-talk]) {
+  --sheet-inset: 24px;
+  padding-top: 32px !important;
+  & .workspace-footer { margin-top: 24px; padding-top: 24px; font-size: .95rem; }
+}
+body[data-workspace=discussion] .main > #discussion-view[data-talk] {
+  --talk-border: color-mix(in srgb, var(--wiki-muted) 60%, var(--wiki-border));
+  --talk-head: color-mix(in srgb, var(--wiki-border) 80%, var(--wiki-panel-soft));
+  --talk-starter: color-mix(in srgb, var(--ui-soft-blue) 76%, var(--wiki-accent));
+  --talk-body: var(--wiki-panel-soft);
+  --talk-gap: 25.8px;
+  font: 400 .95rem/1.5 var(--ui-font);
+  letter-spacing: normal;
+  & [hidden] { display: none !important; }
+  & .aon-ui-icon { width: 1em; height: 1em; flex: none; }
+  & a { color: var(--wiki-link); text-decoration: none; }
+  & a:hover { text-decoration: underline; }
+  & button { cursor: pointer; }
+  & button:disabled { opacity: .6; cursor: default; }
+  & .discussion-page-heading { align-items: start; gap: 12px; }
   & .discussion-page-heading h1 {
-    flex: 1 1 auto;
-    font-size: 1.8rem;
-    line-height: 1.5;
-    letter-spacing: -.045em;
-    & small { font-size: 1.125rem; font-weight: normal; }
+    min-width: 0;
+    color: var(--wiki-text);
+    font: 700 2em/1.5 var(--ui-font);
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+    & a { color: inherit !important; font: inherit; }
+    & .talk-namespace { box-shadow: inset 0 -.25em var(--wiki-border); }
+    & small { display: inline-block; max-width: 100%; font-size: .625em; font-weight: 400; line-height: 1.5; }
   }
   & .discussion-page-actions {
-    gap: 6px;
-    & > :is(button,a) {
-      min-height: 37px;
+    margin-left: auto;
+    gap: 5px;
+    & > :is(a,button) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 36px;
       padding: 6px 12px;
-      margin: 0;
       border-radius: 6px;
-      font: 400 .9375rem/1.4 var(--ui-font);
+      border: 1px solid var(--wiki-border-strong);
       color: var(--wiki-text) !important;
       background: var(--wiki-panel);
-      border: 1px solid var(--wiki-border-strong);
-      &:hover, &[aria-expanded=true] { background: var(--wiki-panel-soft); color: var(--wiki-link) !important; }
-    }
-    & button.discussion-tool {
-      width: 37px;
-      padding: 0;
-      border-color: var(--wiki-border);
-      & .aon-icon-label { display: none; }
+      font: inherit;
+      line-height: 1.4;
+      white-space: nowrap;
+      &:hover { text-decoration: none; background: var(--wiki-panel-soft); }
     }
   }
+  & .talk-admin { margin-left: 3px; width: .82em; height: .82em; vertical-align: -.025em; color: var(--wiki-muted); }
+  & > h2, & :is(.discussion-list-section,.discussion-requests-section,.discussion-create-form,.discussion-reply-form) > h2 {
+    margin: 1.2em 0 .8em;
+    padding: 0;
+    border: 0;
+    color: var(--wiki-ink);
+    font: 700 1.6em/1.1 var(--ui-font);
+    letter-spacing: normal;
+  }
+
+  /* Recent discussions */
   & .activity-tabs {
-    display: inline-flex;
-    align-items: stretch;
-    padding: 0 8px;
-    margin: 27px 0 12px;
-    gap: 0;
+    display: flex;
+    width: fit-content;
     max-width: 100%;
+    margin: 24px 0 16px;
+    padding: 0 8px;
     border: 1px solid var(--wiki-border);
     border-radius: 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    @supports (animation-timeline: scroll(self inline)) {
+      animation: talk-tab-edges linear;
+      animation-timeline: scroll(self inline);
+    }
   }
   & .activity-tabs a {
-    display: inline-flex;
     position: relative;
+    flex: none;
+    gap: 5px;
+    min-height: 0;
+    padding: 8px 12px;
     margin: 0;
-    padding: 6px 11px;
-    min-height: 38px;
-    font: inherit;
     color: var(--wiki-text) !important;
     background: transparent;
     border: 0;
-    border-radius: 0;
-    &:hover { background: var(--wiki-panel-soft); }
+    font: inherit;
+    &:hover { background: var(--wiki-panel-soft); text-decoration: none; }
     &[aria-current] { color: var(--wiki-accent) !important; font-weight: 600; }
     &[aria-current]::after {
       content: "";
       position: absolute;
-      inset: auto 17% 0;
+      inset: auto 16px 0;
       height: 4px;
-      background: var(--wiki-border-strong);
+      background: var(--wiki-border);
     }
   }
   & .topic-table {
@@ -3974,61 +3808,213 @@ body[data-workspace=discussion] .main > #discussion-view:is([data-talk=page],[da
       border-bottom: 1px solid var(--wiki-border);
       vertical-align: middle;
     }
-    & th { padding-block: 10px; border-bottom-width: 2px; font-weight: 500; }
+    & th { border-bottom-width: 2px; font-weight: 500; }
     & .activity-name .discussion-related {
+      display: inline;
+      margin-left: 8px;
       color: var(--wiki-text) !important;
-      font-size: .84375rem;
-      & .aon-ui-icon { opacity: .42; }
+      font-size: .85rem;
+      & .aon-ui-icon { margin-right: 4px; opacity: .45; vertical-align: -.1em; width: .8em; }
     }
-    & .activity-author { width: 18.6%; font-size: .9375rem; }
-    & .activity-time { width: 22%; font-size: .9375rem; text-align: left; white-space: normal; }
+    & .activity-author { width: 11rem; font-size: .95rem; }
+    & .activity-time { width: 13rem; font-size: .95rem; text-align: start; white-space: normal; }
     & td.activity-time { color: var(--wiki-text); }
-    & :is(.discussion-topic-link, .activity-author a) { color: var(--wiki-link) !important; }
+    & .discussion-topic-link { color: var(--wiki-link) !important; }
+    & .activity-author .discussion-author:not(.talk-ip) { font-weight: 700; }
   }
-  & .discussion-list:has(.discussion-empty[hidden]) { display: none; }
-  & :is(.discussion-list-section,.discussion-requests-section,.discussion-create-form) > h2 {
-    margin: 26px 0 16px;
+  & .talk-extra-tools {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 6px;
+    margin: 16px 0 0;
+    &:empty { display: none; }
+  }
+  & .talk-extra-tools :is(button,a), & button.discussion-load-more {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    min-height: 33px; padding: .3rem .75rem;
+    border: 1px solid var(--wiki-border); border-radius: 4px;
+    color: var(--wiki-text); background: var(--wiki-panel); font: 400 .9rem/1.5 var(--ui-font);
+    &:hover, &[aria-expanded=true] { color: var(--wiki-link); background: var(--wiki-subtle); }
+  }
+  & button.discussion-load-more { display: flex; }
+  & .discussion-search-toolbar { margin-block: 12px; justify-content: end; }
+  & .discussion-search-toolbar :is(input[type=search],button) { min-height: 34px; height: 34px; font-size: .9rem; }
+
+  /* Document discussion index and selected replies */
+  & .discussion-page-heading + .discussion-list-section:has(> .discussion-list:first-child) { margin-top: 24px; }
+  & > .talk-raw {
+    margin: 1em 0; padding: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+    background: var(--talk-body); border: 1px solid var(--wiki-border); border-radius: 4px;
+  }
+  & .talk-index { list-style: disc; margin: .4em 0 .4em 1.5em; padding-left: 8px; }
+  & .talk-index > li { display: list-item; list-style: disc; padding: 0; margin: .4em 0; }
+  & .talk-preview { scroll-margin-top: 5rem; }
+  & .talk-preview > h2 {
+    margin: .83em 0;
     padding: 0;
     border: 0;
-    color: var(--wiki-text);
-    font: 650 1.4rem/1.5 var(--ui-font);
-    letter-spacing: -.04em;
+    font: 700 1.5em/1.5 var(--ui-font);
+    color: var(--wiki-ink);
   }
-  & :is(.discussion-switch,.discussion-requests-section a) { color: var(--wiki-link); }
-  & .discussion-list:has(table) + .discussion-switch { display: inline-block; margin-top: 14px; }
-  &[data-talk=page] .activity-tabs { margin-top: 0; }
-  &[data-talk=page] .discussion-list-section {
-    border-bottom: 2px dashed var(--wiki-muted);
-    padding-bottom: 18px;
-    margin-bottom: 32px;
+  & .talk-preview > :is(.discussion-post-card,.talk-more) { margin-left: 25px; }
+  & .talk-preview > .talk-more {
+    display: block; margin: 0 0 25px 65px; padding: 5px;
+    width: 80px; text-align: center; font-weight: 700;
+    background: var(--talk-body); border: 1px solid var(--talk-border);
   }
-  & .discussion-create-form {
-    padding: 0;
+  &[data-talk=page] .discussion-list-section:has(~ .discussion-create-form:not([hidden])) {
+    border-bottom: 2px dashed var(--talk-border);
+    padding-bottom: 16px;
+    margin-bottom: 36px;
+  }
+  &[data-talk=page] .talk-extra-tools:has(+ :where(.discussion-search-toolbar[hidden]) + .discussion-create-form) {
+    float: right;
+    margin: -.2em 0 .4em .8em;
+  }
+
+  /* Thread controls and menus */
+  & .talk-subhead {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
+    margin: 24px 0 1.2rem;
+  }
+  & .discussion-topic-heading {
+    min-width: 0; overflow-wrap: anywhere; color: var(--wiki-text);
+    font: 700 1.8em/1.1 var(--ui-font); margin: 0; padding: 0; border: 0;
+  }
+  & .talk-thread-tools { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+  & .discussion-state {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    color: var(--wiki-text); background: var(--wiki-panel);
+    padding: .3rem .75rem; border: 1px solid var(--wiki-border); border-radius: 24px;
+    font: 400 .9rem/1.5 var(--ui-font);
+  }
+  & .talk-dropdown { position: relative; display: inline-flex; flex: none; max-width: 100%; }
+  & button.discussion-author {
+    margin: 0; padding: 0; min-width: 0; min-height: 0;
+    background: transparent; border: 0; text-align: start;
+    white-space: normal; overflow-wrap: anywhere;
+    font: inherit; color: var(--wiki-link);
+    &:hover { text-decoration: underline; }
+  }
+  & .talk-menu-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; margin: 0; width: 32px; height: 32px; min-height: 0; min-width: 0;
+    color: var(--wiki-text); background: var(--wiki-panel);
+    border: 1px solid var(--wiki-border); border-radius: 4px;
+    font-size: .9rem;
+    &:hover, &[aria-expanded=true] { background: var(--wiki-panel-soft); color: var(--wiki-link); }
+  }
+  & .talk-menu {
+    position: absolute; top: calc(100% + 8px); right: 0; z-index: 30;
+    width: 192px; max-width: calc(100vw - 80px);
+    padding: 4px 0; border-radius: 5px;
+    border: 1px solid var(--wiki-border);
+    box-shadow: var(--aon-shadow-soft); background: var(--wiki-panel);
+    & .aon-ui-icon { width: 14px; height: 14px; }
+    & :is([role=menuitem],label) {
+      display: flex; align-items: center; justify-content: start; gap: 8px;
+      width: 100%; min-height: 32px; padding: 5px 16px; cursor: pointer;
+      background: none; color: var(--wiki-text) !important;
+      border: 0; border-radius: 0; font: 400 .9rem/1.5 var(--ui-font);
+      &:hover, &:focus-visible { background: var(--wiki-panel-soft); text-decoration: none; }
+      &:is(.danger-button,.danger-text) { color: var(--wiki-danger) !important; }
+    }
+  }
+
+  & .talk-thread-tools .talk-menu { width: 240px; max-width: calc(100vw - 32px); }
+  & .talk-menu label input { margin: 0; accent-color: var(--wiki-accent); }
+  & .talk-user .talk-menu { right: auto; left: 0; }
+  & .discussion-state[data-status=paused] { color: var(--ui-warning); }
+  & .discussion-state[data-status=closed] { color: var(--wiki-muted); }
+
+  /* Discussion cards expand for longer comments and embedded content. */
+  & :is(.discussion-original,.discussion-post-card) {
+    display: block;
+    margin: 0 0 var(--talk-gap);
+    padding: 0 !important;
+    width: fit-content;
+    min-width: min(400px, 100%);
+    max-width: 100%;
+    overflow: visible;
+    background: var(--talk-body) !important;
+    border: 1px solid var(--talk-border) !important;
+    border-radius: 4px;
+    scroll-margin-top: 5rem;
+    &:has(.discussion-inline-edit-form) { width: 100%; }
+    &.discussion-selected { outline: 2px solid var(--wiki-accent); outline-offset: 1px; }
+    &.discussion-starter .discussion-post-header { background: var(--talk-starter); }
+  }
+  & .talk-preview > .discussion-post-card {
+    min-width: min(400px, 100% - 25px); max-width: calc(100% - 25px);
+    & .discussion-post-header { background: var(--talk-head); }
+  }
+  & .discussion-post-header {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px;
+    padding: 7px 7px 7px 10px; margin: 0; border: 0; border-radius: 3px 3px 0 0;
+    color: var(--wiki-text) !important; background: var(--talk-head); font: inherit;
+    &:has(.talk-menu-toggle) { min-height: 38.5px; }
+    & :is(.discussion-post-number,.discussion-author) {
+      font: inherit; color: var(--wiki-link) !important; overflow-wrap: anywhere; line-height: 1.5;
+    }
+    & .discussion-author:has(.talk-admin) { font-weight: 700; }
+    & .talk-meta {
+      display: inline-flex; align-items: center; justify-content: end;
+      gap: 8px; margin-left: auto; max-width: 100%;
+    }
+    & time { margin-left: auto; font: inherit; white-space: nowrap; }
+    & .talk-user { max-width: calc(100% - 3em); min-width: 0; }
+    & .talk-menu-toggle { width: 20px; height: 19.2px; }
+  }
+  & .discussion-body {
+    min-width: 0; padding: 13px !important; margin: 0;
+    border: 0; border-radius: 0 0 3px 3px;
+    background: var(--talk-body) !important;
+    font-size: .95rem !important; line-height: 1.5 !important;
+    overflow-x: auto; overflow-wrap: anywhere;
+    &.is-deleted { color: var(--wiki-muted) !important; }
+    & > :first-child { margin-top: 0; }
+    & > :last-child { margin-bottom: 0; }
+    & img { max-width: 100%; }
+  }
+  & .discussion-raw, & .discussion-body.talk-raw { white-space: pre-wrap; }
+  & .discussion-render-pending { min-height: 80px; }
+
+  /* Shared source and preview tabs for new topics and replies. */
+  & :is(.discussion-create-form,.discussion-reply-form,.discussion-inline-edit-form) {
     margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    scroll-margin-top: 5rem;
     & .discussion-page-warning {
+      margin: 0 0 24px;
+      padding: 8px 12px;
       background: var(--wiki-panel-soft);
       border: 1px solid var(--wiki-border);
-      padding: 8px 12px;
-      margin: 0 0 22px;
       border-radius: 4px;
     }
-    & .discussion-field { font: inherit; gap: 9px; margin: 0 0 14px; }
-    & .discussion-field:has(.discussion-code-wrap) { gap: 0; }
-    & .discussion-field input[type=text] { min-height: 33px; padding: 4px 8px; border-radius: 0; }
+    & .discussion-field {
+      font: inherit;
+      color: var(--wiki-text);
+      gap: 8px;
+      margin: 0 0 15px;
+      &:has(.discussion-code-wrap) { gap: 0; margin-bottom: 0; }
+      & input[type=text] { padding: 4px 8px; min-height: 0; height: auto; border-radius: 0; font: inherit; }
+    }
     & .discussion-input-tabs {
       display: flex;
+      gap: .2rem;
+      height: 36px;
+      align-items: start;
       & button {
+        box-sizing: border-box;
         width: 128px;
-        max-width: 50%;
-        min-height: 36px;
+        max-width: calc(50% - .1rem);
         margin: 0 0 -1px;
-        padding: 6px;
+        padding: .45rem .9rem;
         color: var(--wiki-text);
         background: transparent;
         border: 1px solid transparent;
-        font: inherit;
+        font: 400 .9rem/1.5 var(--ui-font);
         border-radius: 4px 4px 0 0;
-        cursor: pointer;
         &:hover { color: var(--wiki-accent); }
         &[aria-pressed=true] {
           position: relative;
@@ -4039,43 +4025,113 @@ body[data-workspace=discussion] .main > #discussion-view:is([data-talk=page],[da
       }
     }
     & :is(.discussion-preview,.discussion-code-wrap) {
-      min-height: 132px;
       border: 1px solid var(--wiki-border);
       border-radius: 0;
-      margin: 0;
+      margin: 0 0 1em;
       background: var(--wiki-panel) !important;
-      &:focus-within { z-index: 2; }
     }
-    & .discussion-ip-notice { color: var(--wiki-danger); font: inherit; }
+    & .discussion-code-wrap {
+      min-height: 130px;
+      &:focus-within { z-index: 2; outline-color: var(--wiki-accent); }
+    }
+    & .discussion-code-wrap:has(textarea:disabled) { background: var(--wiki-bg) !important; }
+    & .discussion-code-wrap :is(.discussion-code-highlight,.discussion-markup-input) {
+      padding: 4px 8px !important;
+      letter-spacing: normal !important;
+    }
+    & .discussion-code-wrap :is(.discussion-code-highlight,.discussion-code-highlight code,.discussion-markup-input) {
+      font: 400 .95rem/1.5 var(--ui-font) !important;
+    }
+    & .discussion-preview {
+      display: flow-root;
+      padding: 20px !important;
+      overflow: visible;
+      & .discussion-post-card { margin-bottom: 5.8px; }
+    }
+    & .discussion-ip-notice {
+      display: block;
+      margin: 0 0 1em;
+      color: var(--wiki-danger);
+      font-weight: 600;
+      line-height: 1.5;
+      & .aon-ui-icon { margin-right: 5px; vertical-align: -.1em; }
+    }
     & .discussion-form-actions {
       display: flex;
       justify-content: flex-end;
-      margin: 16px 0 0;
+      gap: 6px;
+      margin: 0;
+      & button {
+        flex: none;
+        min-height: 30px; padding: .2rem .7rem;
+        border-radius: 0; font: 400 .9rem/1.5 var(--ui-font);
+      }
       & button.primary-button {
         width: 128px;
-        min-height: 30px;
-        padding: 4px 10px;
-        border-radius: 0;
-        font-size: .9375rem;
+        border-color: var(--ui-primary);
+        color: white;
+        background: var(--ui-primary);
+        &:enabled:hover { background: var(--ui-pressed); }
       }
     }
-    & .discussion-count { opacity: 0; }
-    &:focus-within .discussion-count { opacity: 1; }
+    & .discussion-count { display: none; }
+  }
+  & :is(.discussion-create-form,.discussion-reply-form) textarea.discussion-markup-input {
+    height: 122px; min-height: 122px;
+  }
+  & .discussion-reply-form {
+    padding-top: 24px;
+    margin-top: 30px;
+    border-top: 2px dashed var(--talk-border);
+    & > h2 { margin-top: 0; }
+  }
+  & .discussion-inline-edit-form {
+    padding: 12px;
+    & .discussion-form-heading { margin: 0 0 12px; }
+    & .discussion-form-actions { margin-top: 12px; }
+  }
+}
+@media (max-width: 740px) {
+  html[data-theme] body[data-workspace=discussion] main.main:has(#discussion-view[data-talk]) {
+    --sheet-inset: 13px;
+    padding-top: 18px !important;
+  }
+  body[data-workspace=discussion] .main > #discussion-view[data-talk] {
+    --talk-gap: 20px;
+    & .discussion-page-heading { flex-direction: column; align-items: stretch; }
+    & .discussion-page-actions:empty { display: none; }
+    &[data-talk=page] .talk-extra-tools:has(.discussion-admin-control:not([hidden])) {
+      float: none;
+      margin: 0;
+    }
+    & .talk-subhead { flex-direction: column; align-items: stretch; }
+    & .discussion-state { padding-block: .4rem; }
+    & .discussion-post-header time { white-space: normal; }
+    & .talk-menu :is([role=menuitem],label) { min-height: 38px; }
+    & .discussion-search-toolbar :is(input[type=search],button) { min-height: 38px; }
+    & .discussion-search-toolbar input[type=search] { flex-grow: 1; font-size: 1rem; }
+    & .discussion-create-form .discussion-field input[type=text] { font-size: 1rem; }
+    & .discussion-code-wrap :is(.discussion-code-highlight,.discussion-code-highlight code,.discussion-markup-input) {
+      font-size: 1rem !important;
+    }
   }
 }
 @media (max-width: 700px) {
-  body[data-workspace=discussion] .main > #discussion-view:is([data-talk=page],[data-talk=recent]) {
-    & .discussion-page-heading h1 { font-size: 1.45rem; }
-    & .discussion-page-heading h1 small { font-size: .9375rem; }
-    & .discussion-page-actions > a { padding: 5px 8px; font-size: .875rem; }
-    & .activity-tabs { display: flex; padding: 0; margin: 16px 0 8px; }
-    & .activity-tabs a { flex: 1 0 auto; padding: 6px 4px; font-size: .875rem; }
-    & .topic-table tbody tr { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; padding-block: 8px; }
-    & .topic-table tbody td:is(.activity-name,.activity-author,.activity-time) { width: auto; padding: 0; border: 0; }
-    & .topic-table tbody td.activity-name { grid-column: 1/-1; font-size: .9375rem; }
-    & .topic-table tbody td.activity-time { grid-column: 2; font-size: .8rem; color: var(--wiki-muted); }
-    & .discussion-create-form .discussion-field input[type=text] { min-height: 38px; font-size: 1rem; }
-    & .discussion-create-form .discussion-form-actions button.primary-button { min-height: 38px; }
+  body[data-workspace=discussion] .main > #discussion-view[data-talk] .topic-table {
+    & tbody { border-top: 1px solid var(--wiki-border); }
+    & tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0,1fr);
+      padding: 8px;
+      gap: 2px;
+    }
+    & tbody td:is(.activity-name,.activity-author,.activity-time) {
+      display: block; grid-column: 1; width: auto; min-width: 0; padding: 0;
+      border: 0; font: inherit;
+    }
+    & tbody td.activity-time { grid-row: 1; color: var(--wiki-muted); font-size: .85rem; }
+    & tbody td.activity-name { grid-row: 2; font-size: 1.05rem; }
+    & tbody td.activity-author { grid-row: 3; }
   }
 }
 

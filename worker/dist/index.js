@@ -1164,6 +1164,12 @@ async function wasPageDeleted(env, title) {
   const latest = await env.DB.prepare("SELECT is_deleted FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(title).first();
   return latest?.is_deleted === 1;
 }
+function adminAuthorSql(author) {
+  return `(${author} = '\uC704\uD0A4 \uAD00\uB9AC\uC790' OR EXISTS (
+    SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id
+    WHERE u.username = ${author} COLLATE NOCASE
+  ))`;
+}
 var revisionMetadataSql = `
   CASE WHEN r.is_deleted = 0 AND r.summary LIKE '\uC774\uC804 \uBC84\uC804 #% \uBCF5\uC6D0' THEN (
     SELECT (SELECT count(*) FROM revisions p WHERE p.title = src.title AND p.id <= src.id)
@@ -1171,16 +1177,13 @@ var revisionMetadataSql = `
     WHERE src.id = CAST(substr(r.summary, 8) AS INTEGER) AND src.title = r.title
       AND src.id < r.id AND src.is_deleted = 0 AND r.summary = '\uC774\uC804 \uBC84\uC804 #' || src.id || ' \uBCF5\uC6D0'
   ) END AS restored_no,
-  (r.editor = '\uC704\uD0A4 \uAD00\uB9AC\uC790' OR EXISTS (
-    SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id
-    WHERE u.username = r.editor COLLATE NOCASE
-  )) AS is_admin`;
+  ${adminAuthorSql("r.editor")} AS is_admin`;
 async function ensureRevisionReadSchema(env) {
   await ensureRevisionSchema(env);
   await ensureUserSchema(env);
   await ensureWikiAdminSchema(env);
 }
-function revisionForReader(row) {
+function withAuthorRole(row) {
   return { ...row, is_admin: Boolean(row.is_admin) };
 }
 function preserveLiveRevision(db, title, summary) {
@@ -1277,12 +1280,52 @@ var discussionSchemaReady = false;
 async function ensureDiscussionSchema(env) {
   if (!discussionSchemaReady) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussions (id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_post_at TEXT NOT NULL, reply_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')), deleted_at TEXT NOT NULL DEFAULT '', deleted_by TEXT NOT NULL DEFAULT '')").run();
+    const columns = await env.DB.prepare("PRAGMA table_info(discussions)").all();
+    if (!columns.results.some((column) => column.name === "is_paused")) {
+      try {
+        await env.DB.prepare("ALTER TABLE discussions ADD COLUMN is_paused INTEGER NOT NULL DEFAULT 0 CHECK(is_paused IN (0,1))").run();
+      } catch (error) {
+        if (!/duplicate column name/i.test(error.message)) throw error;
+      }
+    }
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussion_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, discussion_id INTEGER NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, edited_at TEXT NOT NULL DEFAULT '', is_deleted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(discussion_id) REFERENCES discussions(id))").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_last_post ON discussions(deleted_at, last_post_at DESC)").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_page_title ON discussions(page_title, deleted_at, last_post_at DESC)").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussion_posts_topic ON discussion_posts(discussion_id, id)").run();
     discussionSchemaReady = true;
   }
+}
+async function ensureDiscussionReadSchema(env) {
+  await ensureDiscussionSchema(env);
+  await ensureUserSchema(env);
+  await ensureWikiAdminSchema(env);
+}
+function discussionPaging(params) {
+  return {
+    limit: Math.min(50, Math.max(1, Number.parseInt(params.get("limit"), 10) || 20)),
+    offset: Math.min(1e5, Math.max(0, Number.parseInt(params.get("offset"), 10) || 0))
+  };
+}
+async function addDiscussionPreviews(env, topics) {
+  if (!topics.length) return;
+  const byId = new Map(topics.map((topic) => {
+    topic.posts = [];
+    return [topic.id, topic.posts];
+  }));
+  const { results } = await env.DB.prepare(`
+    SELECT p.id, p.discussion_id, p.body, p.author, p.created_at, p.edited_at,
+           ${adminAuthorSql("p.author")} AS is_admin,
+           1 + (SELECT count(*) FROM discussion_posts earlier
+                WHERE earlier.discussion_id = d.id AND earlier.id <= p.id) AS number
+    FROM discussions d JOIN discussion_posts p ON p.id IN (
+      SELECT recent.id FROM discussion_posts recent
+      WHERE recent.discussion_id = d.id AND recent.is_deleted = 0
+      ORDER BY recent.id DESC LIMIT 3
+    )
+    WHERE d.deleted_at = '' AND d.id IN (${topics.map(() => "?").join(",")})
+    ORDER BY d.id, p.id
+  `).bind(...byId.keys()).all();
+  for (const { discussion_id, ...post } of results) byId.get(discussion_id).push(withAuthorRole(post));
 }
 var editRequestSchemaReady = false;
 async function ensureEditRequestSchema(env) {
@@ -3076,21 +3119,30 @@ var index_default = {
         }, 200, { ...cors, "Set-Cookie": makeSessionCookie(session.token, request) });
       }
       if (url.pathname === "/api/discussions" && request.method === "GET") {
-        await ensureDiscussionSchema(env);
+        await ensureDiscussionReadSchema(env);
         const pageTitle = cleanTitle(url.searchParams.get("title"));
+        const preview = pageTitle && url.searchParams.get("preview") === "1";
+        const author = (url.searchParams.get("author") || "").trim();
         const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 80);
         const requestedStatus = String(url.searchParams.get("status") || "all");
-        const status = requestedStatus === "open" || requestedStatus === "closed" ? requestedStatus : "all";
-        const limit = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "20", 10) || 20));
-        const offset = Math.min(1e5, Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0));
+        const status = ["open", "closed", "paused"].includes(requestedStatus) ? requestedStatus : "all";
+        const { limit, offset } = discussionPaging(url.searchParams);
         const conditions = ["deleted_at = ''"];
         const values = [];
         if (pageTitle) {
           conditions.push("page_title = ?");
           values.push(pageTitle);
         }
-        if (status !== "all") {
-          conditions.push("status = ?");
+        if (author) {
+          conditions.push(`(discussions.author = ? OR EXISTS (
+            SELECT 1 FROM discussion_posts p
+            WHERE p.discussion_id = discussions.id AND p.is_deleted = 0 AND p.author = ?
+          ))`);
+          values.push(author, author);
+        }
+        if (status === "paused") conditions.push("is_paused = 1");
+        else if (status !== "all") {
+          conditions.push("is_paused = 0 AND status = ?");
           values.push(status);
         }
         if (query) {
@@ -3104,23 +3156,71 @@ var index_default = {
         const where = conditions.join(" AND ");
         const order = url.searchParams.get("sort") === "oldest" ? "last_post_at ASC, id ASC" : "last_post_at DESC, id DESC";
         const [items, count] = await Promise.all([
-          env.DB.prepare(`SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count, status,
-            COALESCE((SELECT p.author FROM discussion_posts p
-              WHERE p.discussion_id = discussions.id AND p.is_deleted = 0
-              ORDER BY p.id DESC LIMIT 1), author) AS last_author
-            FROM discussions WHERE ` + where + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(...values, limit, offset).all(),
+          env.DB.prepare(`SELECT d.*, ${adminAuthorSql("d.author")} AS is_admin,
+              ${adminAuthorSql("d.last_author")} AS last_is_admin
+            FROM (
+              SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count,
+                CASE WHEN is_paused = 1 THEN 'paused' ELSE status END AS status,
+                COALESCE((SELECT p.author FROM discussion_posts p
+                  WHERE p.discussion_id = discussions.id AND p.is_deleted = 0
+                  ORDER BY p.id DESC LIMIT 1), author) AS last_author
+                ${preview ? ", body" : ""}
+              FROM discussions WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?
+            ) d ORDER BY ${order}`).bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM discussions WHERE " + where).bind(...values).first()
         ]);
-        return response({ discussions: items.results || [], total: Number(count?.total || 0), limit, offset, pageTitle, query, status }, 200, cors);
+        const discussions = items.results.map((row) => ({ ...withAuthorRole(row), last_is_admin: Boolean(row.last_is_admin) }));
+        if (preview) await addDiscussionPreviews(env, discussions);
+        return response({ discussions, total: Number(count?.total || 0), limit, offset, pageTitle, query, status }, 200, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "GET") {
-        await ensureDiscussionSchema(env);
+        await ensureDiscussionReadSchema(env);
         const id = Number(url.searchParams.get("id"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBC88\uD638\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, page_title, title, body, author, created_at, updated_at, last_post_at, reply_count, status FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const discussion = await env.DB.prepare(`
+          SELECT id, page_title, title, body, author, created_at, updated_at, last_post_at, reply_count,
+                 CASE WHEN is_paused = 1 THEN 'paused' ELSE status END AS status,
+                 ${adminAuthorSql("d.author")} AS is_admin
+          FROM discussions d WHERE id = ? AND deleted_at = ''`).bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        const posts = await env.DB.prepare("SELECT id, discussion_id, body, author, created_at, edited_at, is_deleted FROM discussion_posts WHERE discussion_id = ? ORDER BY id ASC LIMIT 500").bind(id).all();
-        return response({ discussion, posts: posts.results || [] }, 200, cors);
+        const posts = await env.DB.prepare(`
+          SELECT id, discussion_id, CASE WHEN is_deleted = 0 THEN body ELSE '' END AS body,
+                 author, created_at, edited_at, is_deleted, ${adminAuthorSql("p.author")} AS is_admin,
+                 1 + ROW_NUMBER() OVER (ORDER BY p.id) AS number
+          FROM discussion_posts p WHERE discussion_id = ? ORDER BY id ASC LIMIT 500`).bind(id).all();
+        return response({ discussion: withAuthorRole(discussion), posts: posts.results.map(withAuthorRole) }, 200, cors);
+      }
+      if (url.pathname === "/api/discussion-requests" && request.method === "GET") {
+        const params = url.searchParams;
+        const pageTitle = cleanTitle(params.get("title"));
+        const requested = params.get("status");
+        const status = ["pending", "accepted", "rejected"].includes(requested) ? requested : "all";
+        const { limit, offset } = discussionPaging(params);
+        const conditions = [], values = [];
+        if (params.has("id")) {
+          const id = Number(params.get("id"));
+          if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uD3B8\uC9D1 \uC694\uCCAD \uBC88\uD638\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
+          conditions.push("id = ?");
+          values.push(id);
+        }
+        if (pageTitle) {
+          conditions.push("page_title = ?");
+          values.push(pageTitle);
+        }
+        if (status !== "all") {
+          conditions.push("status = ?");
+          values.push(status);
+        }
+        const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
+        const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC" : "created_at DESC, id DESC";
+        const isAdmin = Boolean((await currentUser(request, env))?.isAdmin);
+        await ensureEditRequestSchema(env);
+        const fields = "id, page_title, created_at, reviewed_at, status" + (isAdmin ? ", requester" : "") + (isAdmin && params.has("id") ? ", proposed_content, summary, base_updated_at" : "");
+        const [items, count] = await Promise.all([
+          env.DB.prepare(`SELECT ${fields} FROM edit_requests${where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...values, limit, offset).all(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM edit_requests" + where).bind(...values).first()
+        ]);
+        return response({ requests: items.results, total: count.total, limit, offset, pageTitle, status, isAdmin }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
         const authenticatedUser = contributor;
@@ -3153,12 +3253,19 @@ var index_default = {
         const content = String(body.body || "").trim().slice(0, 6e3);
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBC88\uD638\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         if (!content) return response({ error: "\uB2F5\uAE00 \uB0B4\uC6A9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, status FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const discussion = await env.DB.prepare("SELECT id, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        if (discussion.is_paused) return response({ error: "\uC911\uC9C0\uB41C \uD1A0\uB860\uC5D0\uB294 \uB2F5\uAE00\uC744 \uC791\uC131\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
         if (discussion.status !== "open") return response({ error: "\uC885\uB8CC\uB41C \uD1A0\uB860\uC5D0\uB294 \uB2F5\uAE00\uC744 \uC791\uC131\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
-        const result = await env.DB.prepare("INSERT INTO discussion_posts (discussion_id, body, author, created_at) VALUES (?, ?, ?, ?)").bind(id, content, user.username, now).run();
-        await env.DB.prepare("UPDATE discussions SET reply_count = reply_count + 1, updated_at = ?, last_post_at = ? WHERE id = ?").bind(now, now, id).run();
+        const [result] = await env.DB.batch([
+          env.DB.prepare(`INSERT INTO discussion_posts (discussion_id, body, author, created_at)
+            SELECT id, ?, ?, ? FROM discussions
+            WHERE id = ? AND status = 'open' AND is_paused = 0 AND deleted_at = ''`).bind(content, user.username, now, id),
+          env.DB.prepare(`UPDATE discussions SET reply_count = reply_count + 1, updated_at = ?, last_post_at = ?
+            WHERE id = ? AND changes() = 1`).bind(now, now, id)
+        ]);
+        if (!result.meta.changes) return response({ error: "\uC9C4\uD589 \uC911\uC778 \uD1A0\uB860\uC5D0\uB9CC \uB2F5\uAE00\uC744 \uC791\uC131\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 409, cors);
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "PATCH") {
@@ -3170,9 +3277,10 @@ var index_default = {
         const body = await readJsonBody(request);
         const id = Number(body.id);
         const action = String(body.action || "");
-        if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "edit"].includes(action)) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBCC0\uACBD \uC694\uCCAD\uC774 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, author, status FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "pause", "edit"].includes(action)) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBCC0\uACBD \uC694\uCCAD\uC774 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
+        const discussion = await env.DB.prepare("SELECT id, author, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        if (!user.isAdmin && (action === "pause" || discussion.is_paused)) return response({ error: "\uD1A0\uB860 \uC911\uC9C0\uC640 \uC911\uC9C0\uB41C \uD1A0\uB860\uC758 \uBCC0\uACBD\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "\uD1A0\uB860 \uC791\uC131\uC790 \uB610\uB294 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uBCC0\uACBD\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
         if (action === "edit") {
@@ -3181,11 +3289,15 @@ var index_default = {
           if (title.length < 2) return response({ error: "\uD1A0\uB860 \uC81C\uBAA9\uC740 2\uC790 \uC774\uC0C1 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
           if (!content) return response({ error: "\uD1A0\uB860 \uB0B4\uC6A9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
           if (!user.isAdmin && discussion.status !== "open") return response({ error: "\uC885\uB8CC\uB41C \uD1A0\uB860\uC740 \uAD00\uB9AC\uC790\uB9CC \uC218\uC815\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
-          await env.DB.prepare("UPDATE discussions SET title = ?, body = ?, updated_at = ? WHERE id = ?").bind(title, content, now, id).run();
+          const edited = await env.DB.prepare(`UPDATE discussions SET title = ?, body = ?, updated_at = ?
+            WHERE id = ? AND deleted_at = '' AND (? = 1 OR (is_paused = 0 AND status = 'open'))`).bind(title, content, now, id, Number(user.isAdmin)).run();
+          if (!edited.meta.changes) return response({ error: "\uD1A0\uB860 \uC0C1\uD0DC\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694." }, 409, cors);
           return response({ ok: true, id, title, updated_at: now }, 200, cors);
         }
-        const status = action === "close" ? "closed" : "open";
-        await env.DB.prepare("UPDATE discussions SET status = ?, updated_at = ? WHERE id = ?").bind(status, now, id).run();
+        const status = action === "pause" ? "paused" : action === "close" ? "closed" : "open";
+        const changed = await env.DB.prepare(`UPDATE discussions SET status = ?, is_paused = ?, updated_at = ?
+          WHERE id = ? AND deleted_at = '' AND (? = 1 OR is_paused = 0)`).bind(status === "open" ? "open" : "closed", Number(status === "paused"), now, id, Number(user.isAdmin)).run();
+        if (!changed.meta.changes) return response({ error: "\uD1A0\uB860 \uC0C1\uD0DC\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694." }, 409, cors);
         return response({ ok: true, id, status }, 200, cors);
       }
       if (url.pathname === "/api/discussion/post" && request.method === "PATCH") {
@@ -3232,12 +3344,15 @@ var index_default = {
         await ensureDiscussionSchema(env);
         const id = Number(url.searchParams.get("id"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "\uC62C\uBC14\uB978 \uD1A0\uB860 \uBC88\uD638\uAC00 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, author, reply_count FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const discussion = await env.DB.prepare("SELECT id, author, reply_count, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "\uD1A0\uB860\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        if (!user.isAdmin && discussion.is_paused) return response({ error: "\uC911\uC9C0\uB41C \uD1A0\uB860\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "\uD1A0\uB860 \uC791\uC131\uC790 \uB610\uB294 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         if (!user.isAdmin && Number(discussion.reply_count) > 0) return response({ error: "\uB2F5\uAE00\uC774 \uC788\uB294 \uD1A0\uB860\uC740 \uAD00\uB9AC\uC790\uB9CC \uC0AD\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uD1A0\uB860\uC744 \uC885\uB8CC\uD574 \uC8FC\uC138\uC694." }, 403, cors);
         const now = (/* @__PURE__ */ new Date()).toISOString();
-        await env.DB.prepare("UPDATE discussions SET deleted_at = ?, deleted_by = ?, status = 'closed', updated_at = ? WHERE id = ?").bind(now, user.username, now, id).run();
+        const removed = await env.DB.prepare(`UPDATE discussions SET deleted_at = ?, deleted_by = ?, status = 'closed', is_paused = 0, updated_at = ?
+          WHERE id = ? AND deleted_at = '' AND (? = 1 OR (is_paused = 0 AND reply_count = 0))`).bind(now, user.username, now, id, Number(user.isAdmin)).run();
+        if (!removed.meta.changes) return response({ error: "\uD1A0\uB860 \uC0C1\uD0DC\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694." }, 409, cors);
         return response({ ok: true, id }, 200, cors);
       }
       if (url.pathname === "/api/special-pages" && request.method === "GET") {
@@ -3643,7 +3758,7 @@ var index_default = {
         const canEdit = !await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title);
         const canRestore = Boolean(viewer) && canEdit && !await activeBlock(request, env, viewer);
         const deleted = await wasPageDeleted(env, title);
-        return response({ revisions: (result.results || []).map(revisionForReader), deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
+        return response({ revisions: (result.results || []).map(withAuthorRole), deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
@@ -3658,7 +3773,7 @@ var index_default = {
           FROM revisions r WHERE r.id = ? AND r.title = ?
         `).bind(id, title).first();
         if (!revision) return response({ error: "\uD574\uB2F9 \uBB38\uC11C\uC5D0 \uC18D\uD55C \uBC84\uC804\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        return response({ revision: revisionForReader(revision) }, 200, cors);
+        return response({ revision: withAuthorRole(revision) }, 200, cors);
       }
       if (url.pathname === "/api/revision/restore" && request.method === "POST") {
         const user = contributor;

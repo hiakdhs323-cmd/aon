@@ -19,7 +19,8 @@ const iconMap = {
   "file-pen-line": "faFilePen", "file-text": "faFileLines", folder: "faFolder",
   history: "faClockRotateLeft", house: "faHouse", info: "faCircleInfo", italic: "faItalic",
   "layout-grid": "faTableCellsLarge", "link-2": "faLink", "lock-keyhole": "faLock",
-  "log-in": "faRightToBracket", "log-out": "faRightFromBracket", "messages-square": "faComments",
+  "log-in": "faRightToBracket", "log-out": "faRightFromBracket",
+  "messages-square": { path: "M3 1h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5l-5 4V4a3 3 0 0 1 3-3Zm16 6h2a3 3 0 0 1 3 3v14l-5-4H8a2 2 0 0 1-2-2v-1h9a4 4 0 0 0 4-4Z" },
   "pencil-line": "faPencil", plus: "faPlus", search: "faMagnifyingGlass", "search-x": "faBan",
   settings: "faGear", "shield-check": "faShieldHalved", "shield-lock": "faShield",
   shuffle: "faShuffle", "spell-check": "faSpellCheck", strikethrough: "faStrikethrough",
@@ -29,13 +30,17 @@ const iconMap = {
   heading: "faHeading", underline: "faUnderline", list: "faListUl", table: "faTable", code: "faCode",
   "refresh-cw": "faRotate", ellipsis: "faEllipsis", check: "faCheck", "table-of-contents": "faListOl",
   "user-plus": "faUserPlus", "user-minus": "faUserMinus", star: "faStar", unlock: "faLockOpen", save: "faFloppyDisk",
+  "talk-return": { path: "M8 1 0 9l8 8 2.1-2.1L5.7 10.5H16a4.5 4.5 0 0 1 0 9H4v3h12a7.5 7.5 0 0 0 0-15H5.7l4.4-4.4Z" },
+  "talk-open": "faDoorOpen", "talk-closed": "faDoorClosed",
+  "talk-paused": "faPause", "talk-menu": "faEllipsisVertical", "talk-reply": "faReply",
+  "talk-file": "faFileLines", "talk-list": "faList", "talk-resume": "faPlay",
   "arrow-left": "faArrowLeft", "arrow-down": "faArrowDown", "arrow-up": "faArrowUp"
 };
 const iconNames = Object.keys(iconMap);
 const icons = iconNames.map(name => {
-  const glyph = fas[iconMap[name]];
-  if (!glyph) throw Error("Missing icon for " + name);
-  const [width, height, , , path] = glyph.icon;
+  const icon = iconMap[name];
+  const [width, height, , , path] = icon.path ? [24, 24, , , icon.path] : fas[icon]?.icon || [];
+  if (!path) throw Error("Missing icon for " + name);
   const asset = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><path d="${path}"/></svg>`;
   return [name, `url("data:image/svg+xml,${encodeURIComponent(asset)}")`];
 });
