@@ -9,11 +9,17 @@ const ignored = fs.readFileSync(".assetsignore", "utf8");
 const bundle = fs.readFileSync("app.bundle.js", "utf8");
 const icons = fs.readFileSync("icons.css", "utf8");
 
-assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261230-roles-v1"><\/script>/);
+assert.match(html, /<script type="module" src="app\.bundle\.js\?v=20261230-stars-v1"><\/script>/);
 assert.doesNotMatch(html, /highlight\.min\.js|highlightjs-line-numbers\.min\.js/);
 assert.doesNotMatch(html, /src="app\.js(?:\?|")/);
 assert.match(html, /href="icons\.css\?v=[^"]+"/);
 assert.match(icons, /Font Awesome Free/);
+for (const id of ["request-sharing","request-publish","save-page-count","document-move","document-raw","document-blame"]) {
+  assert.equal(html.split('id="' + id + '"').length, 2, "required control in generated shell: " + id);
+}
+for (const name of ["doc-star", "doc-star-on", "doc-book", "doc-talk", "doc-request", "doc-edit"]) {
+  assert.ok(icons.includes("--aon-icon-" + name + ": url("), "missing article icon: " + name);
+}
 for (const state of ["open", "paused", "closed"]) {
   assert.ok(icons.includes(`--aon-icon-talk-${state}: url("data:image/svg+xml,`), `missing discussion status icon for ${state}`);
 }

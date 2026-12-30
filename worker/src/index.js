@@ -1,6 +1,7 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { loadAcl } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
+import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
 import { activeBlock, blockHistory, changeBlock } from "./blocks.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
@@ -271,7 +272,7 @@ async function currentUser(request, env) {
   if (user) {
     await ensureWikiAdminSchema(env);
     const admin = await env.DB.prepare("SELECT user_id FROM wiki_admins WHERE user_id = ?").bind(user.id).first();
-    return { username: user.username, role: admin ? "admin" : "user", isAdmin: Boolean(admin),
+    return { id: user.id, username: user.username, role: admin ? "admin" : "user", isAdmin: Boolean(admin),
       hasAccount: true, canManageAdmins: Boolean(admin) && user.username === OWNER_NAME };
   }
   if (await isAdminRequest(request, env)) return { username: "위키 관리자", role: "admin", isAdmin: true, canManageAdmins: true };
@@ -1979,13 +1980,22 @@ async function findWikiPage(env, title) {
   }
   return page;
 }
-async function pageForViewer(request, env, page) {
+// Resolve moves without loading the document text. A newly created page with
+// the old title takes precedence over the alias, just as in findWikiPage.
+async function starTitle(env, title) {
+  if (title === FRONT_PAGE) return (await findWikiPage(env, title)).title;
+  if (title === LICENSE_PAGE) return title;
+  await ensurePageAliasSchema(env);
+  const alias = await env.DB.prepare(`SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE
+    AND NOT EXISTS (SELECT 1 FROM pages WHERE title = ?)`).bind(title, title).first();
+  return alias?.title || title;
+}
+async function pageForViewer(request, env, page, viewer) {
   await Promise.all([ensurePageProtectionSchema(env), ensureOfficialDocumentSchema(env)]);
-  const [protection, official, viewer] = await Promise.all([
+  const [protection, official] = await Promise.all([
     page.title === LICENSE_PAGE ? LICENSE_PROTECTION :
       env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
-    env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first(),
-    currentUser(request, env)
+    env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first()
   ]);
   const user = viewer || anonymousEditorIdentity(request);
   const denied = await checkPageEditPermission(env, user, page.title, page.title, protection || null);
@@ -2005,6 +2015,15 @@ async function pageForViewer(request, env, page) {
     officialMarkedBy: official?.marked_by || "",
     officialUpdatedAt: official?.updated_at || ""
   };
+}
+async function viewerDocument(request, env, title, data) {
+  if (!data.page && !data.deleted) return {...data, starCount: 0, starred: false};
+  const viewer = await currentUser(request, env);
+  const [page, stars] = await Promise.all([
+    data.page ? pageForViewer(request, env, data.page, viewer) : null,
+    starSummary(env.DB, data.page?.title || title, viewer)
+  ]);
+  return {...data, ...stars, page: page && {...page, ...stars}};
 }
 function publicSiteOrigin(request, env) {
   return new URL(request.url).origin.replace(/\/$/, "");
@@ -2210,9 +2229,13 @@ async function renderFullWikiDocument(request, env, title) {
   });
   const ssrUser = await currentUser(request, env);
   const ssrEditUser = ssrUser || anonymousEditorIdentity(request);
-  const ssrEditDenied = found ? await checkPageEditPermission(env, ssrEditUser, actualTitle) : null;
+  const [ssrEditDenied, stars] = await Promise.all([
+    found ? checkPageEditPermission(env, ssrEditUser, actualTitle, actualTitle, protection) : null,
+    found || deleted ? starSummary(env.DB, actualTitle, ssrUser) : {starCount: 0, starred: false}
+  ]);
   const state = {
     title: actualTitle,
+    ...stars,
     updatedAt: found ? page.updated_at : "",
     content: found ? String(page.content || "") : "",
     metadata: found ? mergeNamuRenderMetadata(rendered.metadata, page.content || "") : { categories: [], backlinks: [] },
@@ -2264,6 +2287,10 @@ async function renderFullWikiDocument(request, env, title) {
   html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
   html = html
     .replace("<body>", '<body data-ssr-page="true">')
+    .replace('<span id="save-page-count">0</span>', '<span id="save-page-count">' + state.starCount + '</span>')
+    .replace(/<button id="save-page"[^>]*>/, button => state.starred
+      ? button.replace('aria-pressed="false"', 'aria-pressed="true"').replaceAll("내 문서함에 추가", "내 문서함에서 제거")
+      : button)
     .replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">')
     .replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + '</h1>')
     .replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + '</span>')
@@ -2274,7 +2301,9 @@ async function renderFullWikiDocument(request, env, title) {
     .replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + '</div>')
     .replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + (rendered.html || textFallbackHtml) + '</article>')
     .replace('id="edit" class="title-button" type="button" hidden>편집', () =>
-      'id="edit" class="title-button" type="button">' + (!found ? "문서 만들기" : state.canEdit ? "편집" : "편집요청"))
+      'id="edit" class="title-button" type="button"><span class="aon-ui-icon" aria-hidden="true" data-aon-icon="' +
+      (!found ? "plus" : state.canEdit ? "doc-edit" : "doc-request") + '"></span><span class="aon-icon-label">' +
+      (!found ? "문서 만들기" : state.canEdit ? "편집" : "편집 요청") + '</span>')
     .replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : ' hidden'))
     .replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : ' hidden'));
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
@@ -2375,10 +2404,32 @@ export default {
         await refreshSessionIdleTimeout(request, env);
       }
       if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" ||
-          /^\/api\/(?:acl|page|pages|page-index|home|render|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
+          /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(env, request, pageNamespace, () => currentUser(request, env),
           () => aclTitles(env), url.pathname === "/api/acl");
         if (acl) env = {...env, acl};
+      }
+      if (url.pathname === "/api/stars" && request.method === "GET") {
+        const viewer = await currentUser(request, env);
+        if (!viewer?.id) return response({ error: "내 문서함을 보려면 회원 계정으로 로그인하세요." }, 401, cors);
+        return response({ items: await listStars(env, viewer) }, 200, cors);
+      }
+      if (url.pathname === "/api/star" && ["GET", "PUT"].includes(request.method)) {
+        const viewer = await currentUser(request, env);
+        const writing = request.method === "PUT";
+        if (writing && !viewer?.id) return response({ error: "별표를 변경하려면 회원 계정으로 로그인하세요." }, 401, cors);
+        const body = writing ? await readJsonBody(request, 2048) : null;
+        const supplied = writing ? body.title : url.searchParams.get("title");
+        const title = cleanTitle(supplied);
+        if (!title || title !== supplied) return response({ error: "문서명을 확인하세요." }, 400, cors);
+        if (writing && typeof body.starred !== "boolean") return response({ error: "별표 상태를 확인하세요." }, 400, cors);
+        if (!canReadPage(env, title)) return readDenied(cors);
+        const target = await starTitle(env, title);
+        if (!canReadPage(env, target)) return readDenied(cors);
+        if (writing) await setStar(env.DB, target, viewer, body.starred);
+        const { starCount, starred } = await starSummary(env.DB, target, viewer);
+        if (body?.starred && !starred) return response({ error: "별표를 추가할 문서를 찾을 수 없습니다." }, 404, cors);
+        return response({ title: target, count: starCount, starred }, 200, cors);
       }
       if (url.pathname === "/api/acl" && ["GET", "PUT"].includes(request.method)) {
         const change = request.method === "PUT" ? await readJsonBody(request) : null;
@@ -3392,7 +3443,7 @@ export default {
         }
         if (!canReadPage(env, value.page?.title)) return readDenied(cors, request.method);
         if (request.method === "HEAD") return new Response(null, {headers: {...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8"}});
-        if (value.page) value = { ...value, page: await pageForViewer(request, env, value.page) };
+        value = await viewerDocument(request, env, title, value);
         return response(value, 200, { ...cors, "X-AonWiki-Render": value.engine, "X-AonWiki-Cache": hit ? "HIT" : "MISS" });
       }
       if (url.pathname === "/api/render" && request.method === "POST") {
@@ -3424,12 +3475,12 @@ export default {
         if (!canReadPage(env, title)) return readDenied(cors);
         const page = await findWikiPage(env, title);
         if (!canReadPage(env, page?.title)) return readDenied(cors);
-        if (!page) return response({ page: null, deleted: await wasPageDeleted(env, title) }, 200, cors);
-        if (url.searchParams.get("revision") === "1") {
+        if (page && url.searchParams.get("revision") === "1") {
           const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
           if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
         }
-        return response({ deleted: false, page: await pageForViewer(request, env, page) }, 200, cors);
+        const deleted = !page && await wasPageDeleted(env, title);
+        return response(await viewerDocument(request, env, title, {page, deleted}), 200, cors);
       }
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
@@ -3588,7 +3639,9 @@ export default {
           if (targetPermission) return response({ error: targetPermission.error }, targetPermission.status, cors);
           const occupied = await env.DB.prepare("SELECT title FROM pages WHERE title = ? COLLATE NOCASE").bind(title).first();
           if (occupied) return response({ error: "변경할 제목이 이미 사용 중입니다." }, 409, cors);
-          const history = await env.DB.prepare("SELECT id FROM revisions WHERE title = ? LIMIT 1").bind(title).first();
+          await ensureStars(db);
+          const history = await env.DB.prepare(`SELECT 1 FROM revisions WHERE title = ?
+            UNION ALL SELECT 1 FROM page_stars WHERE title = ? LIMIT 1`).bind(title, title).first();
           if (history) return response({ error: "삭제된 문서의 역사가 남아 있는 제목으로 이동할 수 없습니다." }, 409, cors);
           const targetAcl = await db.prepare("SELECT 1 FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules <> '[]' LIMIT 1").bind(title).first();
           if (targetAcl) return response({error:"이동할 제목에 별도 문서 ACL이 설정되어 있습니다."}, 409, cors);
@@ -3598,9 +3651,14 @@ export default {
             return response({ error: "변경할 제목이 다른 문서의 이전 제목으로 사용 중입니다." }, 409, cors);
           }
 
+          // Do not merge stars from distinct deleted and live documents. Move
+          // subscriptions only when the preceding page update actually ran.
           writes.push(db.prepare(`UPDATE pages SET title = ?, content = ?, updated_at = ?
-            WHERE title = ? AND NOT EXISTS (SELECT 1 FROM revisions WHERE title = ?)`)
-            .bind(title, content, now, originalTitle, title));
+            WHERE title = ? AND NOT EXISTS (SELECT 1 FROM revisions WHERE title = ?)
+              AND NOT EXISTS (SELECT 1 FROM page_stars WHERE title = ?)`)
+            .bind(title, content, now, originalTitle, title, title));
+          writes.push(db.prepare("UPDATE page_stars SET title = ? WHERE title = ? AND changes() = 1")
+            .bind(title, originalTitle));
           for (const table of ["revisions", "page_aliases", "page_link_colors", "page_protections", "official_documents"]) {
             writes.push(db.prepare(`UPDATE ${table} SET title = ? WHERE title = ?
               AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`)

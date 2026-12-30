@@ -480,6 +480,47 @@ async function adminRoles(env, actor, change) {
   return { ok: true, username: target.username, action };
 }
 
+// worker/src/stars.js
+var initialized3 = /* @__PURE__ */ new WeakSet();
+async function ensureStars(db) {
+  if (initialized3.has(db)) return;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS page_stars (
+    user_id TEXT NOT NULL, title TEXT NOT NULL, starred_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, title)
+  ) WITHOUT ROWID`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_page_stars_title ON page_stars(title)").run();
+  initialized3.add(db);
+}
+async function starSummary(db, title, user) {
+  await ensureStars(db);
+  const row = await db.prepare(`SELECT
+    (SELECT count(*) FROM page_stars WHERE title = ?) AS starCount,
+    EXISTS (SELECT 1 FROM page_stars WHERE user_id = ? AND title = ?) AS starred`).bind(title, user?.id ?? null, title).first();
+  return { starCount: row.starCount, starred: Boolean(row.starred) };
+}
+async function setStar(db, title, user, starred) {
+  await ensureStars(db);
+  if (starred) {
+    await db.prepare(`INSERT OR IGNORE INTO page_stars (user_id, title, starred_at)
+      SELECT ?, title, ? FROM pages WHERE title = ?`).bind(user.id, (/* @__PURE__ */ new Date()).toISOString(), title).run();
+  } else {
+    await db.prepare("DELETE FROM page_stars WHERE user_id = ? AND title = ?").bind(user.id, title).run();
+  }
+}
+async function listStars(env, user) {
+  const db = env.DB;
+  await ensureStars(db);
+  const { results } = await db.prepare(`SELECT s.title, s.starred_at AS starredAt,
+    COALESCE(p.updated_at, (SELECT created_at FROM revisions
+      WHERE title = s.title ORDER BY id DESC LIMIT 1), s.starred_at) AS updatedAt,
+    p.title IS NULL AS deleted,
+    (SELECT count(*) FROM page_stars other WHERE other.title = s.title) AS count
+    FROM page_stars s LEFT JOIN pages p ON p.title = s.title
+    WHERE s.user_id = ?
+    ORDER BY updatedAt DESC, starredAt DESC, s.title`).bind(user.id).all();
+  return results.filter((row) => !env.acl || env.acl.canRead(row.title)).map((row) => ({ ...row, deleted: Boolean(row.deleted) }));
+}
+
 // worker/src/spelling-text.js
 function mapPlainText(source, transform) {
   const text = String(source ?? "");
@@ -1605,6 +1646,7 @@ async function currentUser(request, env) {
     await ensureWikiAdminSchema(env);
     const admin = await env.DB.prepare("SELECT user_id FROM wiki_admins WHERE user_id = ?").bind(user.id).first();
     return {
+      id: user.id,
       username: user.username,
       role: admin ? "admin" : "user",
       isAdmin: Boolean(admin),
@@ -3149,12 +3191,19 @@ async function findWikiPage(env, title) {
   }
   return page;
 }
-async function pageForViewer(request, env, page) {
+async function starTitle(env, title) {
+  if (title === FRONT_PAGE) return (await findWikiPage(env, title)).title;
+  if (title === LICENSE_PAGE) return title;
+  await ensurePageAliasSchema(env);
+  const alias = await env.DB.prepare(`SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE
+    AND NOT EXISTS (SELECT 1 FROM pages WHERE title = ?)`).bind(title, title).first();
+  return alias?.title || title;
+}
+async function pageForViewer(request, env, page, viewer) {
   await Promise.all([ensurePageProtectionSchema(env), ensureOfficialDocumentSchema(env)]);
-  const [protection, official, viewer] = await Promise.all([
+  const [protection, official] = await Promise.all([
     page.title === LICENSE_PAGE ? LICENSE_PROTECTION : env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
-    env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first(),
-    currentUser(request, env)
+    env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first()
   ]);
   const user = viewer || anonymousEditorIdentity(request);
   const denied = await checkPageEditPermission(env, user, page.title, page.title, protection || null);
@@ -3174,6 +3223,15 @@ async function pageForViewer(request, env, page) {
     officialMarkedBy: official?.marked_by || "",
     officialUpdatedAt: official?.updated_at || ""
   };
+}
+async function viewerDocument(request, env, title, data) {
+  if (!data.page && !data.deleted) return { ...data, starCount: 0, starred: false };
+  const viewer = await currentUser(request, env);
+  const [page, stars] = await Promise.all([
+    data.page ? pageForViewer(request, env, data.page, viewer) : null,
+    starSummary(env.DB, data.page?.title || title, viewer)
+  ]);
+  return { ...data, ...stars, page: page && { ...page, ...stars } };
 }
 function publicSiteOrigin(request, env) {
   return new URL(request.url).origin.replace(/\/$/, "");
@@ -3314,9 +3372,13 @@ async function renderFullWikiDocument(request, env, title) {
   });
   const ssrUser = await currentUser(request, env);
   const ssrEditUser = ssrUser || anonymousEditorIdentity(request);
-  const ssrEditDenied = found ? await checkPageEditPermission(env, ssrEditUser, actualTitle) : null;
+  const [ssrEditDenied, stars] = await Promise.all([
+    found ? checkPageEditPermission(env, ssrEditUser, actualTitle, actualTitle, protection) : null,
+    found || deleted ? starSummary(env.DB, actualTitle, ssrUser) : { starCount: 0, starred: false }
+  ]);
   const state = {
     title: actualTitle,
+    ...stars,
     updatedAt: found ? page.updated_at : "",
     content: found ? String(page.content || "") : "",
     metadata: found ? mergeNamuRenderMetadata(rendered.metadata, page.content || "") : { categories: [], backlinks: [] },
@@ -3356,7 +3418,7 @@ async function renderFullWikiDocument(request, env, title) {
     html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
   html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
-  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="title-button" type="button" hidden>\uD3B8\uC9D1', () => 'id="edit" class="title-button" type="button">' + (!found ? "\uBB38\uC11C \uB9CC\uB4E4\uAE30" : state.canEdit ? "\uD3B8\uC9D1" : "\uD3B8\uC9D1\uC694\uCCAD")).replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
+  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<span id="save-page-count">0</span>', '<span id="save-page-count">' + state.starCount + "</span>").replace(/<button id="save-page"[^>]*>/, (button) => state.starred ? button.replace('aria-pressed="false"', 'aria-pressed="true"').replaceAll("\uB0B4 \uBB38\uC11C\uD568\uC5D0 \uCD94\uAC00", "\uB0B4 \uBB38\uC11C\uD568\uC5D0\uC11C \uC81C\uAC70") : button).replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="title-button" type="button" hidden>\uD3B8\uC9D1', () => 'id="edit" class="title-button" type="button"><span class="aon-ui-icon" aria-hidden="true" data-aon-icon="' + (!found ? "plus" : state.canEdit ? "doc-edit" : "doc-request") + '"></span><span class="aon-icon-label">' + (!found ? "\uBB38\uC11C \uB9CC\uB4E4\uAE30" : state.canEdit ? "\uD3B8\uC9D1" : "\uD3B8\uC9D1 \uC694\uCCAD") + "</span>").replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
   const appScriptMatch = html.match(appScriptPattern);
   if (!appScriptMatch) throw new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC app.bundle.js/app.js \uC2A4\uD06C\uB9BD\uD2B8 \uC704\uCE58\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
@@ -3456,7 +3518,7 @@ var index_default = {
       if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
       }
-      if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" || /^\/api\/(?:acl|page|pages|page-index|home|render|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
+      if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" || /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(
           env,
           request,
@@ -3466,6 +3528,28 @@ var index_default = {
           url.pathname === "/api/acl"
         );
         if (acl) env = { ...env, acl };
+      }
+      if (url.pathname === "/api/stars" && request.method === "GET") {
+        const viewer = await currentUser(request, env);
+        if (!viewer?.id) return response({ error: "\uB0B4 \uBB38\uC11C\uD568\uC744 \uBCF4\uB824\uBA74 \uD68C\uC6D0 \uACC4\uC815\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 401, cors);
+        return response({ items: await listStars(env, viewer) }, 200, cors);
+      }
+      if (url.pathname === "/api/star" && ["GET", "PUT"].includes(request.method)) {
+        const viewer = await currentUser(request, env);
+        const writing = request.method === "PUT";
+        if (writing && !viewer?.id) return response({ error: "\uBCC4\uD45C\uB97C \uBCC0\uACBD\uD558\uB824\uBA74 \uD68C\uC6D0 \uACC4\uC815\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 401, cors);
+        const body = writing ? await readJsonBody(request, 2048) : null;
+        const supplied = writing ? body.title : url.searchParams.get("title");
+        const title = cleanTitle(supplied);
+        if (!title || title !== supplied) return response({ error: "\uBB38\uC11C\uBA85\uC744 \uD655\uC778\uD558\uC138\uC694." }, 400, cors);
+        if (writing && typeof body.starred !== "boolean") return response({ error: "\uBCC4\uD45C \uC0C1\uD0DC\uB97C \uD655\uC778\uD558\uC138\uC694." }, 400, cors);
+        if (!canReadPage(env, title)) return readDenied(cors);
+        const target = await starTitle(env, title);
+        if (!canReadPage(env, target)) return readDenied(cors);
+        if (writing) await setStar(env.DB, target, viewer, body.starred);
+        const { starCount, starred } = await starSummary(env.DB, target, viewer);
+        if (body?.starred && !starred) return response({ error: "\uBCC4\uD45C\uB97C \uCD94\uAC00\uD560 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        return response({ title: target, count: starCount, starred }, 200, cors);
       }
       if (url.pathname === "/api/acl" && ["GET", "PUT"].includes(request.method)) {
         const change = request.method === "PUT" ? await readJsonBody(request) : null;
@@ -4443,7 +4527,7 @@ var index_default = {
         }
         if (!canReadPage(env, value.page?.title)) return readDenied(cors, request.method);
         if (request.method === "HEAD") return new Response(null, { headers: { ...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8" } });
-        if (value.page) value = { ...value, page: await pageForViewer(request, env, value.page) };
+        value = await viewerDocument(request, env, title, value);
         return response(value, 200, { ...cors, "X-AonWiki-Render": value.engine, "X-AonWiki-Cache": hit ? "HIT" : "MISS" });
       }
       if (url.pathname === "/api/render" && request.method === "POST") {
@@ -4475,12 +4559,12 @@ var index_default = {
         if (!canReadPage(env, title)) return readDenied(cors);
         const page = await findWikiPage(env, title);
         if (!canReadPage(env, page?.title)) return readDenied(cors);
-        if (!page) return response({ page: null, deleted: await wasPageDeleted(env, title) }, 200, cors);
-        if (url.searchParams.get("revision") === "1") {
+        if (page && url.searchParams.get("revision") === "1") {
           const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
           if (latest && latest.created_at === page.updated_at) page.revisionId = latest.id;
         }
-        return response({ deleted: false, page: await pageForViewer(request, env, page) }, 200, cors);
+        const deleted = !page && await wasPageDeleted(env, title);
+        return response(await viewerDocument(request, env, title, { page, deleted }), 200, cors);
       }
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
@@ -4626,7 +4710,9 @@ var index_default = {
           if (targetPermission) return response({ error: targetPermission.error }, targetPermission.status, cors);
           const occupied = await env.DB.prepare("SELECT title FROM pages WHERE title = ? COLLATE NOCASE").bind(title).first();
           if (occupied) return response({ error: "\uBCC0\uACBD\uD560 \uC81C\uBAA9\uC774 \uC774\uBBF8 \uC0AC\uC6A9 \uC911\uC785\uB2C8\uB2E4." }, 409, cors);
-          const history = await env.DB.prepare("SELECT id FROM revisions WHERE title = ? LIMIT 1").bind(title).first();
+          await ensureStars(db);
+          const history = await env.DB.prepare(`SELECT 1 FROM revisions WHERE title = ?
+            UNION ALL SELECT 1 FROM page_stars WHERE title = ? LIMIT 1`).bind(title, title).first();
           if (history) return response({ error: "\uC0AD\uC81C\uB41C \uBB38\uC11C\uC758 \uC5ED\uC0AC\uAC00 \uB0A8\uC544 \uC788\uB294 \uC81C\uBAA9\uC73C\uB85C \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 409, cors);
           const targetAcl = await db.prepare("SELECT 1 FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules <> '[]' LIMIT 1").bind(title).first();
           if (targetAcl) return response({ error: "\uC774\uB3D9\uD560 \uC81C\uBAA9\uC5D0 \uBCC4\uB3C4 \uBB38\uC11C ACL\uC774 \uC124\uC815\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4." }, 409, cors);
@@ -4636,7 +4722,9 @@ var index_default = {
             return response({ error: "\uBCC0\uACBD\uD560 \uC81C\uBAA9\uC774 \uB2E4\uB978 \uBB38\uC11C\uC758 \uC774\uC804 \uC81C\uBAA9\uC73C\uB85C \uC0AC\uC6A9 \uC911\uC785\uB2C8\uB2E4." }, 409, cors);
           }
           writes.push(db.prepare(`UPDATE pages SET title = ?, content = ?, updated_at = ?
-            WHERE title = ? AND NOT EXISTS (SELECT 1 FROM revisions WHERE title = ?)`).bind(title, content, now, originalTitle, title));
+            WHERE title = ? AND NOT EXISTS (SELECT 1 FROM revisions WHERE title = ?)
+              AND NOT EXISTS (SELECT 1 FROM page_stars WHERE title = ?)`).bind(title, content, now, originalTitle, title, title));
+          writes.push(db.prepare("UPDATE page_stars SET title = ? WHERE title = ? AND changes() = 1").bind(title, originalTitle));
           for (const table of ["revisions", "page_aliases", "page_link_colors", "page_protections", "official_documents"]) {
             writes.push(db.prepare(`UPDATE ${table} SET title = ? WHERE title = ?
               AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(title, originalTitle, title, now));

@@ -210,7 +210,7 @@ assert.match(app, /function setEditorMode\(mode/, "editor modes must be managed 
 assert.match(app, /async function renderEditorPreview\(/, "editor preview must use the shared renderer");
 assert.match(app, /function scheduleServerEditorPreview\(/, "editor preview must refresh when source changes");
 assert.match(app, /file:\["\[\[파일:/, "editor must support inserting file markup");
-assert.match(app, /template:\["\[\[틀:/, "editor must support inserting template markup");
+assert.match(app, /template:\["\[include\(","\)\]"/, "template tool must insert a transclusion");
 assert.match(app, /if \(data\.clientRender\)/, "editor preview must consume browser WASM fallback payloads");
 assert.ok(worker.includes('if (content.length > 6000 || title === "아온")'), "long and heavy documents must use the same browser fallback in the reader and preview");
 assert.match(worker, /editor preview switched to browser WASM/, "failed short previews must fall back to browser WASM");

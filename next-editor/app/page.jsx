@@ -5,11 +5,12 @@ const tools = [
   ["italic", "italic", "기울임", "I"],
   ["strike", "strikethrough", "취소선"],
   ["link", "link-2", "링크", "K"],
-  ["image", "file-image", "파일"],
+  ["file", "file-image", "파일"],
   ["footnote", "superscript", "각주"],
   ["template", "braces", "틀"],
 ];
 const extraTools = [
+  ["image", "file-image", "파일 업로드"],
   ["underline", "underline", "밑줄"],
   ["heading", "heading", "문단 제목"],
   ["list", "list", "글머리 목록"],
@@ -20,9 +21,9 @@ const extraTools = [
 ];
 
 const tabs = [
-  ["write", "pencil-line", "편집기", "editor-code-pane"],
-  ["raw", "code", "RAW 편집", "editor-code-pane"],
-  ["preview", "eye", "미리보기", "editor-preview-pane"],
+  ["write", "편집기", "editor-code-pane"],
+  ["raw", "RAW 편집", "editor-code-pane"],
+  ["preview", "미리보기", "editor-preview-pane"],
 ];
 
 function Icon({ name }) {
@@ -37,9 +38,9 @@ function EditorHeading() {
         <span id="editor-breadcrumb" className="editor-breadcrumb-state" hidden>(편집)</span>
       </h1>
       <div className="editor-heading-actions editor-context-actions" role="group" aria-label="문서 작업">
-        <button id="editor-backlinks-action" type="button"><Icon name="anchor" />역링크</button>
-        <button id="editor-move-action" type="button"><Icon name="share" />이동</button>
-        <button id="editor-delete-action" type="button"><Icon name="trash-2" />삭제</button>
+        <button id="editor-backlinks-action" type="button"><Icon name="doc-anchor" />역링크</button>
+        <button id="editor-move-action" type="button"><Icon name="doc-move" />이동</button>
+        <button id="editor-delete-action" type="button"><Icon name="doc-trash" />삭제</button>
       </div>
     </header>
   );
@@ -55,7 +56,7 @@ function ToolButtons({items, showLabel}) {
         aria-label={label}
         aria-keyshortcuts={shortcut ? `Control+${shortcut} Meta+${shortcut}` : undefined}
         title={shortcut ? `${label} (Ctrl+${shortcut})` : label}>
-        <Icon name={icon} />{showLabel && <span>{label}</span>}
+        {showLabel ? <span>{label}</span> : <Icon name={icon} />}
       </button>
     );
   });
@@ -65,7 +66,7 @@ function Toolbar() {
   return (
     <div className="editor-toolbar-line">
       <div className="editor-tabs" role="tablist" aria-label="편집 화면" aria-owns="editor-tab-compare">
-        {tabs.map(([mode, icon, label, panel], index) => (
+        {tabs.map(([mode, label, panel], index) => (
           <button
             key={mode} type="button" role="tab"
             id={`editor-tab-${mode}`}
@@ -74,7 +75,7 @@ function Toolbar() {
             tabIndex={index === 0 ? 0 : -1}
             aria-controls={panel}
           >
-            <Icon name={icon} />{label}
+            {label}
           </button>
         ))}
       </div>
@@ -100,6 +101,10 @@ function PublishPanel() {
             문서 편집을 저장하면 기여한 내용을 CC0으로 배포하고, 기여한 문서에 대한 하이퍼링크나 URL을 이용한 저작자 표시로 충분하다는 데 동의합니다. <strong>이 동의는 철회할 수 없습니다.</strong>
           </span>
         </label>
+        <label id="request-sharing" className="editor-public-ack" hidden>
+          <input id="request-publish" type="checkbox" />
+          <span></span>
+        </label>
         <p id="editor-ip-warning" className="editor-ip-warning" hidden></p>
         <p id="editor-login-note" className="editor-login-note" hidden></p>
         <p id="editor-spelling-note">맞춤법 봇이 수정한 줄에서 오류를 찾으면 원문 다음에 교정판을 남깁니다.</p>
@@ -107,10 +112,10 @@ function PublishPanel() {
       <p id="editor-status" className="editor-status" role="status"></p>
       <div className="editor-actions">
         <p id="editor-save-note">저장하려면 기여 조건에 동의해 주세요.</p>
-        <button id="editor-cancel" className="button" type="button"><Icon name="x" />취소</button>
+        <button id="editor-cancel" className="button" type="button">취소</button>
         <button id="editor-save" className="button button-primary" type="submit"
           disabled aria-describedby="editor-save-note">
-          <Icon name="check" />저장
+          저장
         </button>
       </div>
     </section>
@@ -212,38 +217,43 @@ export default function EditorPage() {
                   <div id="editor-comparison" />
                 </section>
               </div>
-              <div className="editor-counterbar">
+              <div className="editor-counterbar editor-preview-bar">
                 <div className="editor-preview-controls">
                   <button id="editor-preview-refresh" type="button" title="미리보기 새로고침">
                     <Icon name="refresh-cw" />새로고침
                   </button>
                   <span id="editor-preview-status" role="status" aria-live="polite" />
                 </div>
-                <div className="editor-extra-tools" role="group" aria-label="추가 편집 도구">
-                  <ToolButtons items={extraTools} />
-                </div>
-                <button id="editor-tab-compare" type="button" role="tab" tabIndex={-1}
-                  aria-selected="false" aria-controls="editor-compare-pane">
-                  <Icon name="git-compare" />비교
-                </button>
-                <button id="editor-help-toggle" className="button" type="button"
-                  aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false">
-                  <Icon name="book-open" />문법 도움말
-                </button>
-                <button id="editor-jump" type="button" aria-controls="editor-publish">
-                  <Icon name="arrow-down-to-line" />저장으로 이동
-                </button>
-                <span
-                  id="editor-draft-indicator"
-                  className="editor-draft-indicator"
-                  aria-live="polite"
-                >
-                  초안 자동 저장
-                </span>
-                <span id="editor-counter" className="editor-counter">
-                  0 / 200,000자
-                </span>
               </div>
+              <details id="editor-tools">
+                <summary>추가 도구</summary>
+                <div className="editor-counterbar">
+                  <div className="editor-extra-tools" role="group" aria-label="추가 편집 도구">
+                    <ToolButtons items={extraTools} />
+                  </div>
+                  <button id="editor-tab-compare" type="button" role="tab" tabIndex={-1}
+                    aria-selected="false" aria-controls="editor-compare-pane">
+                    <Icon name="git-compare" />비교
+                  </button>
+                  <button id="editor-help-toggle" className="button" type="button"
+                    aria-haspopup="dialog" aria-controls="editor-help" aria-expanded="false">
+                    <Icon name="book-open" />문법 도움말
+                  </button>
+                  <button id="editor-jump" type="button" aria-controls="editor-publish">
+                    <Icon name="arrow-down-to-line" />저장으로 이동
+                  </button>
+                  <span
+                    id="editor-draft-indicator"
+                    className="editor-draft-indicator"
+                    aria-live="polite"
+                  >
+                    초안 자동 저장
+                  </span>
+                  <span id="editor-counter" className="editor-counter">
+                    0 / 200,000자
+                  </span>
+                </div>
+              </details>
             </div>
           </fieldset>
           <PublishPanel />

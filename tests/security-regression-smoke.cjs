@@ -77,5 +77,5 @@ assert.ok(!app.includes('X-AonWiki-Admin-Token') && !app.includes('ADMIN_TOKEN_S
   "the account UI must discard obsolete tokens and never send or issue the master key");
 assert.ok(!app.includes('sessionStorage.setItem(TOKEN_SETTING'),
   "the frontend must never store an account session credential in JavaScript storage");
-assert.ok(html.includes('app.bundle.js?v=20261230-roles-v1'),
+assert.ok(html.includes('app.bundle.js?v=20261230-stars-v1'),
   "the updated cookie-auth client must have a new cache key");
