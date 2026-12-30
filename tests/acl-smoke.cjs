@@ -95,6 +95,7 @@ async function test() {
   await visibility(context);
   await aclHistory(context);
   await ruleDetails(context);
+  await protectionAcl(context);
   await safeguards(context);
   console.log("ACL validation, inheritance, write authorization and read isolation passed.");
 }
@@ -687,6 +688,71 @@ async function ruleDetails({api, acl, create, page, admin, writer, other, save})
   assert.equal((await page(targetTitle, other)).content, "이동 본문");
   assert.equal((await acl(targetTitle, "move").get()).log[0].id, changed.log[0].id);
   assert.equal((await acl(title, "move").get()).log.length, 0);
+}
+
+async function protectionAcl({api, request, acl, create, page, save, writer, other, admin}) {
+  const title = "편집 보호와 문서 ACL";
+  await create(title);
+  const edit = acl(title, "edit");
+  const stored = () => {
+    const row = db.prepare("SELECT rules, version FROM wiki_acl WHERE scope='document' AND target=? AND permission='edit'").get(title);
+    return {rules:JSON.parse(row.rules), version:row.version};
+  };
+  const protect = (level, actor = admin, status = 200) => api("page/protection", actor, "PUT",
+    {title, level, reason:"보호 동기화"}, status);
+  const history = async () => (await api("history?title=" + encodeURIComponent(title) + "&type=acl")).revisions;
+  const fixed = condition => ({...rule(condition, "namespace"), fixed:true});
+  await protect("admin", writer, 403);
+  await protect("registered");
+  assert.deepEqual(stored(), {rules:[fixed("member")], version:1});
+  assert.deepEqual((await edit.get()).rules, stored().rules);
+  await save(title, guest, "거부", 403);
+  assert.equal((await page(title, writer)).canEdit, true);
+  await protect("registered");
+  assert.equal(stored().version, 1);
+  assert.equal((await history()).length, 1);
+  await protect("admin");
+  assert.deepEqual(stored(), {rules:[fixed("admin")], version:2});
+  await edit.put([allow], 1, admin, 409);
+  await save(title, writer, "거부", 403);
+  const html = await (await request("w/" + encodeURIComponent(title), guest)).text();
+  assert.doesNotMatch(html, /id="protection-(notice|status)"/);
+  assert.match(html, /id="page-protection"/);
+  await protect("none");
+  assert.deepEqual(stored(), {rules:[], version:3});
+  assert.equal((await page(title, guest)).canEdit, true);
+  assert.equal((await history()).length, 3);
+
+  // The protection selector never replaces hand-written rules or changes another permission.
+  await edit.set([writerOnly]);
+  await protect("registered");
+  const saved = await edit.get();
+  assert.deepEqual(saved.rules, [{...rule("member", "deny"), negated:true, fixed:true}, writerOnly]);
+  assert.deepEqual(saved.log[0].after, stored().rules);
+  assert.deepEqual(saved.log[0].before, [writerOnly]);
+  assert.equal((await page(title, writer)).canEdit, true);
+  assert.equal((await page(title, other)).canEdit, false);
+  await protect("admin");
+  assert.equal((await page(title, writer)).canEdit, false);
+  await protect("none");
+  assert.deepEqual(stored().rules, [writerOnly]);
+  assert.equal((await page(title, writer)).canEdit, true);
+  assert.equal((await page(title, other)).canEdit, false);
+  assert.equal((await acl(title, "read").get()).version, 0);
+
+  // Old records keep enforcing the same protection before and after first apply.
+  const legacy = "기존 편집 보호 마이그레이션";
+  await create(legacy);
+  db.prepare("INSERT INTO page_protections VALUES (?, 'registered', '', '담당자', ?)").run(legacy, new Date().toISOString());
+  const legacyEdit = acl(legacy, "edit");
+  assert.deepEqual((await legacyEdit.get()).rules, [fixed("member")]);
+  await api("page/protection", admin, "PUT", {title:legacy, level:"registered"});
+  assert.equal((await legacyEdit.get()).version, 1);
+  await legacyEdit.set([rule("everyone", "allow", "", new Date(Date.now() + 60000).toISOString())]);
+  assert.equal((await page(legacy, guest)).canEdit, false);
+  db.prepare("UPDATE wiki_acl SET rules=json_set(rules, '$[1].expiresAt','2000-01-01T00:00:00.000Z') WHERE target=?").run(legacy);
+  assert.deepEqual((await legacyEdit.get()).rules, [fixed("member")]);
+  assert.equal((await page(legacy, writer)).canEdit, true);
 }
 
 async function safeguards({api, acl, create, save, page, admin, writer}) {

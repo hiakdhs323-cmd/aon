@@ -136,11 +136,6 @@ function applyDocumentActionIcons(){
   ["delete-page","doc-trash","삭제"]
  ];
  controls.forEach(([id,icon,label])=>setAonIconLabel($(id),icon,label));
- const status=$("protection-status");
- if(status&&!status.hidden&&currentProtection.level!=="none"){
-  const level=currentProtection.level;
-  setAonIconLabel(status,level==="admin"?"shield-lock":"lock-keyhole",level==="admin"?"관리자 편집 보호":"회원 편집 보호");
- }
  const official=$("official-status");
  if(official&&!official.hidden)setAonIconLabel(official,"badge-check","공식 문서");
  const template=$("template-status");
@@ -4237,8 +4232,6 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
  syncReaderDetails();
  $("edit").disabled=true;
  $("official-status").hidden=true;
- $("protection-notice").hidden=true;
- $("protection-status").hidden=true;
  const requestId=++pageNavigationSequence;
  if(pushRoute){
   const existing=breadcrumbTrail.lastIndexOf(title);
@@ -4284,7 +4277,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   $("edit").disabled=false;
   if(!data.page){
    currentContent="";currentProtection={level:"none",reason:""};currentOfficial=false;currentCanEdit=null;
-   $("protection-status").hidden=true;$("protection-notice").hidden=true;$("protection-notice").replaceChildren();$("page-protection").hidden=true;$("official-document").hidden=true;
+   $("page-protection").hidden=true;$("official-document").hidden=true;
    $("message").replaceChildren();
    await showMissingDocument(title, data.deleted === true, requestId, data.canCreate !== false);
    return;
@@ -4299,30 +4292,6 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   documentRights = {canDelete:data.page.canDelete, canMove:data.page.canMove, canRequest:data.page.canRequest};
   currentCanEdit=typeof data.page.canEdit==="boolean" ? data.page.canEdit : null;
   syncDocumentEditControls();
-  const protectionStatus=$("protection-status"),protectionNotice=$("protection-notice");
-  if(currentProtection.level==="admin"){
-   protectionStatus.hidden=false;protectionStatus.textContent="관리자 편집 보호";protectionStatus.title=currentProtection.reason||"일반 회원은 편집할 수 없으며 관리자만 편집할 수 있습니다.";
-   protectionNotice.hidden=false;protectionNotice.replaceChildren();
-   const strong=document.createElement("strong");strong.textContent="이 문서는 관리자 편집 보호 상태입니다.";
-   const detail=document.createElement("span");detail.textContent=" 일반 회원은 편집할 수 없으며 관리자만 편집할 수 있습니다.";
-   setAonIconLabel(strong,"shield-lock","이 문서는 관리자 편집 보호 상태입니다.");
-  protectionNotice.append(strong,detail);
-  }else if(currentProtection.level==="registered"){
-   protectionStatus.hidden=false;protectionStatus.textContent="회원 편집 보호";protectionStatus.title=currentProtection.reason||"로그인한 회원만 편집할 수 있습니다.";
-   protectionNotice.hidden=false;protectionNotice.replaceChildren();
-   const strong=document.createElement("strong");strong.textContent="이 문서는 회원 편집 보호 상태입니다.";
-   const detail=document.createElement("span");detail.textContent=" 문서 편집은 로그인한 회원만 할 수 있습니다.";
-   setAonIconLabel(strong,"lock-keyhole","이 문서는 회원 편집 보호 상태입니다.");
-  protectionNotice.append(strong,detail);
-  }else{
-   protectionStatus.hidden=true;protectionStatus.textContent="";protectionStatus.title="";
-   protectionNotice.hidden=true;protectionNotice.replaceChildren();
-  }
-  if(currentProtection.level!=="none"&&currentProtection.reason){
-   const reason=document.createElement("div");reason.className="protection-reason";
-   const label=document.createElement("strong");label.textContent="보호 사유: ";
-   reason.append(label,document.createTextNode(currentProtection.reason));protectionNotice.append(reason);
-  }
   currentOfficial=Boolean(data.page.official);
   currentCanEdit=data.page.canEdit;
   const templateStatusAfterLoad=$("template-status");
@@ -6315,7 +6284,7 @@ function showSearchView(query){
  $("home").classList.remove("active");$("new").classList.remove("active");
  $("edit").hidden=true;$("history-tab").hidden=true;
  $("upload").hidden=true;$("file-manager").hidden=true;$("delete-page").hidden=true;
- $("page-protection").hidden=true;$("official-document").hidden=true;$("protection-status").hidden=true;
+ $("page-protection").hidden=true;$("official-document").hidden=true;
 }
 function appendSearchHighlighted(target, text, query) {
   const value = String(text || "").normalize("NFC");

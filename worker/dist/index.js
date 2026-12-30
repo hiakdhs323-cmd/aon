@@ -393,6 +393,64 @@ async function ensureAclSchema(db) {
   await ensureAclEvents(db);
   initialized2.add(db);
 }
+function withProtection(level, custom) {
+  if (level !== "admin" && level !== "registered") return custom;
+  const condition = level === "admin" ? "admin" : "member";
+  return custom.length ? [{ ...permanent(condition, "deny"), negated: true }, ...custom] : [permanent(condition, "namespace")];
+}
+function activeRules(raw, now) {
+  const rules2 = JSON.parse(raw).filter((rule) => !rule.expiresAt || Date.parse(rule.expiresAt) > now);
+  if (rules2.length === 1 && rules2[0].fixed && rules2[0].negated) {
+    return [permanent(rules2[0].condition, "namespace")];
+  }
+  return rules2;
+}
+function writeAcl(db, scope, target, permission, rules2, version, requirePage = false) {
+  return db.prepare(`INSERT INTO wiki_acl (scope, target, permission, rules, version, log)
+    SELECT ?1, ?2, ?3, ?4, ?5 + 1, '[]'
+    WHERE (?6 = 0 OR EXISTS (SELECT 1 FROM pages WHERE title = ?2))
+      AND (?5 = 0 OR EXISTS (
+        SELECT 1 FROM wiki_acl WHERE scope = ?1 AND target = ?2 AND permission = ?3 AND version = ?5))
+    ON CONFLICT(scope, target, permission) DO UPDATE SET
+      rules = excluded.rules, version = excluded.version WHERE wiki_acl.version = ?5`).bind(scope, target, permission, JSON.stringify(rules2), version, requirePage ? 1 : 0);
+}
+async function setPageProtection(db, title, level, reason, user) {
+  await ensureAclSchema(db);
+  const prior = await db.prepare(`SELECT p.level, p.reason, a.rules, coalesce(a.version, 0) AS version
+    FROM pages w LEFT JOIN page_protections p ON p.title = w.title
+    LEFT JOIN wiki_acl a ON a.scope = 'document' AND a.target = w.title AND a.permission = 'edit'
+    WHERE w.title = ?`).bind(title).first();
+  if (!prior) fail(404, "\uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  const now = Date.now();
+  const stored = activeRules(prior.rules || "[]", now);
+  if ((prior.level || "none") === level && (level === "none" || stored[0]?.fixed && prior.reason === reason)) {
+    return { level, reason: prior.reason || "" };
+  }
+  const custom = stored.filter((rule) => !rule.fixed);
+  const before = withProtection(prior.level, custom);
+  const after = withProtection(level, custom);
+  const at = new Date(now).toISOString();
+  const label = { none: "\uBCF4\uD638 \uD574\uC81C", registered: "\uB85C\uADF8\uC778\uB41C \uC0AC\uC6A9\uC790", admin: "\uAD00\uB9AC\uC790" }[level];
+  const event = {
+    user,
+    at,
+    count: after.length,
+    version: prior.version + 1,
+    before,
+    after,
+    summary: "\uD3B8\uC9D1 \uBCF4\uD638 \xB7 " + label,
+    description: "\uD3B8\uC9D1 ACL \uBCC0\uACBD \xB7 " + label,
+    reason: publicReason(reason)
+  };
+  const write = writeAcl(db, "document", title, "edit", after, prior.version, true);
+  const metadata = level === "none" ? db.prepare("DELETE FROM page_protections WHERE title = ? AND changes() = 1").bind(title) : db.prepare(`INSERT INTO page_protections (title, level, reason, protected_by, updated_at)
+        SELECT ?, ?, ?, ?, ? WHERE changes() = 1
+        ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason,
+          protected_by = excluded.protected_by, updated_at = excluded.updated_at`).bind(title, level, reason, user, at);
+  const [saved] = await db.batch([write, metadata, ...recordAclChange(db, "document", title, "edit", event)]);
+  if (!saved.meta.changes) fail(409, "\uBB38\uC11C\uB098 ACL\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
+  return { level, reason: level === "none" ? "" : reason, protectedBy: user, updatedAt: at };
+}
 function normalizeRule(input, scope, ns, now) {
   const { condition, action } = input || {};
   if (!conditions.includes(condition)) fail(400, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 ACL \uC870\uAC74\uC785\uB2C8\uB2E4.");
@@ -457,7 +515,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
   const entries = /* @__PURE__ */ new Map();
   let restricted = false;
   for (const row of results) {
-    const list = JSON.parse(row.rules).filter((rule) => !rule.expiresAt || Date.parse(rule.expiresAt) > now);
+    const list = activeRules(row.rules, now);
     if (list.length && row.permission === "read") restricted = true;
     if (list.length) entries.set(key(row.scope, row.target, row.permission), list);
   }
@@ -526,7 +584,11 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
     const record = await db.prepare("SELECT version, log, rules FROM wiki_acl WHERE scope = ? AND target = ? AND permission = ?").bind(scope, target, permission).first();
     let version = record?.version ?? 0;
     const legacy = record ? JSON.parse(record.log) : [];
-    let rules2 = record ? JSON.parse(record.rules).filter((rule) => !rule.expiresAt || Date.parse(rule.expiresAt) > now) : [];
+    const main = title === FRONT_PAGE || title === "\uB300\uBB38";
+    const level = main ? "admin" : protection?.level;
+    const editLevel = scope === "document" && permission === "edit" ? level : null;
+    const stored = record ? activeRules(record.rules, now) : [];
+    let rules2 = withProtection(editLevel, stored.filter((rule) => !rule.fixed));
     if (change) {
       if (change.version !== version) fail(409, "ACL\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
       if (!Array.isArray(change.rules) || change.rules.length > 100) fail(400, "\uADDC\uCE59\uC740 \uCD5C\uB300 100\uAC1C\uAE4C\uC9C0 \uB4F1\uB85D\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
@@ -541,7 +603,8 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
         if (seen.has(identity)) fail(400, "\uAC19\uC740 \uC870\uAC74\uC758 \uADDC\uCE59\uC774 \uC774\uBBF8 \uC788\uC2B5\uB2C8\uB2E4.");
         seen.add(identity);
       }
-      const details = describeAclChange(permission, before, rules2);
+      const details = describeAclChange(permission, before.filter((rule) => !rule.fixed), rules2);
+      rules2 = withProtection(editLevel, rules2);
       if (details) {
         const event = {
           ...details,
@@ -553,23 +616,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
           before,
           after: rules2
         };
-        const write = db.prepare(`INSERT INTO wiki_acl (scope, target, permission, rules, version, log)
-          SELECT ?, ?, ?, ?, ?, '[]' WHERE ? = 0 OR EXISTS (
-            SELECT 1 FROM wiki_acl WHERE scope = ? AND target = ? AND permission = ? AND version = ?)
-          ON CONFLICT(scope, target, permission) DO UPDATE SET
-            rules = excluded.rules, version = excluded.version WHERE wiki_acl.version = ?`).bind(
-          scope,
-          target,
-          permission,
-          JSON.stringify(rules2),
-          version + 1,
-          version,
-          scope,
-          target,
-          permission,
-          version,
-          version
-        );
+        const write = writeAcl(db, scope, target, permission, rules2, version);
         const [saved] = await db.batch([write, ...recordAclChange(db, scope, target, permission, event)]);
         if (!saved.meta.changes) fail(409, "\uB2E4\uB978 \uAD00\uB9AC\uC790\uAC00 \uBA3C\uC800 \uBCC0\uACBD\uD588\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694.");
         version++;
@@ -578,11 +625,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
       }
     }
     const history = canManage ? await aclLog(db, scope, target, permission, beforeId, legacy) : { log: [], hasMore: false };
-    const main = title === FRONT_PAGE || title === "\uB300\uBB38";
-    const level = main ? "admin" : protection?.level;
-    const baseline = permission === "edit" && scope === "document" && level && level !== "none" ? [permanent(level === "admin" ? "admin" : "member", "namespace")] : [];
-    const fallback = scope === "namespace" ? defaultRules(ns, permission) : baseline;
-    const effective = rules2.length ? rules2 : fallback;
+    const effective = !rules2.length && scope === "namespace" ? defaultRules(ns, permission) : rules2;
     const canEdit = canRead(title) && allowed(title, "edit") && (viewer.admin || level !== "admin" && (level !== "registered" || !!viewer.username));
     return {
       title,
@@ -3604,8 +3647,6 @@ async function renderFullWikiDocument(request, env, title) {
     deleted,
     clientRenderPending
   };
-  const protectionLabel = protection?.level === "admin" ? "\uAD00\uB9AC\uC790 \uD3B8\uC9D1 \uBCF4\uD638" : protection?.level === "registered" ? "\uD68C\uC6D0 \uD3B8\uC9D1 \uBCF4\uD638" : "";
-  const protectionMessage = protectionLabel ? protection?.reason || (protection.level === "admin" ? "\uC774 \uBB38\uC11C\uB294 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD560 \uC218 \uC788\uB3C4\uB85D \uBCF4\uD638\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4." : "\uC774 \uBB38\uC11C\uB294 \uB85C\uADF8\uC778\uD55C \uD68C\uC6D0\uB9CC \uD3B8\uC9D1\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.") : "";
   const indexable = found && (!env.acl || env.acl.publicRead(title) && env.acl.publicRead(actualTitle));
   const pageSeoTags = [
     '<meta name="description" content="' + escapeHtml(description) + '">',
@@ -3630,7 +3671,7 @@ async function renderFullWikiDocument(request, env, title) {
     html = html.replace(/<\/head>/i, () => pageSeoTags + "\n</head>");
   }
   html = html.replace('<html lang="ko">', '<html lang="ko" data-reader>');
-  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<span id="save-page-count">0</span>', '<span id="save-page-count">' + state.starCount + "</span>").replace(/<button id="save-page"[^>]*>/, (button) => state.starred ? button.replace('aria-pressed="false"', 'aria-pressed="true"').replaceAll("\uB0B4 \uBB38\uC11C\uD568\uC5D0 \uCD94\uAC00", "\uB0B4 \uBB38\uC11C\uD568\uC5D0\uC11C \uC81C\uAC70") : button).replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + "</span>" : '<span id="protection-status" class="protection-status" hidden></span>').replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + "</div>" : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="title-button" type="button" hidden>\uD3B8\uC9D1', () => 'id="edit" class="title-button" type="button"><span class="aon-ui-icon" aria-hidden="true" data-aon-icon="' + (!found ? "plus" : state.canEdit ? "doc-edit" : "doc-request") + '"></span><span class="aon-icon-label">' + (!found ? "\uBB38\uC11C \uB9CC\uB4E4\uAE30" : state.canEdit ? "\uD3B8\uC9D1" : "\uD3B8\uC9D1 \uC694\uCCAD") + "</span>").replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
+  html = html.replace("<body>", '<body data-ssr-page="true">').replace('<span id="save-page-count">0</span>', '<span id="save-page-count">' + state.starCount + "</span>").replace(/<button id="save-page"[^>]*>/, (button) => state.starred ? button.replace('aria-pressed="false"', 'aria-pressed="true"').replaceAll("\uB0B4 \uBB38\uC11C\uD568\uC5D0 \uCD94\uAC00", "\uB0B4 \uBB38\uC11C\uD568\uC5D0\uC11C \uC81C\uAC70") : button).replace('<section id="document-view" class="document-view" hidden>', '<section id="document-view" class="document-view">').replace('<h1 id="title"></h1>', () => '<h1 id="title">' + escapeHtml(titleText) + "</h1>").replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + "</span>").replace('<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>' : '<span id="template-status" class="template-status" hidden>\uACF5\uC2DD \uD2C0 \uBB38\uC11C</span>').replace('<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>', state.official ? '<span id="official-status" class="official-status">\uACF5\uC2DD \uBB38\uC11C</span>' : '<span id="official-status" class="official-status" hidden>\uACF5\uC2DD \uBB38\uC11C</span>').replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + "</div>").replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : "") + ">" + (rendered.html || textFallbackHtml) + "</article>").replace('id="edit" class="title-button" type="button" hidden>\uD3B8\uC9D1', () => 'id="edit" class="title-button" type="button"><span class="aon-ui-icon" aria-hidden="true" data-aon-icon="' + (!found ? "plus" : state.canEdit ? "doc-edit" : "doc-request") + '"></span><span class="aon-icon-label">' + (!found ? "\uBB38\uC11C \uB9CC\uB4E4\uAE30" : state.canEdit ? "\uD3B8\uC9D1" : "\uD3B8\uC9D1 \uC694\uCCAD") + "</span>").replace('id="discussion-tab" type="button" hidden', 'id="discussion-tab" type="button"' + (found ? "" : " hidden")).replace('id="backlinks-tab" type="button" hidden', 'id="backlinks-tab" type="button"' + (found ? "" : " hidden"));
   const appScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;
   const appScriptMatch = html.match(appScriptPattern);
   if (!appScriptMatch) throw new Error("\uD504\uB7F0\uD2B8\uC5D4\uB4DC app.bundle.js/app.js \uC2A4\uD06C\uB9BD\uD2B8 \uC704\uCE58\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
@@ -4012,45 +4053,11 @@ var index_default = {
         if (title === LICENSE_PAGE) return response({ error: "\uB77C\uC774\uC120\uC2A4 \uBB38\uC11C\uC758 \uAD00\uB9AC\uC790 \uD3B8\uC9D1 \uBCF4\uD638\uB294 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
         if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uBCF4\uD638\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
         if (!["none", "registered", "admin"].includes(level)) return response({ error: "\uC62C\uBC14\uB978 \uBCF4\uD638 \uC218\uC900\uC744 \uC120\uD0DD\uD558\uC138\uC694." }, 400, cors);
-        const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
-        if (!page) return response({ error: "\uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
         await ensurePageProtectionSchema(env);
         await ensureRevisionSchema(env);
-        const db = env.DB;
-        const now = (/* @__PURE__ */ new Date()).toISOString();
-        const labels = { none: "\uBCF4\uD638 \uD574\uC81C", registered: "\uB85C\uADF8\uC778\uB41C \uC0AC\uC6A9\uC790", admin: "\uAD00\uB9AC\uC790" };
-        const protectionRules = (value) => !value || value === "none" ? [] : [{
-          condition: value === "admin" ? "admin" : "member",
-          value: "",
-          action: "namespace",
-          expiresAt: null,
-          fixed: true
-        }];
-        const prior = await db.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
-        if ((prior?.level ?? "none") === level && (level === "none" || prior.reason === reason)) {
-          return response({ ok: true, title, protection: { level, reason: prior?.reason || "" } }, 200, cors);
-        }
-        const change = level === "none" ? db.prepare(`DELETE FROM page_protections WHERE title = ?1 AND level = ?2 AND reason = ?3
-              AND EXISTS (SELECT 1 FROM pages WHERE title = ?1)`).bind(title, prior.level, prior.reason) : db.prepare(`INSERT INTO page_protections (title, level, reason, protected_by, updated_at)
-              SELECT title, ?2, ?3, ?4, ?5 FROM pages WHERE title = ?1
-                AND (?6 IS NULL OR EXISTS (SELECT 1 FROM page_protections WHERE title = ?1 AND level = ?6 AND reason = ?7))
-              ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason,
-                protected_by = excluded.protected_by, updated_at = excluded.updated_at
-              WHERE level = ?6 AND reason = ?7`).bind(title, level, reason, user.username, now, prior?.level ?? null, prior?.reason ?? null);
-        const event = {
-          user: user.username,
-          at: now,
-          count: level === "none" ? 0 : 1,
-          summary: "\uD3B8\uC9D1 \uBCF4\uD638 \xB7 " + labels[level],
-          description: "\uD3B8\uC9D1 ACL \uBCC0\uACBD \xB7 " + labels[level],
-          reason: publicReason(reason),
-          before: protectionRules(prior?.level),
-          after: protectionRules(level)
-        };
-        const [saved] = await db.batch([change, ...recordAclChange(db, "document", title, "edit", event)]);
-        if (!saved.meta.changes) return response({ error: "\uBB38\uC11C\uB098 \uBCF4\uD638 \uC124\uC815\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uB2E4\uC2DC \uD655\uC778\uD558\uC138\uC694." }, 409, cors);
+        const protection = await setPageProtection(env.DB, title, level, reason, user.username);
         invalidateNamuServerIndexes();
-        return response({ ok: true, title, protection: { level, reason: level === "none" ? "" : reason, protectedBy: user.username, updatedAt: now } }, 200, cors);
+        return response({ ok: true, title, protection }, 200, cors);
       }
       if (url.pathname === "/api/page/official" && request.method === "PUT") {
         const user = await currentUser(request, env);

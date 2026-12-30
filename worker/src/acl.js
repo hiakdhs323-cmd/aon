@@ -19,6 +19,71 @@ async function ensureAclSchema(db) {
   initialized.add(db);
 }
 
+// The selector owns only the first rule. With custom rules we reject viewers
+// below the protection level first, then let the existing rules decide access.
+function withProtection(level, custom) {
+  if (level !== "admin" && level !== "registered") return custom;
+  const condition = level === "admin" ? "admin" : "member";
+  return custom.length
+    ? [{...permanent(condition, "deny"), negated:true}, ...custom]
+    : [permanent(condition, "namespace")];
+}
+
+function activeRules(raw, now) {
+  const rules = JSON.parse(raw).filter(rule => !rule.expiresAt || Date.parse(rule.expiresAt) > now);
+  // Once the last custom rule expires, eligible users follow the namespace again.
+  if (rules.length === 1 && rules[0].fixed && rules[0].negated) {
+    return [permanent(rules[0].condition, "namespace")];
+  }
+  return rules;
+}
+
+function writeAcl(db, scope, target, permission, rules, version, requirePage = false) {
+  return db.prepare(`INSERT INTO wiki_acl (scope, target, permission, rules, version, log)
+    SELECT ?1, ?2, ?3, ?4, ?5 + 1, '[]'
+    WHERE (?6 = 0 OR EXISTS (SELECT 1 FROM pages WHERE title = ?2))
+      AND (?5 = 0 OR EXISTS (
+        SELECT 1 FROM wiki_acl WHERE scope = ?1 AND target = ?2 AND permission = ?3 AND version = ?5))
+    ON CONFLICT(scope, target, permission) DO UPDATE SET
+      rules = excluded.rules, version = excluded.version WHERE wiki_acl.version = ?5`)
+    .bind(scope, target, permission, JSON.stringify(rules), version, requirePage ? 1 : 0);
+}
+
+export async function setPageProtection(db, title, level, reason, user) {
+  await ensureAclSchema(db);
+  const prior = await db.prepare(`SELECT p.level, p.reason, a.rules, coalesce(a.version, 0) AS version
+    FROM pages w LEFT JOIN page_protections p ON p.title = w.title
+    LEFT JOIN wiki_acl a ON a.scope = 'document' AND a.target = w.title AND a.permission = 'edit'
+    WHERE w.title = ?`).bind(title).first();
+  if (!prior) fail(404, "문서를 찾을 수 없습니다.");
+  const now = Date.now();
+  const stored = activeRules(prior.rules || "[]", now);
+  // Applying an older protection for the first time also persists its ACL rule.
+  if ((prior.level || "none") === level && (level === "none" || (stored[0]?.fixed && prior.reason === reason))) {
+    return {level, reason:prior.reason || ""};
+  }
+  const custom = stored.filter(rule => !rule.fixed);
+  const before = withProtection(prior.level, custom);
+  const after = withProtection(level, custom);
+  const at = new Date(now).toISOString();
+  const label = {none:"보호 해제", registered:"로그인된 사용자", admin:"관리자"}[level];
+  const event = {user, at, count:after.length, version:prior.version + 1, before, after,
+    summary:"편집 보호 · " + label, description:"편집 ACL 변경 · " + label, reason:publicReason(reason)};
+  // Both entry points use the same ACL version. A stale write skips the
+  // protection metadata, audit event and history revision in this transaction.
+  const write = writeAcl(db, "document", title, "edit", after, prior.version, true);
+  const metadata = level === "none"
+    ? db.prepare("DELETE FROM page_protections WHERE title = ? AND changes() = 1").bind(title)
+    : db.prepare(`INSERT INTO page_protections (title, level, reason, protected_by, updated_at)
+        SELECT ?, ?, ?, ?, ? WHERE changes() = 1
+        ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason,
+          protected_by = excluded.protected_by, updated_at = excluded.updated_at`)
+      .bind(title, level, reason, user, at);
+  const [saved] = await db.batch([write, metadata, ...recordAclChange(db, "document", title, "edit", event)]);
+  if (!saved.meta.changes) fail(409, "문서나 ACL이 변경되었습니다. 새로고침 후 다시 확인하세요.");
+  return {level, reason:level === "none" ? "" : reason, protectedBy:user, updatedAt:at};
+}
+
 function normalizeRule(input, scope, ns, now) {
   const {condition, action} = input || {};
   if (!conditions.includes(condition)) fail(400, "지원하지 않는 ACL 조건입니다.");
@@ -78,7 +143,7 @@ export async function loadAcl(env, request, namespace, getUser, getTitles) {
   const entries = new Map();
   let restricted = false;
   for (const row of results) {
-    const list = JSON.parse(row.rules).filter(rule => !rule.expiresAt || Date.parse(rule.expiresAt) > now);
+    const list = activeRules(row.rules, now);
     if (list.length && row.permission === "read") restricted = true;
     if (list.length) entries.set(key(row.scope, row.target, row.permission), list);
   }
@@ -153,7 +218,12 @@ export async function loadAcl(env, request, namespace, getUser, getTitles) {
       .bind(scope, target, permission).first();
     let version = record?.version ?? 0;
     const legacy = record ? JSON.parse(record.log) : [];
-    let rules = record ? JSON.parse(record.rules).filter(rule => !rule.expiresAt || Date.parse(rule.expiresAt) > now) : [];
+    const main = title === FRONT_PAGE || title === "대문";
+    const level = main ? "admin" : protection?.level;
+    const editLevel = scope === "document" && permission === "edit" ? level : null;
+    const stored = record ? activeRules(record.rules, now) : [];
+    // Older pages have protection metadata only. Show the same rule for them.
+    let rules = withProtection(editLevel, stored.filter(rule => !rule.fixed));
     if (change) {
       if (change.version !== version) fail(409, "ACL이 변경되었습니다. 새로고침 후 다시 확인하세요.");
       if (!Array.isArray(change.rules) || change.rules.length > 100) fail(400, "규칙은 최대 100개까지 등록할 수 있습니다.");
@@ -168,18 +238,13 @@ export async function loadAcl(env, request, namespace, getUser, getTitles) {
         if (seen.has(identity)) fail(400, "같은 조건의 규칙이 이미 있습니다.");
         seen.add(identity);
       }
-      const details = describeAclChange(permission, before, rules);
+      const details = describeAclChange(permission, before.filter(rule => !rule.fixed), rules);
+      rules = withProtection(editLevel, rules);
       if (details) {
         const event = {...details, user:user.username, at:new Date(now).toISOString(), count:rules.length,
           reason:publicReason(change.reason?.trim() || ""), version:version + 1, before, after:rules};
         // The event and the document revision both depend on this compare-and-swap.
-        const write = db.prepare(`INSERT INTO wiki_acl (scope, target, permission, rules, version, log)
-          SELECT ?, ?, ?, ?, ?, '[]' WHERE ? = 0 OR EXISTS (
-            SELECT 1 FROM wiki_acl WHERE scope = ? AND target = ? AND permission = ? AND version = ?)
-          ON CONFLICT(scope, target, permission) DO UPDATE SET
-            rules = excluded.rules, version = excluded.version WHERE wiki_acl.version = ?`)
-          .bind(scope, target, permission, JSON.stringify(rules), version + 1, version,
-            scope, target, permission, version, version);
+        const write = writeAcl(db, scope, target, permission, rules, version);
         const [saved] = await db.batch([write, ...recordAclChange(db, scope, target, permission, event)]);
         if (!saved.meta.changes) fail(409, "다른 관리자가 먼저 변경했습니다. 새로고침 후 다시 확인하세요.");
         version++;
@@ -188,12 +253,7 @@ export async function loadAcl(env, request, namespace, getUser, getTitles) {
       }
     }
     const history = canManage ? await aclLog(db, scope, target, permission, beforeId, legacy) : {log:[], hasMore:false};
-    const main = title === FRONT_PAGE || title === "대문";
-    const level = main ? "admin" : protection?.level;
-    const baseline = permission === "edit" && scope === "document" && level && level !== "none"
-      ? [permanent(level === "admin" ? "admin" : "member", "namespace")] : [];
-    const fallback = scope === "namespace" ? defaultRules(ns, permission) : baseline;
-    const effective = rules.length ? rules : fallback;
+    const effective = !rules.length && scope === "namespace" ? defaultRules(ns, permission) : rules;
     const canEdit = canRead(title) && allowed(title, "edit") && (viewer.admin ||
       (level !== "admin" && (level !== "registered" || !!viewer.username)));
     return {title, namespace:ns, scope, permission, version, canManage, canEdit, canRead:canRead(title), canRequest:canRead(title) && allowed(title, "edit_request"),

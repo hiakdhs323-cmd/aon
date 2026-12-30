@@ -1,8 +1,7 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
-import { loadAcl } from "./acl.js";
+import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
 import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
-import { recordAclChange } from "./acl-history.js";
 import { activeBlock, blockHistory, changeBlock, publicReason } from "./blocks.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
@@ -2278,10 +2277,6 @@ async function renderFullWikiDocument(request, env, title) {
     deleted,
     clientRenderPending
   };
-  const protectionLabel = protection?.level === "admin" ? "관리자 편집 보호" : protection?.level === "registered" ? "회원 편집 보호" : "";
-  const protectionMessage = protectionLabel
-    ? (protection?.reason || (protection.level === "admin" ? "이 문서는 관리자만 편집할 수 있도록 보호되어 있습니다." : "이 문서는 로그인한 회원만 편집할 수 있습니다."))
-    : "";
   const indexable = found && (!env.acl || (env.acl.publicRead(title) && env.acl.publicRead(actualTitle)));
   const pageSeoTags = [
     '<meta name="description" content="' + escapeHtml(description) + '">',
@@ -2325,8 +2320,6 @@ async function renderFullWikiDocument(request, env, title) {
     .replace('<span id="crumb"></span>', () => '<span id="crumb">' + escapeHtml(actualTitle) + '</span>')
     .replace('<span id="template-status" class="template-status" hidden>공식 틀 문서</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">공식 틀 문서</span>' : '<span id="template-status" class="template-status" hidden>공식 틀 문서</span>')
     .replace('<span id="official-status" class="official-status" hidden>공식 문서</span>', state.official ? '<span id="official-status" class="official-status">공식 문서</span>' : '<span id="official-status" class="official-status" hidden>공식 문서</span>')
-    .replace('<span id="protection-status" class="protection-status" hidden></span>', () => protectionLabel ? '<span id="protection-status" class="protection-status">' + escapeHtml(protectionLabel) + '</span>' : '<span id="protection-status" class="protection-status" hidden></span>')
-    .replace('<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>', () => protectionMessage ? '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite">' + escapeHtml(protectionMessage) + '</div>' : '<div id="protection-notice" class="protection-notice" role="status" aria-live="polite" hidden></div>')
     .replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + '</div>')
     .replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + (rendered.html || textFallbackHtml) + '</article>')
     .replace('id="edit" class="title-button" type="button" hidden>편집', () =>
@@ -2714,39 +2707,11 @@ export default {
         if (title === LICENSE_PAGE) return response({ error: "라이선스 문서의 관리자 편집 보호는 변경할 수 없습니다." }, 400, cors);
         if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "보호할 수 없는 문서입니다." }, 400, cors);
         if (!["none", "registered", "admin"].includes(level)) return response({ error: "올바른 보호 수준을 선택하세요." }, 400, cors);
-        const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
-        if (!page) return response({ error: "문서를 찾을 수 없습니다." }, 404, cors);
         await ensurePageProtectionSchema(env);
         await ensureRevisionSchema(env);
-        const db = env.DB;
-        const now = new Date().toISOString();
-        const labels = {none:"보호 해제", registered:"로그인된 사용자", admin:"관리자"};
-        const protectionRules = value => !value || value === "none" ? [] : [{
-          condition:value === "admin" ? "admin" : "member", value:"", action:"namespace", expiresAt:null, fixed:true
-        }];
-        const prior = await db.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
-        if ((prior?.level ?? "none") === level && (level === "none" || prior.reason === reason)) {
-          return response({ok:true, title, protection:{level, reason:prior?.reason || ""}}, 200, cors);
-        }
-        // Check the previous setting inside the transaction so a racing change
-        // cannot leave an incorrect "before" snapshot in the private log.
-        const change = level === "none"
-          ? db.prepare(`DELETE FROM page_protections WHERE title = ?1 AND level = ?2 AND reason = ?3
-              AND EXISTS (SELECT 1 FROM pages WHERE title = ?1)`).bind(title, prior.level, prior.reason)
-          : db.prepare(`INSERT INTO page_protections (title, level, reason, protected_by, updated_at)
-              SELECT title, ?2, ?3, ?4, ?5 FROM pages WHERE title = ?1
-                AND (?6 IS NULL OR EXISTS (SELECT 1 FROM page_protections WHERE title = ?1 AND level = ?6 AND reason = ?7))
-              ON CONFLICT(title) DO UPDATE SET level = excluded.level, reason = excluded.reason,
-                protected_by = excluded.protected_by, updated_at = excluded.updated_at
-              WHERE level = ?6 AND reason = ?7`)
-            .bind(title, level, reason, user.username, now, prior?.level ?? null, prior?.reason ?? null);
-        const event = {user:user.username, at:now, count:level === "none" ? 0 : 1, summary:"편집 보호 · " + labels[level],
-          description:"편집 ACL 변경 · " + labels[level], reason:publicReason(reason),
-          before:protectionRules(prior?.level), after:protectionRules(level)};
-        const [saved] = await db.batch([change, ...recordAclChange(db, "document", title, "edit", event)]);
-        if (!saved.meta.changes) return response({error:"문서나 보호 설정이 변경되었습니다. 새로고침 후 다시 확인하세요."}, 409, cors);
+        const protection = await setPageProtection(env.DB, title, level, reason, user.username);
         invalidateNamuServerIndexes();
-        return response({ ok: true, title, protection: { level, reason:level === "none" ? "" : reason, protectedBy: user.username, updatedAt: now } }, 200, cors);
+        return response({ok:true, title, protection}, 200, cors);
       }
       if (url.pathname === "/api/page/official" && request.method === "PUT") {
         const user = await currentUser(request, env);
