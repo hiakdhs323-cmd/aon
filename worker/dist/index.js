@@ -44,6 +44,109 @@ async function createFrontPageIfMissing(env) {
   ]);
 }
 
+// worker/src/d1-limit.js
+var day = 864e5;
+function isReadLimitError(error) {
+  for (let cause = error, depth = 0; cause && depth < 5; cause = cause.cause, depth++) {
+    if (/D1.{0,100}daily (?:row )?read limit/i.test(String(cause.message || cause))) return true;
+  }
+  return false;
+}
+function statusPage(when) {
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>\uC774\uC6A9 \uC548\uB0B4 - \uC544\uC628\uC704\uD0A4</title><link rel="icon" href="/aonwiki-mark.svg">
+<style>
+*{box-sizing:border-box}body{color-scheme:light dark;margin:0;background:#eee;color:#24272d;font:15px/1.65 system-ui,sans-serif;word-break:keep-all}
+header{background:#1764d6;color:white}header a{display:flex;max-width:1100px;margin:auto;gap:8px;align-items:center;padding:10px 18px;color:inherit;text-decoration:none;font-size:21px;font-weight:700}
+img{width:30px;filter:brightness(0) invert(1)}
+main{max-width:560px;margin:clamp(24px,10vh,100px) auto;padding:0 14px}
+section{padding:clamp(18px,5vw,32px);background:#fff;border:1px solid #d7dce4;border-radius:8px}
+h1{font-size:22px;line-height:1.4;margin:0 0 14px}
+p{margin:0 0 12px}strong{display:block;color:#1456b7;margin-top:4px}
+nav{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+nav a{border-radius:5px;padding:8px 16px;text-decoration:none;color:inherit;border:1px solid #98a4b1}
+nav a:first-child{color:white;background:#1764d6;border-color:#1764d6}
+@media(prefers-color-scheme:dark){body{background:#222;color:#eee}header{background:#101010}section{background:#151515;border-color:#555}strong{color:#99bdff}}
+</style></head><body><header><a href="/"><img src="/aonwiki-mark.svg" alt="">\uC544\uC628\uC704\uD0A4</a></header>
+<main><section><h1>\uC9C0\uAE08\uC740 \uC774 \uD398\uC774\uC9C0\uB97C \uC5F4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4</h1>
+<p>\uC624\uB298\uC758 \uB370\uC774\uD130\uBCA0\uC774\uC2A4 \uC77D\uAE30 \uD55C\uB3C4\uB97C \uBAA8\uB450 \uC0AC\uC6A9\uD588\uC2B5\uB2C8\uB2E4. \uC800\uC7A5\uB41C \uBB38\uC11C\uC640 \uD3B8\uC9D1 \uAE30\uB85D\uC740 \uADF8\uB300\uB85C \uC720\uC9C0\uB429\uB2C8\uB2E4.</p>
+<p>\uB2E4\uC74C \uD55C\uB3C4 \uCD08\uAE30\uD654 \uC2DC\uAC01<strong>${when}</strong></p>
+<nav><a href="">\uB2E4\uC2DC \uC2DC\uB3C4</a><a href="/">\uB300\uBB38\uC73C\uB85C</a></nav>
+</section></main></body></html>`;
+}
+function snapshotKey(url) {
+  const path = url.pathname;
+  if (path === "/offline-index") {
+    const name = url.searchParams.get("title");
+    return [".", "..", "\uB300\uBB38"].includes(name) ? "page:" + name : "index";
+  }
+  if (path === "/" || path === "/index.html") return "page:" + FRONT_PAGE;
+  if (!path.startsWith("/w/")) return "";
+  try {
+    const title = decodeURIComponent(path.slice(3));
+    if (!title || title.length > 120) return "";
+    return "page:" + (title === "\uB300\uBB38" ? FRONT_PAGE : title);
+  } catch {
+    return "";
+  }
+}
+async function readLimitResponse(request, env, cors) {
+  const now = Date.now();
+  const next = (Math.floor(now / day) + 1) * day;
+  const reset = new Date(next);
+  const when = `${reset.getUTCMonth() + 1}\uC6D4 ${reset.getUTCDate()}\uC77C \uC624\uC804 9\uC2DC (\uD55C\uAD6D \uC2DC\uAC04)`;
+  const head = request.method === "HEAD";
+  const key2 = head || request.method === "GET" ? snapshotKey(new URL(request.url)) : "";
+  const headers = {
+    ...cors,
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex",
+    "Access-Control-Expose-Headers": "Retry-After",
+    "Retry-After": String(Math.ceil((next - now) / 1e3)),
+    "Content-Type": key2 ? "text/html; charset=utf-8" : "application/json; charset=utf-8"
+  };
+  if (!key2) {
+    const data = {
+      code: "D1_READ_LIMIT",
+      retryAt: reset.toISOString(),
+      error: `\uC624\uB298\uC758 \uB370\uC774\uD130\uBCA0\uC774\uC2A4 \uC77D\uAE30 \uD55C\uB3C4\uB97C \uBAA8\uB450 \uC0AC\uC6A9\uD588\uC2B5\uB2C8\uB2E4. ${when} \uC774\uD6C4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.`
+    };
+    return new Response(head ? null : JSON.stringify(data), { status: 503, headers });
+  }
+  headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+  if (env.PUBLIC_SNAPSHOT) {
+    try {
+      const copy = await env.PUBLIC_SNAPSHOT.get(next + ":" + key2);
+      if (copy && Date.now() < next) {
+        delete headers["Retry-After"];
+        headers["X-AonWiki-Render"] = "read-only";
+        if (key2 === "index") {
+          headers["Content-Security-Policy"] = headers["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'");
+          const query = new URL(request.url).searchParams.get("q")?.trim().slice(0, 120);
+          if (!head && query) {
+            const compact = (text) => text.normalize("NFC").toLowerCase().replace(/\s+/g, "");
+            const needle = compact(query);
+            let count = 0;
+            return new HTMLRewriter().on("input[name=q]", { element(el) {
+              el.setAttribute("value", query.replace(/["<>]/g, ""));
+            } }).on("li[data-title]", { element(el) {
+              if (compact(decodeURIComponent(el.getAttribute("data-title"))).includes(needle)) count++;
+              else el.remove();
+            } }).on("#results", { element(el) {
+              el.setInnerContent(count ? `\uAC80\uC0C9 \uACB0\uACFC ${count}\uAC1C` : "\uC77C\uCE58\uD558\uB294 \uBB38\uC11C\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+            } }).transform(new Response(copy, { headers }));
+          }
+        }
+        return new Response(head ? null : copy, { status: 200, headers });
+      }
+    } catch {
+      console.warn("Temporary public page unavailable");
+    }
+  }
+  return new Response(head ? null : statusPage(when), { status: 503, headers });
+}
+
 // worker/src/acl-defaults.js
 var aclGroupLabels = Object.freeze({
   blocked: "\uCC28\uB2E8\uB41C \uC0AC\uC6A9\uC790",
@@ -513,10 +616,16 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
   const { results } = await db.prepare("SELECT scope, target, permission, rules FROM wiki_acl WHERE rules <> '[]'").all();
   const now = Date.now();
   const entries = /* @__PURE__ */ new Map();
+  const readDocuments = /* @__PURE__ */ new Set();
+  const readNamespaces = /* @__PURE__ */ new Set(["\uBB38\uC11C"]);
   let restricted = false;
   for (const row of results) {
     const list = activeRules(row.rules, now);
-    if (list.length && row.permission === "read") restricted = true;
+    if (list.length && row.permission === "read") {
+      restricted = true;
+      if (row.scope === "document") readDocuments.add(row.target);
+      else readNamespaces.add(row.target);
+    }
     if (list.length) entries.set(key(row.scope, row.target, row.permission), list);
   }
   const user = await getUser();
@@ -545,29 +654,39 @@ async function loadAcl(env, request, namespace, getUser, getTitles) {
     return action === "document" && ns !== "\uBB38\uC11C" ? first(namespaceRules("\uBB38\uC11C", permission)) === "allow" : action === "allow";
   }
   const canRead = (title) => !restricted || allowed(title, "read");
-  function publicRead(title) {
-    if (!restricted) return true;
-    const unconditional = (rule) => rule?.condition === "everyone" && !rule.negated && rule.action;
-    const local = entries.get(key("document", title, "read"));
-    if (local) {
-      const action2 = unconditional(local[0]);
-      if (action2 !== "namespace") return action2 === "allow";
-    }
-    const ns = namespace(title);
+  const unconditional = (rule) => rule?.condition === "everyone" && !rule.negated && rule.action;
+  function publicNamespaceRead(ns) {
     const action = unconditional(namespaceRules(ns, "read")[0]);
     return action === "document" && ns !== "\uBB38\uC11C" ? unconditional(namespaceRules("\uBB38\uC11C", "read")[0]) === "allow" : action === "allow";
+  }
+  function publicRead(title) {
+    if (!restricted) return true;
+    const local = entries.get(key("document", title, "read"));
+    if (local) {
+      const action = unconditional(local[0]);
+      if (action !== "namespace") return action === "allow";
+    }
+    return publicNamespaceRead(namespace(title));
+  }
+  async function collectDeniedTitles() {
+    const titles = /* @__PURE__ */ new Set();
+    const documentsOnly = [...readNamespaces].every(publicNamespaceRead);
+    if (documentsOnly) {
+      for (const title of readDocuments) if (!canRead(title)) titles.add(title);
+      if (!titles.size) return titles;
+    }
+    const rows = documentsOnly ? await getTitles(titles) : await getTitles();
+    for (const { title, alias } of rows) {
+      const hidden = !canRead(title);
+      if (hidden) titles.add(title);
+      if (alias && (hidden || !canRead(alias))) titles.add(alias);
+    }
+    return titles;
   }
   let excluded;
   async function deniedTitles() {
     if (!restricted || viewer.admin) return /* @__PURE__ */ new Set();
-    if (!excluded) excluded = getTitles().then((rows) => {
-      const titles = /* @__PURE__ */ new Set();
-      for (const { title, alias } of rows) {
-        if (!canRead(title)) titles.add(title);
-        if (alias && (!canRead(title) || !canRead(alias))) titles.add(alias);
-      }
-      return titles;
-    });
+    if (!excluded) excluded = collectDeniedTitles();
     return excluded;
   }
   function requirePermission(title, permission) {
@@ -3733,7 +3852,15 @@ async function passwordHash(password, salt, iterations = PASSWORD_HASH_ITERATION
   }
   return [...value].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-async function aclTitles(env) {
+async function aclTitles(env, denied) {
+  if (denied) {
+    if (!denied.size) return [];
+    await ensurePageAliasSchema(env);
+    const { results } = await env.DB.prepare(
+      "SELECT title, alias FROM page_aliases WHERE title IN (SELECT value FROM json_each(?))"
+    ).bind(JSON.stringify([...denied])).all();
+    return results;
+  }
   await Promise.all([ensureRevisionSchema(env), ensurePageAliasSchema(env), ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
   const rows = await env.DB.prepare(`SELECT title, NULL AS alias FROM pages
     UNION SELECT title, NULL FROM revisions
@@ -3741,6 +3868,12 @@ async function aclTitles(env) {
     UNION SELECT page_title, NULL FROM edit_requests
     UNION SELECT title, alias FROM page_aliases`).all();
   return rows.results;
+}
+var indexedPages = /* @__PURE__ */ new WeakSet();
+async function ensurePagePollIndex(db) {
+  if (indexedPages.has(db)) return;
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_pages_created_at ON pages(created_at DESC, title, updated_at)").run();
+  indexedPages.add(db);
 }
 var contributionPaths = /* @__PURE__ */ new Set([
   "/api/register",
@@ -3771,15 +3904,18 @@ var index_default = {
       if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
       }
-      if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" || /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
+      if (url.pathname.startsWith("/w/") || url.pathname === "/offline-index" || url.pathname === "/sitemap.xml" || /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(
           env,
           request,
           pageNamespace,
           () => currentUser(request, env),
-          () => aclTitles(env)
+          (denied) => aclTitles(env, denied)
         );
         env = { ...env, acl };
+      }
+      if (url.pathname === "/offline-index" && ["GET", "HEAD"].includes(request.method)) {
+        return Response.redirect(new URL("/Search", url.origin), 302);
       }
       if (url.pathname === "/api/stars" && request.method === "GET") {
         const viewer = await currentUser(request, env);
@@ -3927,6 +4063,7 @@ var index_default = {
         try {
           return await renderFullWikiDocument(request, env, title);
         } catch (error) {
+          if (isReadLimitError(error)) throw error;
           console.error("AonWiki document SSR failed; serving client-side route fallback", {
             title,
             message: String(error?.message || error || "unknown")
@@ -4223,6 +4360,11 @@ var index_default = {
         }
         const where = conditions2.join(" AND ");
         const order = url.searchParams.get("sort") === "oldest" ? "last_post_at ASC, id ASC" : "last_post_at DESC, id DESC";
+        if (url.searchParams.get("rail") === "1") {
+          const { results } = await env.DB.prepare(`SELECT id, title, created_at, updated_at, last_post_at
+            FROM discussions WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...values, Math.min(6, limit), offset).all();
+          return response({ discussions: results }, 200, cors);
+        }
         const [items, count] = await Promise.all([
           env.DB.prepare(`SELECT d.*, ${adminAuthorSql("d.author")} AS is_admin,
               ${adminAuthorSql("d.last_author")} AS last_is_admin
@@ -4618,6 +4760,7 @@ var index_default = {
             has_more: pagesHasMore || filesHasMore
           }, 200, cors);
         } else if (createdAfter && !Number.isNaN(Date.parse(createdAfter))) {
+          await ensurePagePollIndex(env.DB);
           result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE created_at > ? AND " + visibility.sql + " ORDER BY created_at DESC LIMIT 100").bind(createdAfter, ...visibility.values).all();
         } else {
           result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE " + visibility.sql + " ORDER BY updated_at DESC LIMIT 100").bind(...visibility.values).all();
@@ -4627,11 +4770,59 @@ var index_default = {
       if (url.pathname === "/api/recent" && request.method === "GET") {
         await ensureRevisionSchema(env);
         const visibility = await readableTitles(env);
-        if (url.searchParams.get("details") === "1") {
+        const detailed = url.searchParams.get("details") === "1";
+        if (!detailed && url.searchParams.get("rail") === "1") {
+          const changes = [];
+          const seen = /* @__PURE__ */ new Set();
+          let before;
+          for (const size of [24, 48, 128]) {
+            const cursor = before == null ? "" : " AND id < ?";
+            const values = before == null ? visibility.values : [...visibility.values, before];
+            const { results } = await env.DB.prepare(
+              "SELECT id, title, created_at FROM revisions WHERE " + visibility.sql + cursor + " ORDER BY id DESC LIMIT ?"
+            ).bind(...values, size).all();
+            for (const row of results) {
+              if (!row.title || seen.has(row.title)) continue;
+              seen.add(row.title);
+              changes.push(row);
+              if (changes.length === 15) break;
+            }
+            if (changes.length === 15 || results.length < size) break;
+            before = results[results.length - 1].id;
+          }
+          return response({ changes }, 200, cors);
+        }
+        if (detailed) {
           await ensurePageAliasSchema(env);
           const requested = url.searchParams.get("type");
           const type = ["new", "move", "restore", "edit", "delete", "acl"].includes(requested) ? requested : "all";
           const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
+          const filters = [visibility.sql];
+          const args = [...visibility.values];
+          if (editor) {
+            filters.push("r.editor = ?");
+            args.push(editor);
+          }
+          if (type === "acl") filters.push("r.acl_change IS NOT NULL");
+          else if (type !== "all") {
+            filters.push("r.acl_change IS NULL", type === "delete" ? "r.is_deleted = 1" : "r.is_deleted <> 1");
+            if (type === "restore") filters.push("r.summary GLOB '\uC774\uC804 \uBC84\uC804 #* \uBCF5\uC6D0'");
+          }
+          const classify = (previousDeleted) => `CASE
+            WHEN m.acl_change IS NOT NULL THEN 'acl'
+            WHEN m.is_deleted = 1 THEN 'delete'
+            WHEN m.moved_from IS NOT NULL THEN 'move'
+            WHEN m.previous_id IS NULL THEN 'new'
+            WHEN m.summary = '\uC774\uC804 \uBC84\uC804 #' || CAST(substr(m.summary, 8) AS INTEGER) || ' \uBCF5\uC6D0' THEN 'restore'
+            WHEN ${previousDeleted} = 1 THEN 'new'
+            ELSE 'edit' END`;
+          let kindFilter = "";
+          if (type === "move") kindFilter = "WHERE m.moved_from IS NOT NULL";
+          if (type === "edit" || type === "new" || type === "restore") {
+            kindFilter = "WHERE " + classify("(SELECT is_deleted FROM revisions WHERE id = m.previous_id)") + " = ?";
+            args.push(type);
+          }
+          if (type !== "all") args.push(type);
           const result2 = await env.DB.prepare(`
             WITH metadata AS (
               SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, r.acl_change,
@@ -4640,27 +4831,17 @@ var index_default = {
                      (SELECT a.alias FROM page_aliases a
                        WHERE r.acl_change IS NULL AND a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
                 FROM revisions r
-               WHERE (?1 = '' OR r.editor = ?1)
-            ), typed AS (
-              SELECT metadata.*, CASE
-                WHEN acl_change IS NOT NULL THEN 'acl'
-                WHEN is_deleted = 1 THEN 'delete'
-                WHEN moved_from IS NOT NULL THEN 'move'
-                WHEN previous_id IS NULL THEN 'new'
-                WHEN summary = '\uC774\uC804 \uBC84\uC804 #' || CAST(substr(summary, 8) AS INTEGER) || ' \uBCF5\uC6D0' THEN 'restore'
-                WHEN (SELECT is_deleted FROM revisions WHERE id = metadata.previous_id) = 1 THEN 'new'
-                ELSE 'edit' END AS change_type
-              FROM metadata
-            ), matches AS (
-              SELECT * FROM typed WHERE (?2 = 'all' OR change_type = ?2) AND ${visibility.sql}
-               ORDER BY id DESC LIMIT 200
+               WHERE ${filters.join(" AND ")}
+            ), matches AS MATERIALIZED (
+              SELECT m.* FROM metadata m ${kindFilter} ORDER BY m.id DESC LIMIT 200
             )
-            SELECT m.*, length(r.content) - coalesce(length(prev.content), 0) AS delta
+            SELECT m.*, ${type === "all" ? classify("prev.is_deleted") : "?"} AS change_type,
+                   length(r.content) - coalesce(length(prev.content), 0) AS delta
               FROM matches m
               JOIN revisions r ON r.id = m.id
               LEFT JOIN revisions prev ON prev.id = m.previous_id
              ORDER BY m.id DESC
-          `).bind(editor, type, ...visibility.values).all();
+          `).bind(...args).all();
           return response({ changes: (result2.results || []).map(withAclChange) }, 200, cors);
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions WHERE " + visibility.sql + " ORDER BY id DESC LIMIT 200").bind(...visibility.values).all();
@@ -5356,6 +5537,7 @@ var index_default = {
       }
       return response({ error: "\uC694\uCCAD\uD55C \uACBD\uB85C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
     } catch (error) {
+      if (isReadLimitError(error)) return readLimitResponse(request, env, cors);
       const status = Number(error?.status);
       console.error("AonWiki request failed", {
         method: request.method,

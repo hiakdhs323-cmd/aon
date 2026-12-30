@@ -18,6 +18,10 @@ database_name = "aonwiki"
 database_id = "db0fb2f9-141d-428e-8d61-0252075a1dc6"
 migrations_dir = "worker"
 
+[[kv_namespaces]]
+binding = "PUBLIC_SNAPSHOT"
+id = "bd94ca35bfc94e37aa8dba5ff2f85bb4"
+
 [observability]
 enabled = true
 

@@ -141,10 +141,16 @@ export async function loadAcl(env, request, namespace, getUser, getTitles) {
   const {results} = await db.prepare("SELECT scope, target, permission, rules FROM wiki_acl WHERE rules <> '[]'").all();
   const now = Date.now();
   const entries = new Map();
+  const readDocuments = new Set();
+  const readNamespaces = new Set(["문서"]);
   let restricted = false;
   for (const row of results) {
     const list = activeRules(row.rules, now);
-    if (list.length && row.permission === "read") restricted = true;
+    if (list.length && row.permission === "read") {
+      restricted = true;
+      if (row.scope === "document") readDocuments.add(row.target);
+      else readNamespaces.add(row.target);
+    }
     if (list.length) entries.set(key(row.scope, row.target, row.permission), list);
   }
   const user = await getUser();
@@ -176,31 +182,43 @@ export async function loadAcl(env, request, namespace, getUser, getTitles) {
   const canRead = title => !restricted || allowed(title, "read");
   // A shared template or sitemap must be safe for every reader, even for a
   // request from an administrator or a country with access to restricted pages.
-  function publicRead(title) {
-    if (!restricted) return true;
-    const unconditional = rule => rule?.condition === "everyone" && !rule.negated && rule.action;
-    const local = entries.get(key("document", title, "read"));
-    if (local) {
-      const action = unconditional(local[0]);
-      if (action !== "namespace") return action === "allow";
-    }
-    const ns = namespace(title);
+  const unconditional = rule => rule?.condition === "everyone" && !rule.negated && rule.action;
+  function publicNamespaceRead(ns) {
     const action = unconditional(namespaceRules(ns, "read")[0]);
     return action === "document" && ns !== "문서"
       ? unconditional(namespaceRules("문서", "read")[0]) === "allow"
       : action === "allow";
   }
+  function publicRead(title) {
+    if (!restricted) return true;
+    const local = entries.get(key("document", title, "read"));
+    if (local) {
+      const action = unconditional(local[0]);
+      if (action !== "namespace") return action === "allow";
+    }
+    return publicNamespaceRead(namespace(title));
+  }
+  async function collectDeniedTitles() {
+    const titles = new Set();
+    // Unconfigured namespaces inherit 문서. If every namespace is public,
+    // only explicit read rules and aliases of hidden targets can exclude rows.
+    const documentsOnly = [...readNamespaces].every(publicNamespaceRead);
+    if (documentsOnly) {
+      for (const title of readDocuments) if (!canRead(title)) titles.add(title);
+      if (!titles.size) return titles;
+    }
+    const rows = documentsOnly ? await getTitles(titles) : await getTitles();
+    for (const {title, alias} of rows) {
+      const hidden = !canRead(title);
+      if (hidden) titles.add(title);
+      if (alias && (hidden || !canRead(alias))) titles.add(alias);
+    }
+    return titles;
+  }
   let excluded;
   async function deniedTitles() {
     if (!restricted || viewer.admin) return new Set();
-    if (!excluded) excluded = getTitles().then(rows => {
-      const titles = new Set();
-      for (const {title, alias} of rows) {
-        if (!canRead(title)) titles.add(title);
-        if (alias && (!canRead(title) || !canRead(alias))) titles.add(alias);
-      }
-      return titles;
-    });
+    if (!excluded) excluded = collectDeniedTitles();
     return excluded;
   }
   function requirePermission(title, permission) {

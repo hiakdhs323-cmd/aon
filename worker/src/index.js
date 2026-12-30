@@ -1,4 +1,5 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
+import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
 import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
 import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
@@ -2392,7 +2393,15 @@ async function passwordHash(password, salt, iterations = PASSWORD_HASH_ITERATION
   return [...value].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 // Aggregate APIs must apply visibility before sorting, limits and counts.
-async function aclTitles(env) {
+async function aclTitles(env, denied) {
+  if (denied) {
+    if (!denied.size) return [];
+    await ensurePageAliasSchema(env);
+    const {results} = await env.DB.prepare(
+      "SELECT title, alias FROM page_aliases WHERE title IN (SELECT value FROM json_each(?))"
+    ).bind(JSON.stringify([...denied])).all();
+    return results;
+  }
   await Promise.all([ensureRevisionSchema(env), ensurePageAliasSchema(env), ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
   const rows = await env.DB.prepare(`SELECT title, NULL AS alias FROM pages
     UNION SELECT title, NULL FROM revisions
@@ -2400,6 +2409,13 @@ async function aclTitles(env) {
     UNION SELECT page_title, NULL FROM edit_requests
     UNION SELECT title, alias FROM page_aliases`).all();
   return rows.results;
+}
+
+const indexedPages = new WeakSet();
+async function ensurePagePollIndex(db) {
+  if (indexedPages.has(db)) return;
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_pages_created_at ON pages(created_at DESC, title, updated_at)").run();
+  indexedPages.add(db);
 }
 
 const contributionPaths = new Set([
@@ -2425,11 +2441,14 @@ export default {
       if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
       }
-      if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" ||
+      if (url.pathname.startsWith("/w/") || url.pathname === "/offline-index" || url.pathname === "/sitemap.xml" ||
           /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(env, request, pageNamespace, () => currentUser(request, env),
-          () => aclTitles(env));
+          denied => aclTitles(env, denied));
         env = {...env, acl};
+      }
+      if (url.pathname === "/offline-index" && ["GET","HEAD"].includes(request.method)) {
+        return Response.redirect(new URL("/Search", url.origin), 302);
       }
       if (url.pathname === "/api/stars" && request.method === "GET") {
         const viewer = await currentUser(request, env);
@@ -2578,6 +2597,7 @@ export default {
         try {
           return await renderFullWikiDocument(request, env, title);
         } catch (error) {
+          if (isReadLimitError(error)) throw error;
           // A page must remain navigable even if the optional server-side HTML
           // assembly fails. The regular client route loads the same document
           // through /api/render and keeps the wiki usable instead of returning 500.
@@ -2883,6 +2903,12 @@ export default {
         const where = conditions.join(" AND ");
         const order = url.searchParams.get("sort") === "oldest"
           ? "last_post_at ASC, id ASC" : "last_post_at DESC, id DESC";
+        if (url.searchParams.get("rail") === "1") {
+          const {results} = await env.DB.prepare(`SELECT id, title, created_at, updated_at, last_post_at
+            FROM discussions WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+            .bind(...values, Math.min(6, limit), offset).all();
+          return response({discussions:results}, 200, cors);
+        }
         const [items, count] = await Promise.all([
           env.DB.prepare(`SELECT d.*, ${adminAuthorSql("d.author")} AS is_admin,
               ${adminAuthorSql("d.last_author")} AS last_is_admin
@@ -3293,6 +3319,7 @@ export default {
             has_more: pagesHasMore || filesHasMore
           }, 200, cors);
         } else if (createdAfter && !Number.isNaN(Date.parse(createdAfter))) {
+          await ensurePagePollIndex(env.DB);
           result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE created_at > ? AND " + visibility.sql + " ORDER BY created_at DESC LIMIT 100").bind(createdAfter, ...visibility.values).all();
         } else {
           result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE " + visibility.sql + " ORDER BY updated_at DESC LIMIT 100").bind(...visibility.values).all();
@@ -3302,14 +3329,65 @@ export default {
       if (url.pathname === "/api/recent" && request.method === "GET") {
         await ensureRevisionSchema(env);
         const visibility = await readableTitles(env);
-        // Only the changes page needs a diff. Keep the site-wide rail on the small metadata query.
-        if (url.searchParams.get("details") === "1") {
+        const detailed = url.searchParams.get("details") === "1";
+        if (!detailed && url.searchParams.get("rail") === "1") {
+          // Match the first 15 distinct titles in the latest 200 visible revisions.
+          // Keep the ordinary 200-row feed intact. Only read older batches if
+          // repeated edits to the same pages leave the rail short of titles.
+          const changes = [];
+          const seen = new Set();
+          let before;
+          for (const size of [24, 48, 128]) {
+            const cursor = before == null ? "" : " AND id < ?";
+            const values = before == null ? visibility.values : [...visibility.values, before];
+            const {results} = await env.DB.prepare(
+              "SELECT id, title, created_at FROM revisions WHERE " + visibility.sql + cursor +
+              " ORDER BY id DESC LIMIT ?"
+            ).bind(...values, size).all();
+            for (const row of results) {
+              if (!row.title || seen.has(row.title)) continue;
+              seen.add(row.title);
+              changes.push(row);
+              if (changes.length === 15) break;
+            }
+            if (changes.length === 15 || results.length < size) break;
+            before = results[results.length - 1].id;
+          }
+          return response({changes}, 200, cors);
+        }
+        if (detailed) {
           await ensurePageAliasSchema(env);
           const requested = url.searchParams.get("type");
           const type = ["new", "move", "restore", "edit", "delete", "acl"].includes(requested) ? requested : "all";
           const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
-          // Filter before taking the latest 200 matches. Look up the predecessor across
-          // all contributors, even when showing only one person's edits.
+          const filters = [visibility.sql];
+          const args = [...visibility.values];
+          if (editor) {
+            filters.push("r.editor = ?");
+            args.push(editor);
+          }
+          if (type === "acl") filters.push("r.acl_change IS NOT NULL");
+          else if (type !== "all") {
+            filters.push("r.acl_change IS NULL", type === "delete" ? "r.is_deleted = 1" : "r.is_deleted <> 1");
+            if (type === "restore") filters.push("r.summary GLOB '이전 버전 #* 복원'");
+          }
+          // Calculate the predecessor across all contributors. Resolve it once
+          // per result, reusing the delta join to classify the unfiltered feed.
+          const classify = previousDeleted => `CASE
+            WHEN m.acl_change IS NOT NULL THEN 'acl'
+            WHEN m.is_deleted = 1 THEN 'delete'
+            WHEN m.moved_from IS NOT NULL THEN 'move'
+            WHEN m.previous_id IS NULL THEN 'new'
+            WHEN m.summary = '이전 버전 #' || CAST(substr(m.summary, 8) AS INTEGER) || ' 복원' THEN 'restore'
+            WHEN ${previousDeleted} = 1 THEN 'new'
+            ELSE 'edit' END`;
+          let kindFilter = "";
+          if (type === "move") kindFilter = "WHERE m.moved_from IS NOT NULL";
+          if (type === "edit" || type === "new" || type === "restore") {
+            kindFilter = "WHERE " + classify("(SELECT is_deleted FROM revisions WHERE id = m.previous_id)") + " = ?";
+            args.push(type);
+          }
+          if (type !== "all") args.push(type);
           const result = await env.DB.prepare(`
             WITH metadata AS (
               SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, r.acl_change,
@@ -3318,27 +3396,17 @@ export default {
                      (SELECT a.alias FROM page_aliases a
                        WHERE r.acl_change IS NULL AND a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
                 FROM revisions r
-               WHERE (?1 = '' OR r.editor = ?1)
-            ), typed AS (
-              SELECT metadata.*, CASE
-                WHEN acl_change IS NOT NULL THEN 'acl'
-                WHEN is_deleted = 1 THEN 'delete'
-                WHEN moved_from IS NOT NULL THEN 'move'
-                WHEN previous_id IS NULL THEN 'new'
-                WHEN summary = '이전 버전 #' || CAST(substr(summary, 8) AS INTEGER) || ' 복원' THEN 'restore'
-                WHEN (SELECT is_deleted FROM revisions WHERE id = metadata.previous_id) = 1 THEN 'new'
-                ELSE 'edit' END AS change_type
-              FROM metadata
-            ), matches AS (
-              SELECT * FROM typed WHERE (?2 = 'all' OR change_type = ?2) AND ${visibility.sql}
-               ORDER BY id DESC LIMIT 200
+               WHERE ${filters.join(" AND ")}
+            ), matches AS MATERIALIZED (
+              SELECT m.* FROM metadata m ${kindFilter} ORDER BY m.id DESC LIMIT 200
             )
-            SELECT m.*, length(r.content) - coalesce(length(prev.content), 0) AS delta
+            SELECT m.*, ${type === "all" ? classify("prev.is_deleted") : "?"} AS change_type,
+                   length(r.content) - coalesce(length(prev.content), 0) AS delta
               FROM matches m
               JOIN revisions r ON r.id = m.id
               LEFT JOIN revisions prev ON prev.id = m.previous_id
              ORDER BY m.id DESC
-          `).bind(editor, type, ...visibility.values).all();
+          `).bind(...args).all();
           return response({ changes: (result.results || []).map(withAclChange) }, 200, cors);
         }
         const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions WHERE " + visibility.sql + " ORDER BY id DESC LIMIT 200").bind(...visibility.values).all();
@@ -4060,6 +4128,7 @@ export default {
       }
       return response({ error: "요청한 경로를 찾을 수 없습니다." }, 404, cors);
     } catch (error) {
+      if (isReadLimitError(error)) return readLimitResponse(request, env, cors);
       const status = Number(error?.status);
       console.error("AonWiki request failed", {
         method: request.method,

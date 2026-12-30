@@ -474,8 +474,13 @@ async function visibility({api, request, acl, create, page, writer, other, admin
   await ns.set([members]);
   await api("page?title=Template:영문", guest, "GET", undefined, 403);
   assert.equal((await page("Template:영문", other)).content, "다른 틀");
+  const recent = async actor => new Set((await api("recent", actor)).changes.map(row => row.title));
+  assert.ok(!(await recent(guest)).has("Template:영문"));
+  assert.ok((await recent(other)).has("Template:영문"));
   await read.set([allow]);
   assert.equal((await page(title)).content, secret);
+  const exceptions = await recent(guest);
+  assert.ok(exceptions.has(title) && !exceptions.has("Template:영문"));
   await ns.set([]);
   await read.set([]);
 }
@@ -841,7 +846,14 @@ async function aliasWrites({api, acl, save, create, admin, writer}) {
   for (const path of [topicPath, requestPath]) {
     assert.equal((await api(path, owner, "GET", undefined, 403)).code, "READ_DENIED");
   }
+  const listed = async actor => (await api("discussions?preview=1", actor)).discussions.some(row => row.id === id);
+  assert.equal(await listed(owner), false, "old title must not expose a hidden target");
+  assert.equal(await listed(admin), true);
   await acl(target, "read").set([]);
+  assert.equal(await listed(owner), true);
+  await acl(source, "read").set([deny]);
+  assert.equal(await listed(owner), false, "independent alias restriction must also apply");
+  await acl(source, "read").set([]);
 }
 
 test().catch(error => { console.error(String(error)); process.exitCode = 1; }).finally(() => db.close());

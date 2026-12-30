@@ -45,14 +45,21 @@ function routeFor(title,anchor=""){
  if(!name||name==="대문")return "/w/"+encodeURIComponent(FRONT_PAGE);
  return "/w/"+encodeURIComponent(name)+(anchor?"#"+encodeURIComponent(anchor):"");
 }
-async function api(path,options={}){
+// Honor the database cooldown for automatic traffic. An explicit read or save
+// can still succeed if the service recovers before the advertised deadline.
+let d1ReadResumeAt = 0;
+function pauseBackgroundReads() {
+  return document.hidden || Date.now() < d1ReadResumeAt;
+}
+async function api(path,{background=false,...options}={}){
  const headers=new Headers(options.headers||{});
  const method=String(options.method||"GET").toUpperCase();
  if(method!=="GET"&&method!=="HEAD"&&method!=="OPTIONS")headers.set("X-AonWiki-Request","1");
  if(options.body&&!(options.body instanceof FormData))headers.set("Content-Type","application/json");
  const target=new URL(path,apiBase()+"/");
  if(target.origin!==new URL(apiBase()+"/").origin)throw new Error("허용되지 않은 API 주소입니다.");
- const canRetry=["GET","HEAD"].includes(method);
+ const readOnly=["GET","HEAD"].includes(method);
+ const canRetry=readOnly&&!background;
  let lastError=null;
  for(let attempt=0;attempt<(canRetry?3:1);attempt++){
   try{
@@ -62,12 +69,19 @@ async function api(path,options={}){
    const raw=await res.text();
    let data={};
    try{data=raw?JSON.parse(raw):{}}catch{
-    if(res.ok&&attempt+1<(canRetry?3:1)){await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));continue}
+    if(res.ok&&canRetry&&attempt<2&&!pauseBackgroundReads()){await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));continue}
+    if(res.ok)throw Object.assign(new Error("서버 응답을 읽을 수 없습니다."),{status:res.status});
    }
    if(!res.ok){
+    const seconds=Number(res.headers.get("Retry-After"));
+    if(res.status===503 && data?.code==="D1_READ_LIMIT"){
+     const retryAfter=Number.isFinite(seconds)&&seconds>0?seconds:60;
+     d1ReadResumeAt=Math.max(d1ReadResumeAt,Date.now()+retryAfter*1000);
+     throw Object.assign(new Error(data.error||"일일 데이터베이스 읽기 한도를 초과했습니다."),{status:503,code:data.code,retryAfter});
+    }
     const transient=[429,502,503,504].includes(res.status);
-    const retryAfter=Math.min(2000,Math.max(100,Number(res.headers.get("Retry-After")||0)*1000));
-    if(transient&&canRetry&&attempt+1<3){
+    const retryAfter=seconds>0?seconds*1000:0;
+    if(transient&&canRetry&&attempt+1<3&&retryAfter<=2000&&!pauseBackgroundReads()){
      await new Promise(resolve=>setTimeout(resolve,retryAfter||200*(attempt+1)));
      continue;
     }
@@ -79,11 +93,12 @@ async function api(path,options={}){
     const detail=[data.error,data.detail].filter(Boolean).join(" — ");
     throw Object.assign(new Error(detail||("요청 실패 ("+res.status+")")), {status:res.status});
    }
+   if(!readOnly && target.pathname!=="/api/render") railNextReadAt=0;
    return data;
   }catch(error){
    if(options.signal?.aborted || error.code === "READ_DENIED" || error.status)throw error;
    lastError=error;
-   if(canRetry&&attempt+1<3){
+   if(canRetry&&attempt+1<3&&!pauseBackgroundReads()){
     await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));
     continue;
    }
@@ -286,7 +301,9 @@ async function refreshIdentity(){
 }
 
 function addText(parent,tag,text){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el}
-const liveWatchStartedAt=new Date().toISOString();
+const livePollInterval = 60000;
+let liveCreatedAfter = new Date().toISOString();
+let livePollAt = Date.now() + livePollInterval;
 const liveSeenTitles=new Set();
 let livePollBusy=false;
 function showNewPageNotice(page){
@@ -304,24 +321,40 @@ function showNewPageNotice(page){
  while(host.children.length>5)host.lastElementChild.remove();
 }
 async function checkForNewPages(){
- if(livePollBusy)return;
+ if(livePollBusy||pauseBackgroundReads())return;
  livePollBusy=true;
  try{
-  const data=await api("/api/pages?created_after="+encodeURIComponent(liveWatchStartedAt));
+  const data=await api("/api/pages?created_after="+encodeURIComponent(liveCreatedAfter),{background:true});
   const pages=data.pages||[];
   const fresh=pages.filter(page=>page.title&&!liveSeenTitles.has(page.title));
-  pages.forEach(page=>liveSeenTitles.add(page.title));
+  for (const page of pages) {
+    liveSeenTitles.add(page.title);
+    if (page.created_at > liveCreatedAfter) liveCreatedAfter = page.created_at;
+  }
   fresh.sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
   fresh.forEach(showNewPageNotice);
   if(fresh.length)invalidateNamuDatabaseCache();
-  if (fresh.length && currentTitle === FRONT_PAGE) await loadGlobalRail();
- }catch(error){console.warn("새 문서 실시간 확인 실패:",error)}
- finally{livePollBusy=false}
+  if (railDeferred || (fresh.length && currentTitle === FRONT_PAGE)) loadGlobalRail();
+  if (starSyncDeferred) syncStarViews();
+ }catch(error){
+  if (error.code !== "D1_READ_LIMIT") console.warn("새 문서 실시간 확인 실패:",error);
+ } finally {
+  livePollBusy=false;
+  livePollAt=Date.now()+livePollInterval;
+ }
 }
 function startLivePageWatcher(){
- if(window.aonWikiLiveTimer)return;
- checkForNewPages();
- window.aonWikiLiveTimer=window.setInterval(checkForNewPages,60000);
+ function schedule() {
+  clearTimeout(window.aonWikiLiveTimer);
+  if (document.hidden || livePollBusy) return;
+  const delay = Math.min(2147483647, Math.max(0, Math.max(livePollAt, d1ReadResumeAt) - Date.now()));
+  window.aonWikiLiveTimer = window.setTimeout(async () => {
+    await checkForNewPages();
+    schedule();
+  }, delay);
+ }
+ document.addEventListener("visibilitychange", schedule);
+ schedule();
 }
 let pageNavigationSequence = 0;
 let breadcrumbTrail = [];
@@ -412,9 +445,10 @@ async function refreshStar() {
   const title = currentTitle;
   if (!title || pendingStars.has(title) || readDeniedTitle || $("document-view").hidden ||
       starButton.dataset.title !== title) return;
+  if (pauseBackgroundReads()) { starSyncDeferred = true; return; }
   const seq = ++starSequence;
   try {
-    const data = await api("/api/star?" + new URLSearchParams({title}));
+    const data = await api("/api/star?" + new URLSearchParams({title}), {background:true});
     if (seq === starSequence) showStar(title, data);
   } catch (error) {
     if (seq === starSequence && error.code === "READ_DENIED") starButton.hidden = true;
@@ -475,15 +509,24 @@ function syncReaderDetails(updatedAt, stars) {
     time.textContent = discussionDate(updatedAt);
   }
 }
-function syncStarViews() {
+let starSyncDeferred = false;
+let starSyncAt = Date.now();
+function syncStarViews(changed = false) {
+  if (changed) starSyncDeferred = true;
+  if (pauseBackgroundReads() || (!starSyncDeferred && Date.now() - starSyncAt < 15000)) return;
+  starSyncDeferred = false;
+  starSyncAt = Date.now();
   const form = document.querySelector('#member-view[data-page="saved"] .member-form');
   if (form) {
     if (form.getAttribute("aria-busy") !== "true") openMemberPage("saved", false);
   } else if (!document.body.dataset.workspace) refreshStar();
 }
-starChannel?.addEventListener("message", syncStarViews);
+starChannel?.addEventListener("message", () => syncStarViews(true));
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") syncStarViews();
+  if (document.visibilityState === "visible") {
+    syncStarViews();
+    if (railDeferred) loadGlobalRail();
+  }
 });
 window.addEventListener("pageshow", e => { if (e.persisted) syncStarViews(); });
 
@@ -1869,7 +1912,7 @@ function prepareDiscussionView(route,pushRoute, currentNav = route.startsWith("#
  $("new").classList.remove("active");
  $("discussion-view").replaceChildren();
  window.scrollTo({top:0,behavior:"auto"});
- loadGlobalRail();
+ loadGlobalRail(false);
  return requestId;
 }
 function makeDiscussionNotice(host,text){
@@ -3154,7 +3197,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
  try{
   const [data]=await Promise.all([
    api("/api/discussion?id="+id),
-   !identityResolved ? refreshIdentity() : null
+   !identityResolved ? initialIdentity : null
   ]);
   if(requestId!==pageNavigationSequence)return;
   const topic=data.discussion,posts=data.posts||[];
@@ -3283,13 +3326,24 @@ function appendRailTime(row, value) {
   time.title = formatted;
 }
 let railRequest = 0;
-async function loadGlobalRail() {
+let railNextReadAt = 0;
+let railDeferred = false;
+async function loadGlobalRail(force = true) {
+  // Ordinary navigation reuses the rendered sidebar. Writes explicitly refresh
+  // it or invalidate this window before returning to the discussion view.
+  if (!force && Date.now() < railNextReadAt) return;
+  if (pauseBackgroundReads()) {
+    railDeferred = true;
+    return;
+  }
+  railDeferred = false;
+  railNextReadAt = Date.now() + 60000;
   const request = ++railRequest;
   async function updateFeed(host, isTalk) {
     if (!host) return;
     const count = isTalk ? 6 : 15;
     try {
-      const data = await api(isTalk ? "/api/discussions?limit=" + count : "/api/recent");
+      const data = await api(isTalk ? "/api/discussions?limit=6&rail=1" : "/api/recent?rail=1", {background:true});
       if (request !== railRequest) return;
       const items = isTalk ? data.discussions : data.changes;
       const rows = document.createDocumentFragment();
@@ -3314,8 +3368,10 @@ async function loadGlobalRail() {
       }
       if (!shown.size) addText(rows, "li", isTalk ? "아직 토론이 없습니다." : "아직 변경 기록이 없습니다.").className = "rail-muted";
       host.replaceChildren(rows);
-    } catch {
-      if (request !== railRequest || host.querySelector("a")) return;
+    } catch (error) {
+      if (request !== railRequest) return;
+      if (error.code === "D1_READ_LIMIT") railDeferred = true;
+      if (host.querySelector("a")) return;
       host.replaceChildren();
       addText(host, "li", "목록을 불러오지 못했습니다.").className = "rail-muted";
     }
@@ -4316,6 +4372,12 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   if(requestId!==pageNavigationSequence)return;
   $("edit").hidden=true;
   $("message").textContent=error.message;$("article").replaceChildren()
+  if (error.code === "D1_READ_LIMIT") {
+    $("message").append(" ");
+    const link = addText($("message"), "a", "임시 공개 문서 확인");
+    link.href = new URL(revisionId ? "/offline-index" : routeFor(title,anchor), apiBase()).href;
+    return;
+  }
   if (error.code === "READ_DENIED") {
     readDeniedTitle = title;
     currentContent = "";
@@ -5047,8 +5109,10 @@ async function editPage(title = currentTitle, content = currentContent, options 
   }
   editorReturnTitle = String(currentTitle || editorOriginalTitle || "");
   editorIsNew = !editorOriginalTitle;
-  const anonymousEditing = !loggedInName && !isWikiAdmin;
-  if(anonymousEditing&&!currentVisitorIp){try{const identity=await api("/api/me");currentVisitorIp=String(identity.ip||"")}catch{}}
+  if (!identityResolved) await initialIdentity;
+  else if (!loggedInName && !isWikiAdmin && !currentVisitorIp && !pauseBackgroundReads()) {
+    try { currentVisitorIp = String((await api("/api/me", {background:true})).ip || ""); } catch {}
+  }
   if (navigationId !== pageNavigationSequence) return;
   // A direct edit must survive refresh and let Back return to the article.
   if (!editorRequestMode && editorOriginalTitle && !editingLicensePage) {
@@ -6573,6 +6637,7 @@ function attachSearchSuggestions(form, input, host, getScope) {
     const scope = getScope();
     timer = setTimeout(async () => {
       timer = 0;
+      if (pauseBackgroundReads() || document.activeElement !== input) return;
       const request = lookup(query, scope);
       try {
         const data = await request.result;
@@ -7919,6 +7984,6 @@ if(document.body.dataset.ssrPage==="true"){
 }else{
  readRoute();
 }
-loadGlobalRail();
+loadGlobalRail(false);
 startLivePageWatcher();
 

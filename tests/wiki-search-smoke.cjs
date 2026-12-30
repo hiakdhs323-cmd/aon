@@ -15,12 +15,18 @@ for (const [title, content] of [
   insert.run(title, content, "2026-01-01", "2026-01-01");
 }
 
+let pollPlan;
 function prepare(query, values = []) {
   const statement = sqlite.prepare(query);
   return {
     bind(...params) { return prepare(query, params); },
     async first() { return statement.get(...values); },
-    async all() { return { results: statement.all(...values) }; },
+    async all() {
+      if (/FROM pages WHERE created_at >/.test(query)) {
+        pollPlan = sqlite.prepare("EXPLAIN QUERY PLAN " + query).all(...values).map(row => row.detail).join("\n");
+      }
+      return { results: statement.all(...values) };
+    },
     async run() { return { success: true, meta: statement.run(...values) }; },
   };
 }
@@ -82,6 +88,17 @@ async function main() {
   assert.deepEqual([first.pages.length,first.files.length,first.has_more], [5,0,true]);
   assert.deepEqual([second.pages.length,second.files.length,second.has_more], [1,1,false]);
   assert.equal(second.files[0].id, "two");
+  // Existing databases need the poll index even if the initial schema lacked it.
+  sqlite.exec("DROP INDEX IF EXISTS idx_pages_created_at");
+  insert.run("새 글", "", "2026-01-02", "2026-01-02");
+  insert.run("읽기 제한", "", "2026-01-03", "2026-01-03");
+  sqlite.prepare("INSERT INTO wiki_acl VALUES('document','읽기 제한','read',?,1,'[]')")
+    .run(JSON.stringify([{condition:"everyone",action:"deny"}]));
+  const poll = async created_after => (await search("", "all", {created_after})).pages.map(row => row.title);
+  assert.deepEqual(await poll("2026-01-01"), ["새 글"]);
+  assert.deepEqual(await poll("2026-01-02"), []);
+  assert.match(pollPlan, /SEARCH pages USING (?:COVERING )?INDEX idx_pages_created_at/);
+  assert.doesNotMatch(pollPlan, /SCAN pages|TEMP B-TREE FOR ORDER BY/);
   console.log("Wiki search ranking, phrases, aliases, namespaces, scopes and pagination passed.");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => sqlite.close());

@@ -167,6 +167,19 @@ async function test() {
   await api("discussion?id=" + own.id, {}, "GET", undefined, 404);
 
   await testEditRequests(api, {admin, writer, moderator, reader});
+  // Legacy discussions can still reference an alias of a now-private document.
+  db.exec("INSERT INTO page_aliases(alias,title,created_at) VALUES('옛 제목','숨긴 문서','2026-01-01')");
+  db.prepare("INSERT INTO wiki_acl VALUES('document','숨긴 문서','read',?,1,'[]')")
+    .run(JSON.stringify([{condition:"everyone",action:"deny"}]));
+  const topic = db.prepare(`INSERT INTO discussions(page_title,title,body,author,created_at,updated_at,last_post_at)
+    VALUES(?,?,'원글','작성자','2099-01-01','2099-01-01','2099-01-01')`);
+  for (let i = 1; i <= 7; i++) topic.run("연습장", "공개" + i);
+  topic.run("옛 제목", "별칭 비공개");
+  topic.run("숨긴 문서", "비공개");
+  const rail = (await api("discussions?rail=1&limit=20")).discussions;
+  assert.deepEqual(rail.map(row => row.title), ["공개7", "공개6", "공개5", "공개4", "공개3", "공개2"]);
+  assert.ok(rail.every(row => !("body" in row || "author" in row || "posts" in row)));
+  assert.equal((await api("discussions?rail=1&limit=1", admin)).discussions[0].title, "비공개");
   console.log("Discussion migration, moderation, previews, request privacy, lifecycle and conflicts passed.");
 }
 
