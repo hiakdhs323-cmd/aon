@@ -72,7 +72,7 @@
 }
 .namumark-wasm-content .wiki-heading::before {
   position: absolute;
-  inset: .41em auto auto 0;
+  inset: .3em auto auto 0;
   width: .9em;
   height: .9em;
 }
@@ -103,7 +103,7 @@
 
 /* Keep inherited editor and activity typography out of rendered documents. */
 :is(#article, #editor-preview, .revision-rendered-content).namumark-wasm-content {
-  font: 400 .95rem/1.72 var(--wiki-font) !important;
+  font: 400 .95rem/1.5 var(--wiki-font) !important;
   letter-spacing: normal;
   word-break: normal;
   color: var(--wiki-text) !important;
@@ -114,10 +114,10 @@
 }
 /* AonWiki engine boundary: document output owns its own readable palette. */
 .namumark-wasm-content {
-  min-height: 240px;
-  padding: 14px 0 28px;
+  min-height: 180px;
+  padding: 0;
   color: var(--wiki-text, #212529);
-  line-height: 1.72;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .namumark-wasm-content h1,

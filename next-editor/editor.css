@@ -11,7 +11,7 @@
   --gutter-min: 56px;
   --code-padding: 8px;
   --line-height: 19px;
-  --paper-height: 480px;
+  --paper-height: clamp(300px, 52svh, 440px);
   --ui-ink: var(--wiki-ink);
   --editor-edge: light-dark(#ddd, #383b40);
   --editor-control: light-dark(#fff, #27292d);
@@ -71,7 +71,7 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view .editor-heading-actions button:enabled:hover, #editor-view #editor-cancel:hover { filter: brightness(.92); }
 #editor-view .editor-heading-actions button:disabled { opacity: 1; cursor: not-allowed; color: var(--wiki-muted) !important; }
 #editor-view .editor-heading-actions button {
-  gap: 4px; min-height: 37px !important; padding-inline: 12px !important;
+  gap: 4px;
   color: light-dark(#555, #ccc) !important; border-color: light-dark(#999, #555) !important;
   font: 400 .95rem/1.5 var(--wiki-font) !important;
 }
@@ -79,8 +79,8 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-delete-action { background: light-dark(#933, #311) !important; color: light-dark(#fff, #ccc) !important; }
 #editor-view #editor-delete-action .aon-ui-icon { color: inherit; }
 #editor-view #editor-request-notice {
-  margin: 0 0 24px;
-  padding: 8px 12px;
+  margin: 0 0 var(--wiki-heading-gap);
+  padding: 7px 10px;
   border: 1px solid var(--wiki-border);
   border-radius: 4px;
   background: var(--wiki-panel-soft);
@@ -113,13 +113,13 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view .editor-main-field { margin: 0 !important; padding: 0 !important; border: 0; }
 #editor-view .editor-toolbar-line {
   display: flex !important; align-items: flex-start !important; flex-flow: row wrap; justify-content: space-between;
-  gap: 0 !important; min-width: 0; min-height: 36px !important; padding: 0 !important; margin: 0;
+  gap: 0 !important; min-width: 0; min-height: 32px !important; padding: 0 !important; margin: 0;
   border: 0 !important; border-bottom: 1px solid var(--editor-edge) !important;
   border-radius: 0; background: var(--wiki-panel) !important; scroll-margin-top: 80px;
 }
 #editor-view :is(.editor-tabs,.editor-markup-toolbar) {
   position: relative; z-index: 2; display: flex !important; flex-flow: row nowrap; align-items: start;
-  justify-content: start !important; height: 35px; min-height: 0 !important; min-width: 0; gap: 0 !important;
+  justify-content: start !important; height: 31px; min-height: 0 !important; min-width: 0; gap: 0 !important;
   padding: 0 !important; margin: 0; border: 0 !important;
   border-radius: 0; background: transparent !important; overflow: visible !important;
 }
@@ -127,8 +127,8 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view .editor-markup-toolbar { flex: 0 1 auto !important; width: auto !important; margin-left: auto !important; }
 #editor-view .editor-toolbar-line :is(.editor-tabs,.editor-markup-toolbar) button {
   display: inline-flex !important; align-items: center; justify-content: center;
-  flex: none !important; width: auto !important; min-width: 0 !important; min-height: 38px !important; margin: 0;
-  padding: .45rem .9rem !important; border: 1px solid light-dark(transparent,#383b40) !important; border-radius: 4px 4px 0 0 !important;
+  flex: none !important; width: auto !important; min-width: 0 !important; min-height: 34px !important; margin: 0;
+  padding: .3rem .7rem !important; border: 1px solid light-dark(transparent,#383b40) !important; border-radius: 4px 4px 0 0 !important;
   background: light-dark(transparent,#27292d) !important; color: var(--editor-ink) !important; box-shadow: none;
   font: 400 .9rem/1.5 Arial,sans-serif !important; letter-spacing: normal; white-space: nowrap !important; cursor: pointer;
 }
@@ -201,7 +201,7 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
   border: 1px solid var(--editor-edge) !important; border-top: 0 !important; border-radius: 0; box-shadow: none;
 }
 #editor-view #editor-workspace:focus-within { border-color: var(--wiki-accent) !important; }
-#editor-view #editor-tools { margin: 15px 0 0; padding: 0; border: 0; background: none; }
+#editor-view #editor-tools { margin: 10px 0 0; padding: 0; border: 0; background: none; }
 #editor-view #editor-tools summary {
   width: fit-content; margin-left: auto; color: var(--wiki-muted); cursor: pointer;
   font: 400 .8125rem/23px var(--wiki-font); position: relative; z-index: 1;
@@ -314,7 +314,7 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 }
 #editor-view #editor-preview {
   display: flow-root !important; height: auto !important; overflow: hidden !important;
-  padding: 14px 0 28px !important; min-height: 0 !important; background: transparent !important;
+  padding: 0 !important; min-height: 0 !important; background: transparent !important;
 }
 #editor-view .editor-preview-controls { display: none !important; }
 #editor-view #editor-workspace[data-mode=preview] + .editor-preview-bar .editor-preview-controls {
@@ -351,9 +351,9 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-help code { background: none; color: var(--ui-blue); white-space: pre-wrap; overflow-wrap: anywhere; }
 #editor-view #editor-help .editor-guide-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--ui-blue); font-weight: 650; }
 
-@container edit-form (max-width: 710px) {
+@container edit-form (max-width: 650px) {
   #editor-view .editor-toolbar-line { flex-direction: column; align-items: stretch !important; border-bottom: 0 !important; }
-  #editor-view .editor-tabs { border-bottom: 1px solid var(--editor-edge) !important; height: 36px; }
+  #editor-view .editor-tabs { border-bottom: 1px solid var(--editor-edge) !important; height: 32px; }
   #editor-view .editor-markup-toolbar {
     flex-flow: row wrap; height: auto; margin-left: 0 !important; width: 100% !important;
     padding: 1px 2px 0 !important; border-inline: 1px solid var(--editor-edge) !important;
@@ -366,10 +366,14 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
   #editor-view #editor-preview-title { font-size: 1.65rem; }
   #editor-view .editor-preview-head { padding: 8px !important; }
 }
+@container edit-form (max-width: 410px) {
+  #editor-view .editor-toolbar-line .editor-markup-toolbar button {
+    flex: 1 0 auto !important; min-width: 32px !important; padding-inline: 4px !important;
+  }
+}
 @container edit-form (max-width: 515px) {
-  #editor-view .editor-page-heading { flex-direction: column !important; align-items: stretch !important; gap: 10px !important; margin-bottom: 23px; }
+  #editor-view .editor-page-heading { flex-direction: column !important; align-items: stretch !important; gap: 8px !important; margin-bottom: 14px; }
   #editor-view .editor-heading-actions { justify-content: flex-end !important; }
-  #editor-view .editor-heading-actions button { min-height: 36px !important; }
   #editor-view .editor-extra-tools { flex-basis: 100%; justify-content: space-between; }
   #editor-view .editor-actions { justify-content: flex-end !important; }
 }
