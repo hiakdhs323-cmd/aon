@@ -469,6 +469,9 @@ var rules = [
     (word) => word.slice(0, -1) + " \uC911"
   ],
   [/(?<=[가-힣]) (?:입니다|입니까|이었다|이었습니다|이에요)(?![\p{L}\p{N}_])/u, (word) => word.trimStart()],
+  // Future and conjectural endings. Require a stem and a known ending so names
+  // and loanwords containing 겟 (e.g. 타겟) remain intact.
+  [/(?<=[가-힣])겟(?=습니다|습니까|어요|네요|는데|다(?:고|는|면|[.!?…]|$)|지(?:만|요|[.!?…]|$)|죠|구나|군요|어(?:[.!?…]|$))/u, () => "\uACA0"],
   words(
     {
       "\uD2C0\uB837": "\uD2C0\uB838",
@@ -1576,7 +1579,20 @@ async function describeEditRequest(env, request, user, row, detail) {
   const { id, page_title, created_at, reviewed_at, status } = row;
   const result = { id, page_title, created_at, reviewed_at, status };
   const owner = detail && await ownsEditRequest(request, user, row);
-  if (!user?.isAdmin && !owner && !row.published) return result;
+  if (!user?.isAdmin && !owner && !row.published) {
+    if (!detail || status !== "accepted") return result;
+    await ensureRevisionSchema(env);
+    const rev = await env.DB.prepare(`SELECT r.id, r.editor,
+      (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
+      (SELECT MAX(p.id) FROM revisions p WHERE p.title = r.title AND p.id < r.id AND p.is_deleted = 0) AS base_id
+      FROM revisions r WHERE r.title = ? AND r.created_at = ? AND r.is_deleted = 0 AND r.summary LIKE ?
+      ORDER BY r.id DESC LIMIT 1`).bind(page_title, reviewed_at, "\uD3B8\uC9D1 \uC694\uCCAD #" + id + " \uC2B9\uC778:%").first();
+    if (!rev) return result;
+    result.accepted = { id: rev.id, rev_no: rev.rev_no };
+    result.reviewed_by = publicRequestName(rev.editor);
+    if (rev.base_id) result.base = { id: rev.base_id };
+    return result;
+  }
   const name = (value) => user?.isAdmin ? value : publicRequestName(value);
   Object.assign(result, { requester: name(row.requester), delta: row.delta, edited_at: row.edited_at });
   if (!detail) return result;

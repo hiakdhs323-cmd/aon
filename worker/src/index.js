@@ -543,7 +543,22 @@ async function describeEditRequest(env, request, user, row, detail) {
   const {id, page_title, created_at, reviewed_at, status} = row;
   const result = {id, page_title, created_at, reviewed_at, status};
   const owner = detail && await ownsEditRequest(request, user, row);
-  if (!user?.isAdmin && !owner && !row.published) return result;
+  if (!user?.isAdmin && !owner && !row.published) {
+    if (!detail || status !== "accepted") return result;
+    // Historical approvals are already public in the page history. Only link
+    // a verified matching revision, never expose the original private submission.
+    await ensureRevisionSchema(env);
+    const rev = await env.DB.prepare(`SELECT r.id, r.editor,
+      (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
+      (SELECT MAX(p.id) FROM revisions p WHERE p.title = r.title AND p.id < r.id AND p.is_deleted = 0) AS base_id
+      FROM revisions r WHERE r.title = ? AND r.created_at = ? AND r.is_deleted = 0 AND r.summary LIKE ?
+      ORDER BY r.id DESC LIMIT 1`).bind(page_title, reviewed_at, "편집 요청 #" + id + " 승인:%").first();
+    if (!rev) return result;
+    result.accepted = {id:rev.id, rev_no:rev.rev_no};
+    result.reviewed_by = publicRequestName(rev.editor);
+    if (rev.base_id) result.base = {id:rev.base_id};
+    return result;
+  }
   const name = value => user?.isAdmin ? value : publicRequestName(value);
   Object.assign(result, {requester: name(row.requester), delta: row.delta, edited_at: row.edited_at});
   if (!detail) return result;

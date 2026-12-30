@@ -345,6 +345,12 @@ async function testEditRequests(api, {admin, writer, moderator, reader}) {
   const concurrent = await requestDetail(guest.id);
   assert.equal(concurrent.version, current.version + 1);
   assert.equal(concurrent.status, "pending");
+  // A legacy approval can link to the public revision without revealing private fields.
+  db.prepare("UPDATE edit_requests SET published = 0, owner_hash = '' WHERE id = ?").run(signed.id);
+  const legacy = await requestDetail(signed.id, reader);
+  assert.deepEqual(legacy.accepted, result.accepted);
+  assert.equal(legacy.base.id, authored.base.id);
+  for (const field of ["requester", "summary", "proposed_content", "base_content"]) assert.ok(!(field in legacy));
   assert.deepEqual(await history(), saved);
   assert.equal(db.prepare("SELECT content FROM pages WHERE title = '연습장'").get().content, edits.content);
 }

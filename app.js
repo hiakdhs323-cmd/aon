@@ -2213,6 +2213,10 @@ async function loadTalkRequest(id, confirmation = "") {
       return row;
     };
     if (typeof item.proposed_content !== "string") {
+      if (item.accepted) {
+        renderRequestActions(article, item);
+        return;
+      }
       field("기준 판", "비공개");
       field("편집 요약", "비공개");
       const block = addText(article, "section", "");
