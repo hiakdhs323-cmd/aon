@@ -2,7 +2,7 @@
 // Expiration is evaluated at read/write time, with no scheduled cleanup.
 const initialized = new WeakSet();
 
-async function ensureBlocks(env) {
+export async function ensureBlocks(env) {
   if (initialized.has(env.DB)) return;
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS wiki_blocks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,13 +121,16 @@ export async function changeBlock(request, env, admin, body) {
 
   const expires = durationSeconds === null ? null : new Date(Date.parse(now) + durationSeconds * 1000).toISOString();
   // Keep the duplicate check in the write to handle concurrent administrators.
+  const memberGuard = targetType === "user"
+    ? "AND NOT EXISTS (SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id WHERE u.username = ? COLLATE NOCASE)"
+    : "";
   const inserted = await env.DB.prepare(`INSERT INTO wiki_blocks
     (target_type, target, public_target, reason, public_reason, created_by, created_at, expires_at)
     SELECT ?, ?, ?, ?, ?, ?, ?, ?
-    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active})`)
+    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active}) ${memberGuard}`)
     .bind(targetType, target, targetType === "ip" ? maskIP(target) : target, reason,
-      publicReason(reason), admin.username, now, expires, targetType, target, now).run();
-  if (inserted.meta.changes !== 1) reject(409, "이미 차단된 대상입니다. 기존 차단을 먼저 해제하세요.");
+      publicReason(reason), admin.username, now, expires, targetType, target, now, ...(memberGuard ? [target] : [])).run();
+  if (inserted.meta.changes !== 1) reject(409, "이미 차단되었거나 차단할 수 없는 대상입니다. 새로고침 후 확인하세요.");
   return {ok: true, id: inserted.meta.last_row_id};
 }
 

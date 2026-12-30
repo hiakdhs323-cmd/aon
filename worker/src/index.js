@@ -1,9 +1,15 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { loadAcl } from "./acl.js";
+import { adminRoles, OWNER_NAME } from "./admin-roles.js";
 import { activeBlock, blockHistory, changeBlock } from "./blocks.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
+
+// The special license view reads this exact article. Its protection is fixed
+// even before creation and cannot be relaxed by a document or namespace ACL.
+const LICENSE_PAGE = "라이선스";
+const LICENSE_PROTECTION = { level: "admin", reason: "라이선스 문서는 위키 관리자만 편집하거나 복원할 수 있습니다." };
 
 function ensureAonNamuWasm() {
   return initAonNamuMark({ module: AON_NAMU_WASM_MODULE });
@@ -265,9 +271,10 @@ async function currentUser(request, env) {
   if (user) {
     await ensureWikiAdminSchema(env);
     const admin = await env.DB.prepare("SELECT user_id FROM wiki_admins WHERE user_id = ?").bind(user.id).first();
-    return { username: user.username, role: admin ? "admin" : "user", isAdmin: Boolean(admin) };
+    return { username: user.username, role: admin ? "admin" : "user", isAdmin: Boolean(admin),
+      hasAccount: true, canManageAdmins: Boolean(admin) && user.username === OWNER_NAME };
   }
-  if (await isAdminRequest(request, env)) return { username: "위키 관리자", role: "admin", isAdmin: true };
+  if (await isAdminRequest(request, env)) return { username: "위키 관리자", role: "admin", isAdmin: true, canManageAdmins: true };
   return null;
 }
 function anonymousEditorIdentity(request) {
@@ -363,7 +370,8 @@ function recordPageChange(db, title, updatedAt, editor, summary) {
 // published page together. No follow-up task can race a newer edit or deletion.
 async function saveWithSpelling(db, writes, humanIndex, title, source, now, previousTitle) {
   let correction = null;
-  if (mayNeedSpelling.test(source)) {
+  // Keep the exact license text reviewed by the administrator.
+  if (title !== LICENSE_PAGE && mayNeedSpelling.test(source)) {
     const prior = previousTitle
       ? await db.prepare("SELECT content FROM pages WHERE title = ?").bind(previousTitle).first()
       : null;
@@ -409,6 +417,9 @@ async function checkPageEditPermission(env, user, title, protectionTitle = title
   if (!user) return { status: 401, error: "문서를 편집하려면 로그인하세요." };
   if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin) return { status: 403, error: "대문은 위키 관리자만 편집하거나 복원할 수 있습니다." };
   if ((title === "대문" || protectionTitle === "대문") && !user.isAdmin) return { status: 403, error: "대문은 위키 관리자만 편집하거나 복원할 수 있습니다." };
+  if ((title === LICENSE_PAGE || protectionTitle === LICENSE_PAGE) && !user.isAdmin) {
+    return { status: 403, error: LICENSE_PROTECTION.reason };
+  }
   if (env.acl && (!env.acl.canRead(protectionTitle) || !env.acl.allowed(protectionTitle, "edit"))) {
     return {status:403, error:"문서 ACL에 따라 편집 권한이 없습니다."};
   }
@@ -1954,6 +1965,8 @@ async function loadFrontendShell(env) {
 async function findWikiPage(env, title) {
   const select = () => env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
   let page = await select();
+  // Never substitute a legacy move alias for the site's license.
+  if (title === LICENSE_PAGE) return page;
   if (!page && title === FRONT_PAGE) {
     await createFrontPageIfMissing(env);
     invalidateNamuServerIndexes();
@@ -1969,7 +1982,8 @@ async function findWikiPage(env, title) {
 async function pageForViewer(request, env, page) {
   await Promise.all([ensurePageProtectionSchema(env), ensureOfficialDocumentSchema(env)]);
   const [protection, official, viewer] = await Promise.all([
-    env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
+    page.title === LICENSE_PAGE ? LICENSE_PROTECTION :
+      env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
     env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first(),
     currentUser(request, env)
   ]);
@@ -1983,8 +1997,8 @@ async function pageForViewer(request, env, page) {
     protectionUpdatedAt: protection?.updated_at || "",
     aclRestricted: !!env.acl?.restricted,
     canEdit: !denied,
-    canMove: !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "move")),
-    canDelete: !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "delete")),
+    canMove: page.title !== LICENSE_PAGE && !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "move")),
+    canDelete: page.title !== LICENSE_PAGE && !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "delete")),
     canRequest: !env.acl || env.acl.allowed(page.title, "edit_request"),
     editDeniedReason: denied?.error || "",
     official: Boolean(official),
@@ -2162,7 +2176,8 @@ async function renderFullWikiDocument(request, env, title) {
   let protection = null;
   if (found) {
     await ensurePageProtectionSchema(env);
-    protection = await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(actualTitle).first();
+    protection = actualTitle === LICENSE_PAGE ? LICENSE_PROTECTION :
+      await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(actualTitle).first();
   }
   await ensureOfficialDocumentSchema(env);
   const official = found
@@ -2204,8 +2219,8 @@ async function renderFullWikiDocument(request, env, title) {
     protection: { level: protection?.level || "none", reason: protection?.reason || "" },
     official: Boolean(official),
     canEdit: found ? !ssrEditDenied : false,
-    canMove: !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "move")),
-    canDelete: !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "delete")),
+    canMove: actualTitle !== LICENSE_PAGE && !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "move")),
+    canDelete: actualTitle !== LICENSE_PAGE && !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "delete")),
     canRequest: !env.acl || env.acl.allowed(actualTitle, "edit_request"),
     exists: found,
     deleted,
@@ -2374,7 +2389,8 @@ export default {
         const scope = values.scope ?? "document";
         const permission = values.permission ?? (scope === "document" ? "edit" : "read");
         await ensurePageProtectionSchema(env);
-        const protection = await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
+        const protection = title === LICENSE_PAGE ? LICENSE_PROTECTION :
+          await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
         const data = await env.acl.describe(title, scope, permission, protection, change);
         if (change) {
           invalidateNamuServerIndexes();
@@ -2548,12 +2564,22 @@ export default {
         const anonymous = user ? null : anonymousEditorIdentity(request);
         return response({
           authenticated: Boolean(user),
+          hasAccount: Boolean(user?.hasAccount),
+          canManageAdmins: Boolean(user?.canManageAdmins),
           username: user?.username || null,
           role: user?.role || "anonymous",
           isAdmin: Boolean(user?.isAdmin),
           blocked: Boolean(user && await activeBlock(request, env, user)),
           ip: anonymous?.ip || null
         }, 200, cors);
+      }
+      if (url.pathname === "/api/admin/roles" && ["GET", "POST"].includes(request.method)) {
+        const actor = await currentUser(request, env);
+        if (!actor?.canManageAdmins) return response({error:"사이트 소유자만 관리자 권한을 관리할 수 있습니다."}, 403, cors);
+        const change = request.method === "POST" ? await readJsonBody(request, 2048) : null;
+        await ensureUserSchema(env);
+        await ensureWikiAdminSchema(env);
+        return response(await adminRoles(env, actor, change), 200, cors);
       }
       if (url.pathname === "/api/admin/bootstrap-account" && request.method === "POST") {
         if (!env.ADMIN_BOOTSTRAP_SECRET || env.ADMIN_BOOTSTRAP_SECRET.length < 32) return response({ error: "관리자 초기 설정이 서버에서 활성화되지 않았습니다." }, 503, cors);
@@ -2575,7 +2601,7 @@ export default {
       }
       if (url.pathname === "/api/admin/token/rotate" && request.method === "POST") {
         const adminUser = await currentUser(request, env);
-        if (!adminUser || !adminUser.isAdmin) return response({ error: "관리자 권한이 필요합니다." }, 403, cors);
+        if (!adminUser?.canManageAdmins) return response({ error: "사이트 소유자만 관리자 토큰을 교체할 수 있습니다." }, 403, cors);
         const token = makeAdminToken();
         await ensureAdminTokenTable(env);
         await env.DB.prepare("INSERT INTO admin_tokens (id, token_hash, updated_at) VALUES ('primary', ?, ?) ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash, updated_at = excluded.updated_at")
@@ -2601,6 +2627,7 @@ export default {
         const title = cleanTitle(body.title);
         const level = String(body.level || "none");
         const reason = String(body.reason || "").trim().slice(0, 300);
+        if (title === LICENSE_PAGE) return response({ error: "라이선스 문서의 관리자 편집 보호는 변경할 수 없습니다." }, 400, cors);
         if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "보호할 수 없는 문서입니다." }, 400, cors);
         if (!["none", "registered", "admin"].includes(level)) return response({ error: "올바른 보호 수준을 선택하세요." }, 400, cors);
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
@@ -2638,7 +2665,7 @@ export default {
         const user = contributor;
         if (!user) return response({ error: "문서를 삭제하려면 로그인하세요." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
-        if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
+        if (!title || title === "대문" || title === FRONT_PAGE || title === LICENSE_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
         env.acl?.requirePermission(title, "delete");
         const denied = await checkPageEditPermission(env, user, title);
         if (denied) return response({ error: "이 문서를 삭제하려면 편집 권한이 필요합니다." }, denied.status, cors);
@@ -3527,6 +3554,9 @@ export default {
         }
         if (originalTitle && originalTitle !== title && (originalTitle === FRONT_PAGE || title === FRONT_PAGE)) {
           return response({ error: "대문은 이동할 수 없습니다." }, 400, cors);
+        }
+        if (originalTitle && originalTitle !== title && (originalTitle === LICENSE_PAGE || title === LICENSE_PAGE)) {
+          return response({ error: "라이선스 문서는 이동할 수 없습니다." }, 400, cors);
         }
         // A create request must always honor the destination's title protection,
         // including after deletion, regardless of the supplied originalTitle.

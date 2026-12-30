@@ -6,10 +6,16 @@ window.hljs = hljs;
 
 const $=id=>document.getElementById(id);
 
-const API_SETTING="aonwiki-api",ADMIN_TOKEN_SETTING="aonwiki-admin-token",LEGACY_TOKEN_SETTING="aonwiki-key",NAME_SETTING="aonwiki-username";
-try{sessionStorage.removeItem(LEGACY_TOKEN_SETTING)}catch{}
+const NAME_SETTING="aonwiki-username";
+// Retire the old server override and credentials left by the settings form.
+try {
+  sessionStorage.removeItem("aonwiki-key");
+  sessionStorage.removeItem("aonwiki-admin-token");
+  localStorage.removeItem("aonwiki-api");
+} catch {}
 const DEFAULT_API_URL="https://aon.hiakdhs323.workers.dev";
-const apiBase=()=> (localStorage.getItem(API_SETTING)||DEFAULT_API_URL).replace(/\/$/,"");
+const apiBase=()=> ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? location.origin : DEFAULT_API_URL;
+const LICENSE_TITLE = "라이선스";
 function aonWikiMediaUrl(id,version=id){
  const key=String(id||"").trim();
  if(!key)return "";
@@ -40,8 +46,6 @@ function routeFor(title,anchor=""){
 }
 async function api(path,options={}){
  const headers=new Headers(options.headers||{});
- const adminToken=sessionStorage.getItem(ADMIN_TOKEN_SETTING);
- if(adminToken)headers.set("X-AonWiki-Admin-Token",adminToken);
  const method=String(options.method||"GET").toUpperCase();
  if(method!=="GET"&&method!=="HEAD"&&method!=="OPTIONS")headers.set("X-AonWiki-Request","1");
  if(options.body&&!(options.body instanceof FormData))headers.set("Content-Type","application/json");
@@ -72,11 +76,11 @@ async function api(path,options={}){
       throw new Error(data.error + " " + expiry);
     }
     const detail=[data.error,data.detail].filter(Boolean).join(" — ");
-    throw new Error(detail||("요청 실패 ("+res.status+")"));
+    throw Object.assign(new Error(detail||("요청 실패 ("+res.status+")")), {status:res.status});
    }
    return data;
   }catch(error){
-   if(options.signal?.aborted || error.code === "READ_DENIED")throw error;
+   if(options.signal?.aborted || error.code === "READ_DENIED" || error.status)throw error;
    lastError=error;
    if(canRetry&&attempt+1<3){
     await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));
@@ -179,7 +183,7 @@ function decorateExternalLinks(root){
  });
 }
 function canDeleteDocument(title) {
-  return Boolean(documentRights.canDelete !== false && title && title !== FRONT_PAGE && title !== "대문" && !currentRevisionId &&
+  return Boolean(documentRights.canDelete !== false && title && title !== FRONT_PAGE && title !== "대문" && title !== LICENSE_TITLE && !currentRevisionId &&
     !contributionBlocked && (isWikiAdmin || currentRole === "user") &&
     (currentProtection.level !== "admin" || isWikiAdmin) && currentCanEdit !== false);
 }
@@ -203,6 +207,7 @@ function syncDocumentEditControls(){
  const authenticated=Boolean(loggedInName||isWikiAdmin);
  let canEdit=false;
  if(currentTitle===FRONT_PAGE)canEdit=Boolean(isWikiAdmin);
+ else if(currentTitle===LICENSE_TITLE)canEdit=Boolean(isWikiAdmin);
  else if(currentCanEdit===true)canEdit=true;
  else if(currentCanEdit===false)canEdit=false;
  else if(currentTitle==="대문")canEdit=Boolean(isWikiAdmin);
@@ -224,6 +229,7 @@ function syncDocumentEditControls(){
   $("page-protection").hidden = true;
   $("official-document").hidden = true;
  }
+ if (currentTitle === LICENSE_TITLE) $("page-protection").hidden = true;
  const requestButton=$("edit-requests");if(requestButton)requestButton.hidden=!isWikiAdmin;
  for (const control of document.querySelectorAll("#discussion-view .discussion-admin-control")) control.hidden = !isWikiAdmin;
 }
@@ -233,6 +239,8 @@ async function refreshIdentity(){
   const me=await api("/api/me");
   currentVisitorIp=me.authenticated?"":String(me.ip||"");
   isWikiAdmin=Boolean(me.isAdmin);
+  $("admin-roles").hidden = !me.canManageAdmins;
+  $("change-password").hidden = !(me.hasAccount ?? me.authenticated);
   currentRole=me.role||"anonymous";
   contributionBlocked = me.blocked === true;
   loggedInName=me.authenticated?(me.username||""):"";
@@ -242,6 +250,8 @@ async function refreshIdentity(){
   // Keep the browser session identity on transient API/network failures.
   // Clearing it here caused the edit button to disappear after refresh.
   isWikiAdmin=false;
+  $("admin-roles").hidden = true;
+  $("change-password").hidden = true;
   currentRole="anonymous";
   if(!loggedInName) loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
  }
@@ -250,14 +260,12 @@ async function refreshIdentity(){
   if(identityResolved) { currentCanEdit = null; documentRights = {}; }
  }
  syncAccountButton();
-  setAonIconLabel($("settings"),"settings","설정");
   setAonIconLabel($("labs"),"file-code","엔진 정보");
   setAonIconLabel($("change-password"),"lock-keyhole","비밀번호 변경");
  const roleLabel=$("role-label");
  roleLabel.hidden=!loggedInName;
  roleLabel.textContent=isWikiAdmin?"위키 관리자":"회원";
  roleLabel.classList.toggle("admin",isWikiAdmin);
- $("change-password").hidden=!(loggedInName && currentRole==="user");
  $("editor-linkcolor-help").hidden=!isWikiAdmin;
  $("editor-linkcolor-example").hidden=!isWikiAdmin;
  $("file-manager").hidden=!loggedInName;
@@ -265,7 +273,7 @@ async function refreshIdentity(){
   const protectionButton=$("page-protection");
   const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!$("message").querySelector(".missing-page-panel")&&!/^(?:분류|category):/i.test(currentTitle);
   $("official-document").hidden = !isWikiAdmin || currentTitle === FRONT_PAGE || !isArticleView;
-  if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||!isArticleView;
+  if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||currentTitle===LICENSE_TITLE||!isArticleView;
   identityResolved=true;
   syncDocumentEditControls();
   for (const notice of document.querySelectorAll("#discussion-view .discussion-ip-notice")) updateDiscussionIdentity(notice);
@@ -398,7 +406,7 @@ window.addEventListener("storage", event => {
 });
 function syncAccountButton() {
   const toggle = $("account-toggle");
-  const label = loggedInName ? loggedInName + " 계정 및 설정" : "계정 및 설정";
+  const label = loggedInName ? loggedInName + " 계정 메뉴" : "계정 메뉴";
   toggle.title = label;
   toggle.setAttribute("aria-label", label);
   $("account-name").textContent = loggedInName || "비로그인";
@@ -2176,12 +2184,12 @@ function renderAclRules(article, data, notice = "") {
     const tools = row.insertCell();
     tools.className = "acl-tools";
     if (rule.fixed) {
-      if (scope === "document" && !data.main) {
+      if (scope === "document" && !data.main && title !== LICENSE_TITLE) {
         const change = addText(tools, "button", "");
         change.type = "button";
         setAonIconLabel(change, "shield-lock", "보호 설정");
         change.onclick = () => protectionDialog(title, {level:data.fixedProtection, reason:data.protectionReason}, true);
-      } else tools.textContent = data.main && scope === "document" ? "고정" : "기본";
+      } else tools.textContent = scope === "document" ? "고정" : "기본";
       return;
     }
     function tool(icon, text, disabled, run) {
@@ -3435,46 +3443,56 @@ async function loadSpecialPage(type, pushRoute = true, params = new URLSearchPar
     }
     return;
   }
- if(type==="license"){
-  const toolbar=document.createElement("div");toolbar.className="special-list-toolbar";
-  if(isWikiAdmin){
-   const editButton=document.createElement("button");editButton.type="button";editButton.className="button";setAonIconLabel(editButton,"pencil-line","라이선스 편집");
-   editButton.onclick=async()=>{
-    try{
-     const data=await api("/api/page?title="+encodeURIComponent("라이선스"));
-     editPage("라이선스",data.page?.content||"");
-    }catch{
-     await editPage("", "");
-     $("editor-title").value="라이선스";
-     $("editor-title").readOnly=true;
-     $("editor-title").disabled=false;
-     editorOriginalTitle="";
-     editorIsNew=true;
-     $("editor-heading").textContent="라이선스 작성";
-     $("editor-breadcrumb").textContent="새 문서";
+  if (type === "license") {
+    const live = () => requestId === pageNavigationSequence && article.isConnected;
+    const status = addText(article, "p", "라이선스를 불러오고 있습니다.");
+    status.setAttribute("role", "status");
+    try {
+      const [data] = await Promise.all([
+        api("/api/render?title=" + encodeURIComponent(LICENSE_TITLE), {cache:"no-store"}),
+        identityResolved ? refreshIdentity() : initialIdentity
+      ]);
+      if (!live()) return;
+      const toolbar = addText(article, "div", "");
+      toolbar.className = "license-actions";
+      if (isWikiAdmin && data.page?.canEdit !== false) {
+        const edit = addText(toolbar, "button", "");
+        edit.type = "button";
+        edit.id = "license-edit";
+        setAonIconLabel(edit, "pencil-line", "라이선스 편집");
+        edit.onclick = () => editPage(data.page ? LICENSE_TITLE : "", data.page?.content || "", {
+          initialTitle: LICENSE_TITLE, licensePage: true
+        });
+      }
+      if (data.page || data.deleted) {
+        const link = addText(toolbar, "a", "역사");
+        link.href = historyRoute(LICENSE_TITLE);
+        link.prepend(createAonUiIcon("history"));
+      }
+      if (data.page) {
+        const host = addText(article, "div", "");
+        host.className = "namumark-content-host";
+        await renderNamuMarkup(data.page.content, host, LICENSE_TITLE, data, live);
+      } else {
+        const panel = addText(article, "section", "");
+        panel.className = "special-info-panel";
+        addText(panel, "h3", "이용 전 확인 사항");
+        addText(panel, "p", "아온위키의 공통 라이선스 안내가 아직 작성되지 않았습니다. 개별 문서에 저작권·라이선스 표시가 있다면 해당 표시를 먼저 확인하세요.");
+        addText(panel, "p", "별도 허가나 라이선스가 확인되지 않은 자료는 재배포 및 2차 이용이 허용된다고 임의로 판단하지 마세요.");
+        const repo = addText(panel, "a", "AonWiki 소스 코드 저장소");
+        repo.href = "https://github.com/hiakdhs323-cmd/aon";
+        repo.target = "_blank";
+        repo.rel = "noopener noreferrer";
+      }
+      status.remove();
+    } catch (error) {
+      if (!live()) return;
+      status.textContent = error.message;
+      const retry = addText(status, "button", "다시 시도");
+      retry.onclick = () => loadSpecialPage("license", false);
     }
-   };
-   toolbar.append(editButton);
-  }
-  if(isWikiAdmin)article.append(toolbar);
-  try{
-   const data=await api("/api/page?title="+encodeURIComponent("라이선스"));
-   if(requestId!==pageNavigationSequence)return;
-   if(data.page?.content){
-    const contentHost=document.createElement("div");contentHost.className="wiki-content";
-    await renderNamuMarkup(data.page.content,contentHost,"라이선스");
-    if(requestId===pageNavigationSequence)article.append(contentHost);
     return;
-   }
-  }catch{}
-  if(requestId!==pageNavigationSequence)return;
-  const panel=document.createElement("section");panel.className="special-info-panel";
-  addText(panel,"h3","이용 전 확인 사항");
-  addText(panel,"p","AonWiki의 공통 라이선스 정책은 현재 이 문서에서 별도로 지정되어 있지 않습니다. 개별 문서에 저작권·라이선스 표시가 있다면 해당 표시를 먼저 확인하세요.");
-  addText(panel,"p","별도 허가나 라이선스가 확인되지 않은 자료는 재배포 및 2차 이용이 허용된다고 임의로 판단하지 마세요.");
-  const repoLink=document.createElement("a");repoLink.href="https://github.com/hiakdhs323-cmd/aon";repoLink.target="_blank";repoLink.rel="noopener noreferrer";repoLink.textContent="AonWiki 소스 코드 저장소";
-  panel.append(repoLink);article.append(panel);return;
- }
+  }
 
   const navigate = (target, ns = namespace, q = query) => {
     const next = new URLSearchParams();
@@ -4033,7 +4051,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   currentCanEdit=data.page.canEdit;
   const templateStatusAfterLoad=$("template-status");
   if(templateStatusAfterLoad) templateStatusAfterLoad.hidden=!(currentOfficial&&/^(?:틀|template):/i.test(title));
-  $("page-protection").hidden=!isWikiAdmin||currentTitle===FRONT_PAGE;
+  $("page-protection").hidden=!isWikiAdmin||currentTitle===FRONT_PAGE||currentTitle===LICENSE_TITLE;
   $("official-document").hidden=!isWikiAdmin||currentTitle===FRONT_PAGE;
   $("official-status").hidden=!currentOfficial;
   $("message").textContent="";
@@ -4116,7 +4134,7 @@ $("edit-requests").addEventListener("click", openEditRequests);
 // discussion forms mounted so returning never reconstructs or loses a draft.
 let memberReturn = null;
 const memberTitles = {
-  saved: "내 문서함", login: "로그인", signup: "회원가입", password: "비밀번호 변경", settings: "설정", info: "엔진 정보"
+  saved: "내 문서함", login: "로그인", signup: "회원가입", password: "비밀번호 변경", admins: "관리자 권한", info: "엔진 정보"
 };
 function clearMemberView() {
   const previous = memberReturn;
@@ -4167,7 +4185,7 @@ function memberField(form, id, label, options = {}) {
   input.value = options.value || "";
   if (options.limit) input.maxLength = options.limit;
   if (options.min) input.minLength = options.min;
-  if (input.type === "password" && id !== "admin-token" && !options.visibilityControl) {
+  if (input.type === "password" && !options.visibilityControl) {
     const wrap = document.createElement("div");
     wrap.className = "member-secret";
     const toggle = document.createElement("button");
@@ -4330,22 +4348,10 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     form.append(list);
     heading.focus({preventScroll: true});
     return;
-  } else if (mode === "settings") {
-    addText(form, "h2", "서버 연결");
-    memberField(form, "api-url", "Cloudflare Worker API 주소", {type: "url", value: apiBase(), optional: true});
-    addText(form, "h2", "관리자 인증");
-    memberField(form, "admin-token", "초기 관리자 토큰", {
-      type: "password", optional: true, help: "Cloudflare의 ADMIN_TOKEN으로 최초 인증한 뒤 새 토큰을 발급해 기존 키를 폐기하세요."
-    });
-    if (isWikiAdmin) {
-      const rotate = addText(form, "button", "초기 키 폐기 및 새 토큰 발급");
-      rotate.type = "button";
-      rotate.id = "admin-token-rotate";
-      rotate.prepend(createAonUiIcon("refresh-cw"));
-      rotate.onclick = rotateAdminToken;
-    }
-    label = "저장";
-    save = saveMemberSettings;
+  } else if (mode === "admins") {
+    showAdminRoles(form, status);
+    heading.focus({preventScroll: true});
+    return;
   } else {
     addText(form, "h2", "나무마크 렌더링");
     const details = document.createElement("dl");
@@ -4403,45 +4409,102 @@ $("login").onclick = async () => {
 };
 $("change-password").onclick = () => openMemberPage("password");
 $("saved-pages").onclick = () => openMemberPage("saved");
-$("settings").onclick = () => openMemberPage("settings");
+$("admin-roles").onclick = () => openMemberPage("admins");
 $("labs").onclick = () => openMemberPage("info");
-async function saveMemberSettings() {
-  const base = $("api-url").value.trim().replace(/\/$/, "");
-  if (base && !base.startsWith("https://")) throw Error("https:// 주소를 입력하세요.");
-  const previousApi = apiBase(), previousToken = sessionStorage.getItem(ADMIN_TOKEN_SETTING) || "";
-  if (base) localStorage.setItem(API_SETTING, base);
-  const candidate = $("admin-token").value.trim();
-  if (candidate) sessionStorage.setItem(ADMIN_TOKEN_SETTING, candidate);
-  try {
-    const identity = await api("/api/me");
-    if (candidate && !identity.isAdmin) throw Error("관리자 토큰이 올바르지 않습니다.");
-    await refreshIdentity();
-  } catch (error) {
-    localStorage.setItem(API_SETTING, previousApi);
-    if (previousToken) sessionStorage.setItem(ADMIN_TOKEN_SETTING, previousToken);
-    else sessionStorage.removeItem(ADMIN_TOKEN_SETTING);
-    await refreshIdentity();
-    throw error;
+async function showAdminRoles(form, status) {
+  const endpoint = "/api/admin/roles";
+  let pending = false;
+  form.append(status);
+  status.textContent = "관리자 목록을 불러오고 있습니다.";
+  function render({admins, history}, message) {
+    form.replaceChildren();
+    const field = memberField(form, "admin-username", "회원 아이디", {min:2, limit:20});
+    field.placeholder = "관리자로 임명할 회원의 아이디";
+    const entry = field.parentElement;
+    const grant = addText(entry, "button", "");
+    grant.type = "submit";
+    grant.id = "admin-grant";
+    setAonIconLabel(grant, "user-plus", "권한 부여");
+    addText(form, "p", "관리자는 문서 보호, 편집 요청 처리, 사용자 차단을 할 수 있습니다. 관리자 임명과 해제는 소유자만 할 수 있습니다.").className = "role-help";
+    status.textContent = message;
+    status.className = message ? "member-success" : "";
+    form.append(status);
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!field.value.trim()) { field.focus(); return; }
+      confirmChange("grant", field.value.trim());
+    };
+    const heading = addText(form, "h2", "현재 관리자");
+    addText(heading, "span", String(admins.length));
+    const list = addText(form, "ul", "");
+    list.className = "role-list";
+    for (const admin of admins) {
+      const row = addText(list, "li", "");
+      const info = addText(row, "div", "");
+      addText(info, "strong", admin.username);
+      if (!admin.canRevoke) {
+        addText(row, "span", "소유자").className = "role-owner";
+        continue;
+      }
+      addText(info, "small", discussionDate(admin.grantedAt) + " · " + admin.grantedBy + "님이 부여");
+      const revoke = addText(row, "button", "");
+      revoke.type = "button";
+      revoke.className = "role-revoke";
+      setAonIconLabel(revoke, "user-minus", "권한 회수");
+      revoke.setAttribute("aria-label", admin.username + "님 관리자 권한 회수");
+      revoke.onclick = () => confirmChange("revoke", admin.username);
+    }
+    addText(form, "h2", "최근 권한 변경");
+    if (!history.length) {
+      addText(form, "p", "아직 변경 기록이 없습니다.");
+      return;
+    }
+    const log = addText(form, "ol", "");
+    log.className = "role-list role-log";
+    for (const item of history) {
+      const row = addText(log, "li", "");
+      const info = addText(row, "div", "");
+      addText(info, "strong", item.username);
+      addText(info, "small", discussionDate(item.createdAt) + " · " + item.actor);
+      addText(row, "span", item.action === "grant" ? "부여" : "회수").className = "role-" + item.action;
+    }
   }
+  async function refresh(message = "") {
+    try {
+      const data = await api(endpoint);
+      if (form.isConnected) render(data, message);
+    } catch (error) {
+      form.replaceChildren(status);
+      status.className = "";
+      status.textContent = [message, error.message].filter(Boolean).join(" ");
+      if (error.status !== 403) {
+        const retry = addText(form, "button", "다시 시도");
+        retry.type = "button";
+        retry.onclick = () => refresh(message);
+      }
+    }
+  }
+  function confirmChange(action, username) {
+    if (pending) return;
+    const grant = action === "grant";
+    const label = grant ? "권한 부여" : "권한 회수";
+    requestDialog("관리자 " + label, label, body => {
+      const question = addText(body, "p", "");
+      addText(question, "strong", username);
+      question.append(grant ? "님에게 관리자 권한을 부여할까요?" : "님의 관리자 권한을 회수할까요?");
+      addText(body, "p", grant ? "이 회원은 보호된 문서를 편집하고 사용자를 차단할 수 있습니다." : "바로 일반 회원으로 돌아가며 기존 기여 내역은 유지됩니다.");
+    }, async () => {
+      if (pending || !form.isConnected) return;
+      pending = true;
+      try {
+        const result = await api(endpoint, {method:"POST", body:JSON.stringify({username, action})});
+        if (form.isConnected) await refresh(result.username + "님의 관리자 권한을 " + (grant ? "부여했습니다." : "회수했습니다."));
+      } finally { pending = false; }
+    });
+  }
+  await refresh();
 }
-async function rotateAdminToken() {
- const status = $("member-status");
- if(!isWikiAdmin){status.textContent="위키 관리자 권한이 필요합니다.";return}
- if(!confirm("초기 관리자 토큰을 폐기하고 새 랜덤 관리자 토큰으로 교체할까요? 이전 토큰은 즉시 사용할 수 없게 됩니다."))return;
- try{
-  const data=await api("/api/admin/token/rotate",{method:"POST"});
-  if(currentRole!=="user")sessionStorage.setItem(ADMIN_TOKEN_SETTING,data.token);
-  await refreshIdentity();
-  showDialog("새 관리자 토큰 발급 완료",[
-   {id:"generated-admin-token",label:"새 관리자 토큰 (다시 표시되지 않습니다)",value:data.token}
-  ],async()=>{$("dialog").close()},"확인");
-  const note=document.createElement("p");note.className="dialog-help";note.textContent="새 토큰을 안전한 장소에 보관하세요. 이전 토큰은 더 이상 작동하지 않습니다. Cloudflare의 ADMIN_TOKEN 비밀 변수도 더 이상 필요하지 않으므로 별도로 삭제하세요.";
-  $("dialog-body").append(note);
-  const copy=document.createElement("button");copy.type="button";copy.className="button";setAonIconLabel(copy,"copy","토큰 복사");
-  copy.onclick=async()=>{try{await navigator.clipboard.writeText(data.token);setAonIconLabel(copy,"check","복사 완료")}catch{ $("generated-admin-token").focus();$("generated-admin-token").select();copy.textContent="토큰을 선택했습니다." }};
-  $("dialog-body").append(copy);
- }catch(error){status.textContent=error.message}
-};
+
 $("page-protection").onclick=()=>protectionDialog(currentTitle, currentProtection);
 function protectionDialog(title, protection, fromAcl = false) {
  if(!isWikiAdmin||!title)return;
@@ -4504,6 +4567,7 @@ $("delete-page").onclick=async()=>{
 };
 
 let editorOriginalTitle = "";
+let editingLicensePage = false;
 let editorOriginalSource = "";
 let editorReturnTitle = "";
 let editorIsNew = false;
@@ -4518,15 +4582,16 @@ function focusAonWikiEditor() {
 function syncEditorIdentity() {
   const anonymousEditing = !loggedInName && !isWikiAdmin;
   const isHome = editorOriginalTitle === FRONT_PAGE || editorOriginalTitle === "대문";
+  const license = editingLicensePage || editorOriginalTitle === LICENSE_TITLE;
   const deleteButton = $("editor-delete-action");
   deleteButton.disabled = editorIsNew || editorRequestMode || !canDeleteDocument(editorOriginalTitle);
-  deleteButton.title = isHome ? "대문은 삭제할 수 없습니다." :
+  deleteButton.title = license ? "라이선스는 삭제할 수 없습니다." : isHome ? "대문은 삭제할 수 없습니다." :
     anonymousEditing ? "로그인 후 삭제할 수 있습니다." :
     contributionBlocked ? "차단 중에는 삭제할 수 없습니다." :
     deleteButton.disabled ? "편집 권한이 있어야 삭제할 수 있습니다." : "문서 삭제";
-  $("editor-title").readOnly = isHome || editorRequestMode || (!editorIsNew && (anonymousEditing || documentRights.canMove === false));
+  $("editor-title").readOnly = isHome || license || editorRequestMode || (!editorIsNew && (anonymousEditing || documentRights.canMove === false));
   $("editor-move-action").disabled = editorIsNew || $("editor-title").readOnly;
-  $("editor-move-action").title = isHome ? "대문은 이동할 수 없습니다." :
+  $("editor-move-action").title = license ? "라이선스는 이동할 수 없습니다." : isHome ? "대문은 이동할 수 없습니다." :
     editorRequestMode ? "편집 요청으로 문서를 이동할 수 없습니다." : anonymousEditing ? "로그인 후 이동할 수 있습니다." : "문서 이동";
   editorMenu.hidden = editorIsNew;
   const stale = editorProposal && editorProposal.base_updated_at !== editorBaseUpdatedAt;
@@ -4564,7 +4629,7 @@ let editorProposal = null;
 let editorBaseUpdatedAt = "";
 let requestRedirected = false;
 function appendAclNotice(parent, title) {
-  const adminOnly = title === FRONT_PAGE || title === "대문" || currentProtection.level === "admin";
+  const adminOnly = title === FRONT_PAGE || title === "대문" || title === LICENSE_TITLE || currentProtection.level === "admin";
   const requirement = adminOnly ? "관리자" : "로그인한 회원";
   parent.append("편집 권한이 부족합니다. " + (adminOnly || currentProtection.level === "registered" ? requirement + "만 직접 편집할 수 있습니다. " : "") + "해당 문서의 ");
   aclLink(parent, title, "document", "edit", "ACL 탭");
@@ -4584,6 +4649,7 @@ function startEditRequest(title = currentTitle) {
 $("new-edit-request").onclick = () => editPage(currentTitle, currentContent, {request:true});
 
 async function editPage(title = currentTitle, content = currentContent, options = {}) {
+  editingLicensePage = Boolean(options.licensePage);
   editorRequestMode=Boolean(options.request);
   editorProposal = options.proposal || null;
   editorBaseUpdatedAt = "";
@@ -4650,7 +4716,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   setWorkspace("editor");
   $("home").classList.remove("active");
   $("new").classList.add("active");
-  if (editorIsNew) $("editor-heading").textContent = "새 문서 작성";
+  if (editorIsNew) $("editor-heading").textContent = editingLicensePage ? "라이선스 작성" : "새 문서 작성";
   else {
     const link = workspaceDocumentLink(editorOriginalTitle);
     const colon = editorOriginalTitle.indexOf(":");
@@ -4682,6 +4748,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   try {
     const draft = JSON.parse(sessionStorage.getItem("aonwiki-draft") || "null");
     const draftHasChanges = draft && draft.originalTitle === editorOriginalTitle &&
+      (!editingLicensePage || draft.title === LICENSE_TITLE) &&
       Boolean(draft.request) === editorRequestMode && (draft.proposalId || 0) === (editorProposal?.id || 0) &&
       ((typeof draft.content === "string" && draft.content !== editorText) ||
        (typeof draft.title === "string" && draft.title !== $("editor-title").value));
@@ -4723,6 +4790,7 @@ function cancelEditor(event) {
     loadTalkRequest(editorProposal.id);
     return;
   }
+  if (editingLicensePage) return loadSpecialPage("license", false);
   const destination = editorReturnTitle || editorOriginalTitle;
   editorReturnTitle = "";
   if (destination) {
@@ -4906,6 +4974,7 @@ $("editor-form").onsubmit = async event => {
   }
   if (!title) { status.textContent = "문서 제목을 입력하세요."; $("editor-title").focus(); return; }
   if ((title === FRONT_PAGE || title === "대문") && !isWikiAdmin && !editorRequestMode) { status.textContent = "대문은 위키 관리자만 편집할 수 있습니다."; return; }
+  if (title === LICENSE_TITLE && !isWikiAdmin && !editorRequestMode) { status.textContent = "라이선스는 위키 관리자만 편집할 수 있습니다."; return; }
   if (content.length > 200000) { status.textContent = "문서는 200,000자 이하로 작성해 주세요."; return; }
   editorSavePending = true;
   syncEditorSaveButton();
@@ -4935,14 +5004,20 @@ $("editor-form").onsubmit = async event => {
       await loadTalkRequest(requestResult.id);
       return;
     }
+    const saveNavigationId = pageNavigationSequence;
     const saved = await api("/api/page", {
       method: "PUT",
       body: JSON.stringify({ title, originalTitle: editorIsNew ? "" : editorOriginalTitle, content, summary, createOnly: editorIsNew, consent: true })
     });
     invalidateNamuDatabaseCache();
+    if (saveNavigationId !== pageNavigationSequence || $("editor-view").hidden) return;
     clearTimeout(editorDraftTimer);
     sessionStorage.removeItem("aonwiki-draft");
     document.body.classList.remove("editor-active");
+    if (editingLicensePage) {
+      await loadSpecialPage("license", false);
+      return;
+    }
     history.replaceState(null, "", routeFor(title));
     const loading = loadPage(title, false);
     const requestId = pageNavigationSequence;
@@ -6500,6 +6575,10 @@ async function editLatestDocument(title, button, status) {
 }
 
 async function showMissingDocument(title, deleted, requestId) {
+  if (title === LICENSE_TITLE) {
+    history.replaceState(null, "", "#/special/license");
+    return loadSpecialPage("license", false);
+  }
   const create = () => editPage("", "", {initialTitle: title});
   const notice = document.createElement("div");
   notice.className = "missing-page-panel";
@@ -7363,6 +7442,7 @@ window.addEventListener("hashchange", event => {
   handledPopUrl = "";
   if (!handled) readRoute();
 });
+const initialIdentity = refreshIdentity().catch(()=>{}).finally(()=>syncDocumentEditControls());
 if(document.body.dataset.ssrPage==="true"){
  if(initialSsrState?.exists){
   syncReaderDetails(initialSsrState.updatedAt);
@@ -7387,7 +7467,6 @@ if(document.body.dataset.ssrPage==="true"){
 }else{
  readRoute();
 }
-refreshIdentity().catch(()=>{}).finally(()=>syncDocumentEditControls());
 loadGlobalRail();
 startLivePageWatcher();
 

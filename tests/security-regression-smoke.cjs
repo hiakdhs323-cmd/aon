@@ -71,9 +71,11 @@ assert.ok(worker.includes('request.headers.get("X-AonWiki-Admin-Token")'),
   "the separate admin master token must not share the user session channel");
 assert.ok(app.includes('credentials:"include"'),
   "the frontend must send allowed session cookies with API requests");
-assert.ok(app.includes('ADMIN_TOKEN_SETTING="aonwiki-admin-token"'),
-  "the admin key must have separate browser storage from account sessions");
+assert.ok(!app.includes('X-AonWiki-Admin-Token') && !app.includes('ADMIN_TOKEN_SETTING') &&
+  !app.includes('memberField(form, "api-url"') && !app.includes('/api/admin/token/rotate') &&
+  app.includes('sessionStorage.removeItem("aonwiki-admin-token")'),
+  "the account UI must discard obsolete tokens and never send or issue the master key");
 assert.ok(!app.includes('sessionStorage.setItem(TOKEN_SETTING'),
   "the frontend must never store an account session credential in JavaScript storage");
-assert.ok(html.includes('app.bundle.js?v=20261230-acl-v1'),
+assert.ok(html.includes('app.bundle.js?v=20261230-roles-v1'),
   "the updated cookie-auth client must have a new cache key");

@@ -28,7 +28,7 @@
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261229-fold-v2">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
-<link rel="stylesheet" href="design-system.css?v=20261230-acl-v1">
+<link rel="stylesheet" href="design-system.css?v=20261230-roles-v1">
 <style id="aonwiki-shell-styles">
 #wiki-header #theme-picker {
   display: grid;
@@ -530,7 +530,7 @@ body[data-workspace=directory] #article {
   }
 }
 
-/* Login, registration, settings and account security */
+/* Login, registration and account security */
 :is(#member-view,#discussion-view) {
   & .member-heading {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -843,17 +843,17 @@ body[data-workspace=directory] #article {
       <button id="search-submit" type="submit" formaction="/Search" aria-label="검색" title="전체 검색"><span class="aon-ui-icon" data-aon-icon="search" aria-hidden="true"></span></button>
       <button id="search-go" type="button" aria-label="문서로 이동" title="문서로 이동"><span class="aon-ui-icon" data-aon-icon="arrow-right" aria-hidden="true"></span></button>
     </form>
-    <nav class="header-actions" aria-label="계정 및 설정">
-      <button id="account-toggle" type="button" aria-label="계정 및 설정" title="계정 및 설정" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
+    <nav class="header-actions" aria-label="계정 메뉴">
+      <button id="account-toggle" type="button" aria-label="계정 메뉴" title="계정 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
         <span class="aon-ui-icon" data-aon-icon="circle-user-round" aria-hidden="true"></span>
       </button>
       <div id="account-menu" hidden>
         <div class="account-info"><strong id="account-name">비로그인</strong><span id="role-label" hidden></span></div>
-        <div role="menu" aria-label="계정 및 설정">
+        <div role="menu" aria-label="계정 메뉴">
           <button id="new" type="button" role="menuitem"><span class="aon-ui-icon" data-aon-icon="file-pen-line" aria-hidden="true"></span><span>새 문서</span></button>
           <button id="categories" type="button" role="menuitem"><span class="aon-ui-icon" data-aon-icon="archive" aria-hidden="true"></span><span>분류</span></button>
           <button id="saved-pages" role="menuitem" type="button"><span class="aon-ui-icon" data-aon-icon="star" aria-hidden="true"></span>내 문서함</button>
-          <button id="settings" role="menuitem" type="button">설정</button>
+          <button id="admin-roles" role="menuitem" type="button" hidden><span class="aon-ui-icon" data-aon-icon="shield-check" aria-hidden="true"></span>관리자 권한</button>
           <button id="labs" role="menuitem" type="button">엔진 정보</button>
           <button id="change-password" role="menuitem" type="button" hidden>비밀번호 변경</button>
           <button id="login" role="menuitem" type="button">로그인</button>
@@ -1352,5 +1352,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261230-acl-v1"></script>
+<script type="module" src="app.bundle.js?v=20261230-roles-v1"></script>
 </body></html>

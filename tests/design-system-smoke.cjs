@@ -21,7 +21,8 @@ assert.ok(html.includes('<form id="search" class="searchbar" role="search">') &&
           html.includes('id="query"') && html.includes('id="search-page-form"'),
   "the existing header search and dedicated search-page form must remain available");
 const siteHeader = html.match(/<header id="wiki-header"[^>]*>([\s\S]*?)<\/header>/)?.[1] || "";
-for (const id of ["home", "recent-changes", "search", "query", "random-page", "search-submit", "search-go", "login", "settings", "labs", "change-password"]) {
+assert.ok(!siteHeader.includes('id="settings"') && siteHeader.includes('id="admin-roles" role="menuitem" type="button" hidden'));
+for (const id of ["home", "recent-changes", "search", "query", "random-page", "search-submit", "search-go", "login", "admin-roles", "labs", "change-password"]) {
   assert.ok(siteHeader.includes('id="' + id + '"'), "missing header control " + id);
   assert.equal(html.split('id="' + id + '"').length, 2, "header actions must not be duplicated: " + id);
 }

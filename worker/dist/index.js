@@ -147,10 +147,11 @@ async function changeBlock(request, env, admin, body) {
     reject(400, "\uCC28\uB2E8 \uB300\uC0C1\uC740 \uACC4\uC815 \uB610\uB294 IP\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
   }
   const expires = durationSeconds === null ? null : new Date(Date.parse(now) + durationSeconds * 1e3).toISOString();
+  const memberGuard = targetType === "user" ? "AND NOT EXISTS (SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id WHERE u.username = ? COLLATE NOCASE)" : "";
   const inserted = await env.DB.prepare(`INSERT INTO wiki_blocks
     (target_type, target, public_target, reason, public_reason, created_by, created_at, expires_at)
     SELECT ?, ?, ?, ?, ?, ?, ?, ?
-    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active})`).bind(
+    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active}) ${memberGuard}`).bind(
     targetType,
     target,
     targetType === "ip" ? maskIP(target) : target,
@@ -161,9 +162,10 @@ async function changeBlock(request, env, admin, body) {
     expires,
     targetType,
     target,
-    now
+    now,
+    ...memberGuard ? [target] : []
   ).run();
-  if (inserted.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uCC28\uB2E8\uB41C \uB300\uC0C1\uC785\uB2C8\uB2E4. \uAE30\uC874 \uCC28\uB2E8\uC744 \uBA3C\uC800 \uD574\uC81C\uD558\uC138\uC694.");
+  if (inserted.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uCC28\uB2E8\uB418\uC5C8\uAC70\uB098 \uCC28\uB2E8\uD560 \uC218 \uC5C6\uB294 \uB300\uC0C1\uC785\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uD655\uC778\uD558\uC138\uC694.");
   return { ok: true, id: inserted.meta.last_row_id };
 }
 async function blockHistory(env, params, isAdmin) {
@@ -416,6 +418,66 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
     };
   }
   return { restricted, canRead, publicRead, deniedTitles, allowed, requirePermission, describe, user };
+}
+
+// worker/src/admin-roles.js
+var OWNER_NAME = "\uC544\uC628";
+function reject2(status, message) {
+  throw Object.assign(new Error(message), { status });
+}
+async function adminRoles(env, actor, change) {
+  if (!actor?.canManageAdmins) reject2(403, "\uC0AC\uC774\uD2B8 \uC18C\uC720\uC790\uB9CC \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC744 \uAD00\uB9AC\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+  const db = env.DB;
+  await db.prepare(`CREATE TABLE IF NOT EXISTS wiki_admin_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('grant', 'revoke')),
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`).run();
+  if (!change) {
+    const admins = await db.prepare(`SELECT u.username, a.granted_at AS grantedAt, a.granted_by AS grantedBy
+      FROM wiki_admins a JOIN users u ON u.id = a.user_id
+      ORDER BY u.username = ? DESC, a.granted_at DESC, u.username`).bind(OWNER_NAME).all();
+    const history = await db.prepare(`SELECT username, action, actor, created_at AS createdAt
+      FROM wiki_admin_history ORDER BY id DESC LIMIT 50`).all();
+    return {
+      admins: admins.results.map((admin) => ({
+        ...admin,
+        canRevoke: admin.username !== OWNER_NAME && admin.username !== actor.username
+      })),
+      history: history.results
+    };
+  }
+  const { action } = change;
+  const name = typeof change.username === "string" ? change.username.trim() : "";
+  if (!["grant", "revoke"].includes(action)) reject2(400, "\uAD8C\uD55C \uBCC0\uACBD \uC791\uC5C5\uC744 \uD655\uC778\uD558\uC138\uC694.");
+  if (!/^[A-Za-z0-9가-힣_-]{2,20}$/.test(name)) reject2(400, "\uAC00\uC785\uD55C \uD68C\uC6D0\uC758 \uACC4\uC815 \uC774\uB984\uC744 \uC785\uB825\uD558\uC138\uC694.");
+  const target = await db.prepare("SELECT id, username FROM users WHERE username = ? COLLATE NOCASE").bind(name).first();
+  if (!target) reject2(404, "\uD574\uB2F9 \uC774\uB984\uC73C\uB85C \uAC00\uC785\uD55C \uD68C\uC6D0\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  if (target.username === OWNER_NAME || target.username === actor.username) {
+    reject2(403, "\uC18C\uC720\uC790\uB098 \uC790\uC2E0\uC758 \uAD8C\uD55C\uC740 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const grant = action === "grant";
+  if (grant) await ensureBlocks(env);
+  const mutation = grant ? db.prepare(`INSERT INTO wiki_admins (user_id, granted_at, granted_by)
+        SELECT ?, ?, ? WHERE NOT EXISTS (
+          SELECT 1 FROM wiki_blocks WHERE target_type = 'user' AND target = ?
+          AND unblocked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+        ) ON CONFLICT(user_id) DO NOTHING`).bind(target.id, now, actor.username, target.username, now) : db.prepare("DELETE FROM wiki_admins WHERE user_id = ?").bind(target.id);
+  const [result] = await db.batch([
+    mutation,
+    db.prepare(`INSERT INTO wiki_admin_history (user_id, username, action, actor, created_at)
+      SELECT ?, ?, ?, ?, ? WHERE changes() = 1`).bind(target.id, target.username, action, actor.username, now)
+  ]);
+  if (!result.meta.changes) {
+    if (!grant) reject2(409, "\uC774\uBBF8 \uC77C\uBC18 \uD68C\uC6D0\uC778 \uACC4\uC815\uC785\uB2C8\uB2E4.");
+    const existing = await db.prepare("SELECT 1 FROM wiki_admins WHERE user_id = ?").bind(target.id).first();
+    reject2(409, existing ? "\uC774\uBBF8 \uAD00\uB9AC\uC790\uC778 \uACC4\uC815\uC785\uB2C8\uB2E4." : "\uCC28\uB2E8\uB41C \uD68C\uC6D0\uC5D0\uAC8C\uB294 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC744 \uBD80\uC5EC\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+  }
+  return { ok: true, username: target.username, action };
 }
 
 // worker/src/spelling-text.js
@@ -1291,6 +1353,8 @@ function initSync(module) {
 
 // worker/src/index.js
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
+var LICENSE_PAGE = "\uB77C\uC774\uC120\uC2A4";
+var LICENSE_PROTECTION = { level: "admin", reason: "\uB77C\uC774\uC120\uC2A4 \uBB38\uC11C\uB294 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
 function ensureAonNamuWasm() {
   return initSync({ module: AON_NAMU_WASM_MODULE });
 }
@@ -1540,9 +1604,15 @@ async function currentUser(request, env) {
   if (user) {
     await ensureWikiAdminSchema(env);
     const admin = await env.DB.prepare("SELECT user_id FROM wiki_admins WHERE user_id = ?").bind(user.id).first();
-    return { username: user.username, role: admin ? "admin" : "user", isAdmin: Boolean(admin) };
+    return {
+      username: user.username,
+      role: admin ? "admin" : "user",
+      isAdmin: Boolean(admin),
+      hasAccount: true,
+      canManageAdmins: Boolean(admin) && user.username === OWNER_NAME
+    };
   }
-  if (await isAdminRequest(request, env)) return { username: "\uC704\uD0A4 \uAD00\uB9AC\uC790", role: "admin", isAdmin: true };
+  if (await isAdminRequest(request, env)) return { username: "\uC704\uD0A4 \uAD00\uB9AC\uC790", role: "admin", isAdmin: true, canManageAdmins: true };
   return null;
 }
 function anonymousEditorIdentity(request) {
@@ -1621,7 +1691,7 @@ function recordPageChange(db, title, updatedAt, editor, summary) {
 }
 async function saveWithSpelling(db, writes, humanIndex, title, source, now, previousTitle) {
   let correction = null;
-  if (mayNeedSpelling.test(source)) {
+  if (title !== LICENSE_PAGE && mayNeedSpelling.test(source)) {
     const prior = previousTitle ? await db.prepare("SELECT content FROM pages WHERE title = ?").bind(previousTitle).first() : null;
     correction = correctSpelling(source, prior?.content);
   }
@@ -1661,6 +1731,9 @@ async function checkPageEditPermission(env, user, title, protectionTitle = title
   if (!user) return { status: 401, error: "\uBB38\uC11C\uB97C \uD3B8\uC9D1\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." };
   if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin) return { status: 403, error: "\uB300\uBB38\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
   if ((title === "\uB300\uBB38" || protectionTitle === "\uB300\uBB38") && !user.isAdmin) return { status: 403, error: "\uB300\uBB38\uC740 \uC704\uD0A4 \uAD00\uB9AC\uC790\uB9CC \uD3B8\uC9D1\uD558\uAC70\uB098 \uBCF5\uC6D0\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." };
+  if ((title === LICENSE_PAGE || protectionTitle === LICENSE_PAGE) && !user.isAdmin) {
+    return { status: 403, error: LICENSE_PROTECTION.reason };
+  }
   if (env.acl && (!env.acl.canRead(protectionTitle) || !env.acl.allowed(protectionTitle, "edit"))) {
     return { status: 403, error: "\uBB38\uC11C ACL\uC5D0 \uB530\uB77C \uD3B8\uC9D1 \uAD8C\uD55C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." };
   }
@@ -3063,6 +3136,7 @@ async function loadFrontendShell(env) {
 async function findWikiPage(env, title) {
   const select = () => env.DB.prepare("SELECT title, content, created_at, updated_at FROM pages WHERE title = ?").bind(title).first();
   let page = await select();
+  if (title === LICENSE_PAGE) return page;
   if (!page && title === FRONT_PAGE) {
     await createFrontPageIfMissing(env);
     invalidateNamuServerIndexes();
@@ -3078,7 +3152,7 @@ async function findWikiPage(env, title) {
 async function pageForViewer(request, env, page) {
   await Promise.all([ensurePageProtectionSchema(env), ensureOfficialDocumentSchema(env)]);
   const [protection, official, viewer] = await Promise.all([
-    env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
+    page.title === LICENSE_PAGE ? LICENSE_PROTECTION : env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(page.title).first(),
     env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(page.title).first(),
     currentUser(request, env)
   ]);
@@ -3092,8 +3166,8 @@ async function pageForViewer(request, env, page) {
     protectionUpdatedAt: protection?.updated_at || "",
     aclRestricted: !!env.acl?.restricted,
     canEdit: !denied,
-    canMove: !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "move")),
-    canDelete: !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "delete")),
+    canMove: page.title !== LICENSE_PAGE && !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "move")),
+    canDelete: page.title !== LICENSE_PAGE && !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "delete")),
     canRequest: !env.acl || env.acl.allowed(page.title, "edit_request"),
     editDeniedReason: denied?.error || "",
     official: Boolean(official),
@@ -3218,7 +3292,7 @@ async function renderFullWikiDocument(request, env, title) {
   let protection = null;
   if (found) {
     await ensurePageProtectionSchema(env);
-    protection = await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(actualTitle).first();
+    protection = actualTitle === LICENSE_PAGE ? LICENSE_PROTECTION : await env.DB.prepare("SELECT level, reason, protected_by, updated_at FROM page_protections WHERE title = ?").bind(actualTitle).first();
   }
   await ensureOfficialDocumentSchema(env);
   const official = found ? await env.DB.prepare("SELECT marked_by, updated_at FROM official_documents WHERE title = ?").bind(actualTitle).first() : null;
@@ -3249,8 +3323,8 @@ async function renderFullWikiDocument(request, env, title) {
     protection: { level: protection?.level || "none", reason: protection?.reason || "" },
     official: Boolean(official),
     canEdit: found ? !ssrEditDenied : false,
-    canMove: !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "move")),
-    canDelete: !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "delete")),
+    canMove: actualTitle !== LICENSE_PAGE && !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "move")),
+    canDelete: actualTitle !== LICENSE_PAGE && !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "delete")),
     canRequest: !env.acl || env.acl.allowed(actualTitle, "edit_request"),
     exists: found,
     deleted,
@@ -3402,7 +3476,7 @@ var index_default = {
         const scope = values.scope ?? "document";
         const permission = values.permission ?? (scope === "document" ? "edit" : "read");
         await ensurePageProtectionSchema(env);
-        const protection = await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
+        const protection = title === LICENSE_PAGE ? LICENSE_PROTECTION : await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
         const data = await env.acl.describe(title, scope, permission, protection, change);
         if (change) {
           invalidateNamuServerIndexes();
@@ -3576,12 +3650,22 @@ var index_default = {
         const anonymous = user ? null : anonymousEditorIdentity(request);
         return response({
           authenticated: Boolean(user),
+          hasAccount: Boolean(user?.hasAccount),
+          canManageAdmins: Boolean(user?.canManageAdmins),
           username: user?.username || null,
           role: user?.role || "anonymous",
           isAdmin: Boolean(user?.isAdmin),
           blocked: Boolean(user && await activeBlock(request, env, user)),
           ip: anonymous?.ip || null
         }, 200, cors);
+      }
+      if (url.pathname === "/api/admin/roles" && ["GET", "POST"].includes(request.method)) {
+        const actor = await currentUser(request, env);
+        if (!actor?.canManageAdmins) return response({ error: "\uC0AC\uC774\uD2B8 \uC18C\uC720\uC790\uB9CC \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC744 \uAD00\uB9AC\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
+        const change = request.method === "POST" ? await readJsonBody(request, 2048) : null;
+        await ensureUserSchema(env);
+        await ensureWikiAdminSchema(env);
+        return response(await adminRoles(env, actor, change), 200, cors);
       }
       if (url.pathname === "/api/admin/bootstrap-account" && request.method === "POST") {
         if (!env.ADMIN_BOOTSTRAP_SECRET || env.ADMIN_BOOTSTRAP_SECRET.length < 32) return response({ error: "\uAD00\uB9AC\uC790 \uCD08\uAE30 \uC124\uC815\uC774 \uC11C\uBC84\uC5D0\uC11C \uD65C\uC131\uD654\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4." }, 503, cors);
@@ -3603,7 +3687,7 @@ var index_default = {
       }
       if (url.pathname === "/api/admin/token/rotate" && request.method === "POST") {
         const adminUser = await currentUser(request, env);
-        if (!adminUser || !adminUser.isAdmin) return response({ error: "\uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
+        if (!adminUser?.canManageAdmins) return response({ error: "\uC0AC\uC774\uD2B8 \uC18C\uC720\uC790\uB9CC \uAD00\uB9AC\uC790 \uD1A0\uD070\uC744 \uAD50\uCCB4\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." }, 403, cors);
         const token = makeAdminToken();
         await ensureAdminTokenTable(env);
         await env.DB.prepare("INSERT INTO admin_tokens (id, token_hash, updated_at) VALUES ('primary', ?, ?) ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash, updated_at = excluded.updated_at").bind(await sha256(token), (/* @__PURE__ */ new Date()).toISOString()).run();
@@ -3626,6 +3710,7 @@ var index_default = {
         const title = cleanTitle(body.title);
         const level = String(body.level || "none");
         const reason = String(body.reason || "").trim().slice(0, 300);
+        if (title === LICENSE_PAGE) return response({ error: "\uB77C\uC774\uC120\uC2A4 \uBB38\uC11C\uC758 \uAD00\uB9AC\uC790 \uD3B8\uC9D1 \uBCF4\uD638\uB294 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
         if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uBCF4\uD638\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
         if (!["none", "registered", "admin"].includes(level)) return response({ error: "\uC62C\uBC14\uB978 \uBCF4\uD638 \uC218\uC900\uC744 \uC120\uD0DD\uD558\uC138\uC694." }, 400, cors);
         const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(title).first();
@@ -3661,7 +3746,7 @@ var index_default = {
         const user = contributor;
         if (!user) return response({ error: "\uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uB85C\uADF8\uC778\uD558\uC138\uC694." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
-        if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
+        if (!title || title === "\uB300\uBB38" || title === FRONT_PAGE || title === LICENSE_PAGE) return response({ error: "\uC0AD\uC81C\uD560 \uC218 \uC5C6\uB294 \uBB38\uC11C\uC785\uB2C8\uB2E4." }, 400, cors);
         env.acl?.requirePermission(title, "delete");
         const denied = await checkPageEditPermission(env, user, title);
         if (denied) return response({ error: "\uC774 \uBB38\uC11C\uB97C \uC0AD\uC81C\uD558\uB824\uBA74 \uD3B8\uC9D1 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, denied.status, cors);
@@ -4512,6 +4597,9 @@ var index_default = {
         }
         if (originalTitle && originalTitle !== title && (originalTitle === FRONT_PAGE || title === FRONT_PAGE)) {
           return response({ error: "\uB300\uBB38\uC740 \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
+        }
+        if (originalTitle && originalTitle !== title && (originalTitle === LICENSE_PAGE || title === LICENSE_PAGE)) {
+          return response({ error: "\uB77C\uC774\uC120\uC2A4 \uBB38\uC11C\uB294 \uC774\uB3D9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
         }
         const editPermission = await checkPageEditPermission(env, user, title, originalTitle || title);
         if (editPermission) return response({ error: editPermission.error }, editPermission.status, cors);
