@@ -26,7 +26,7 @@ async function ensureBlocks(env) {
 
 // Use the platform URL parser to normalize IPv6 spellings. IPv4 is explicitly
 // dotted decimal so that URL shorthand, octal addresses and ranges are refused.
-function canonicalIP(input) {
+export function canonicalIP(input) {
   const ip = String(input || "").trim();
   if (!ip.includes(":")) {
     const parts = ip.split(".");

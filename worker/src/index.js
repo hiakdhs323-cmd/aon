@@ -1,4 +1,5 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
+import { loadAcl } from "./acl.js";
 import { activeBlock, blockHistory, changeBlock } from "./blocks.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
@@ -259,6 +260,7 @@ async function getSessionUser(request, env, includePasswordFields = false) {
   return { ...user, tokenHash };
 }
 async function currentUser(request, env) {
+  if (env.acl) return env.acl.user;
   const user = await getSessionUser(request, env);
   if (user) {
     await ensureWikiAdminSchema(env);
@@ -407,6 +409,9 @@ async function checkPageEditPermission(env, user, title, protectionTitle = title
   if (!user) return { status: 401, error: "문서를 편집하려면 로그인하세요." };
   if ((title === FRONT_PAGE || protectionTitle === FRONT_PAGE) && !user.isAdmin) return { status: 403, error: "대문은 위키 관리자만 편집하거나 복원할 수 있습니다." };
   if ((title === "대문" || protectionTitle === "대문") && !user.isAdmin) return { status: 403, error: "대문은 위키 관리자만 편집하거나 복원할 수 있습니다." };
+  if (env.acl && (!env.acl.canRead(protectionTitle) || !env.acl.allowed(protectionTitle, "edit"))) {
+    return {status:403, error:"문서 ACL에 따라 편집 권한이 없습니다."};
+  }
   if (protection === undefined) {
     await ensurePageProtectionSchema(env);
     protection = await env.DB.prepare("SELECT level FROM page_protections WHERE title = ?").bind(protectionTitle).first();
@@ -835,6 +840,44 @@ function pageNamespace(title) {
   return colon > 0 && namespaceByPrefix.get(title.slice(0, colon).toLowerCase()) || "문서";
 }
 
+function canReadPage(env, title) {
+  return !title || !env.acl || env.acl.canRead(title);
+}
+// Older moves left some threads and requests under the former page title.
+// Their direct URLs must enforce the same target ACL as the filtered lists.
+async function canReadRelatedPage(env, title) {
+  if (!canReadPage(env, title)) return false;
+  if (!title || !env.acl?.restricted) return true;
+  await ensurePageAliasSchema(env);
+  const alias = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
+  return canReadPage(env, alias?.title);
+}
+function readDenied(cors, method) {
+  if (method === "HEAD") return new Response(null, {status: 403, headers: {...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8"}});
+  return response({code: "READ_DENIED", error: "이 문서를 읽을 권한이 없습니다."}, 403, cors);
+}
+
+// Apply visibility before counting and pagination. One JSON parameter keeps
+// the statement size and bind count independent of the number of hidden titles.
+async function readableTitles(env, column = "title") {
+  const denied = env.acl?.restricted ? await env.acl.deniedTitles() : null;
+  if (!denied?.size) return {sql: "1", values: []};
+  return {sql: column + " NOT IN (SELECT value FROM json_each(?))", values: [JSON.stringify([...denied])]};
+}
+
+// Both category spellings refer to the same index. Check the title that is
+// actually stored so a document-specific grant can override a namespace ban.
+async function categoryReader(env) {
+  if (!env.acl?.restricted) return () => true;
+  const {results} = await env.DB.prepare("SELECT title FROM pages WHERE title LIKE '분류:%' OR title LIKE 'category:%'").all();
+  const visibility = new Map();
+  for (const {title} of results) {
+    const key = normalizeNamuLookupKey(title);
+    visibility.set(key, visibility.get(key) !== false && canReadPage(env, title));
+  }
+  return name => visibility.get(normalizeNamuLookupKey("분류:" + name)) ?? canReadPage(env, "분류:" + name);
+}
+
 async function specialPages(request, env, params, cors) {
   const type = (params.get("type") || "").trim();
   const supported = ["missing", "orphan", "orphan-categories", "uncategorized", "old", "short", "long", "blocked", "random"];
@@ -845,14 +888,15 @@ async function specialPages(request, env, params, cors) {
   }
   const ns = params.get("namespace");
   const query = (params.get("q") || "").normalize("NFC").trim().slice(0, 100).toLowerCase();
-  const matches = title => (!ns || (pageNamespace(title) === ns)) && (!query || title.toLowerCase().includes(query));
+  const matches = title => canReadPage(env, title) && (!ns || (pageNamespace(title) === ns)) && (!query || title.toLowerCase().includes(query));
   const key = title => title.normalize("NFC").replace(/^category:/i, "분류:").toLowerCase();
   const graph = ["missing", "orphan", "orphan-categories"].includes(type);
   const needSource = graph || type === "uncategorized";
   const projection = needSource ? "content" : "length(content) AS characters, substr(ltrim(content), 1, 32) AS prefix";
+  const visibility = await readableTitles(env);
   const { results: pages } = await env.DB.prepare(
-    "SELECT title, updated_at, " + projection + " FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000"
-  ).all();
+    "SELECT title, updated_at, " + projection + " FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000"
+  ).bind(...visibility.values).all();
   const redirect = page => /^#(?:redirect|넘겨주기|리다이렉트)\s+/i.test(page.prefix || page.content?.trimStart() || "");
   const selected = pages.filter(page => page.title !== "대문" && matches(page.title));
   let items;
@@ -860,6 +904,7 @@ async function specialPages(request, env, params, cors) {
     await ensurePageAliasSchema(env);
     const aliases = (await env.DB.prepare("SELECT alias, title FROM page_aliases LIMIT 10000").all()).results;
     const targets = new Map(aliases.map(row => [key(row.alias), key(row.title)]));
+    const hiddenAliases = new Set(aliases.filter(row => !canReadPage(env, row.title)).map(row => key(row.alias)));
     const existing = new Set(pages.map(page => key(page.title)));
     const edges = new Map(), missing = new Map();
     const connect = (from, to) => {
@@ -875,6 +920,7 @@ async function specialPages(request, env, params, cors) {
         const title = raw.replace(/^category:/i, "분류:").trim();
         if (!title || wikiShortcuts.has(title) || /^(?:file|파일|https?):/i.test(title)) continue;
         const id = key(title === "대문" ? FRONT_PAGE : title);
+        if (hiddenAliases.has(id)) continue;
         const to = targets.get(id) || id;
         if (type === "missing") {
           if (!existing.has(to) && pageNamespace(title) !== "분류" && matches(title)) {
@@ -968,7 +1014,7 @@ async function buildNamuServerDatabase(env, title, content) {
   // templates are not scanned for further includes: nested includes are
   // intentionally unsupported.
   const batch = [...new Set(collectIncludeTargets(source))]
-    .filter(name => name && name !== title)
+    .filter(name => name && name !== title && (!env.acl || env.acl.publicRead(name)))
     .slice(0, maxIncludes);
   if (batch.length) {
     const placeholders = batch.map(() => "?").join(",");
@@ -999,7 +1045,7 @@ async function buildNamuServerDatabase(env, title, content) {
   // query first and then ran all of them at once, which amplified CPU/memory
   // usage on link-heavy pages.
   const documentTargets = [...linkTargets]
-    .filter(name => !name.startsWith("file:") && !records.has(name))
+    .filter(name => !name.startsWith("file:") && !records.has(name) && canReadPage(env, name))
     .slice(0, 900);
 
   const documentRows = [];
@@ -1101,6 +1147,10 @@ async function buildNamuServerDatabase(env, title, content) {
 
 let namuPageCountCache = { value: null, expiresAt: 0 };
 async function getCachedNamuPageCount(env) {
+  if (env.acl?.restricted) {
+    const visibility = await readableTitles(env);
+    return env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE " + visibility.sql).bind(...visibility.values).first();
+  }
   if (namuPageCountCache.value && namuPageCountCache.expiresAt > Date.now()) {
     return namuPageCountCache.value;
   }
@@ -1431,7 +1481,7 @@ async function expandAonIncludes(env, source) {
   const text = String(source || "");
   const seen = new Set(["아온"]);
   const names = [...new Set(collectIncludeTargets(text))]
-    .filter(name => name && !seen.has(name))
+    .filter(name => name && !seen.has(name) && (!env.acl || env.acl.publicRead(name)))
     .slice(0, 50);
   if (!names.length) return text;
   const placeholders = names.map(() => "?").join(",");
@@ -1505,11 +1555,14 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
   }
   const sourceDigest = namuFileHash(sourceText + "\n" + JSON.stringify(colors));
   const cacheKey = "namutest-main-v7-include-category-isolation:" + String(title) + ":" + sourceDigest;
-  const cached = namuRenderCache.get(cacheKey);
+  // This key omits transcluded sources. Never reuse old output after an ACL
+  // change, or store per-viewer link lookups in a shared cache.
+  const shared = !env.acl?.restricted;
+  const cached = shared && namuRenderCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
   const pending = (async () => {
-    try {
+    if (shared) try {
       await ensureNamuRenderCacheSchema(env);
       const stored = await env.DB.prepare("SELECT source_hash, html, metadata_json FROM namu_render_cache WHERE title = ?").bind(title).first();
       // Rendered HTML is tied to a specific parser build. Never reuse a
@@ -1593,6 +1646,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
       ? await applyTableTextContrast(cleanHtml)
       : cleanHtml;
     const value = { html: buildAdminLinkColorMarkup(contrastedHtml, colors), metadata: { ...mergeNamuRenderMetadata(parsedMetadata, sourceText), imageMap: Object.fromEntries(database.imageMap || []) }, imageMap: Object.fromEntries(database.imageMap || []) };
+    if (!shared) return value;
     namuRenderCache.set(cacheKey, { value, expiresAt: Date.now() + 15 * 60 * 1000 });
     if (namuRenderCache.size > 300) {
       const oldest = namuRenderCache.keys().next().value;
@@ -1881,7 +1935,11 @@ async function pageForViewer(request, env, page) {
     protectionReason: protection?.reason || "",
     protectedBy: protection?.protected_by || "",
     protectionUpdatedAt: protection?.updated_at || "",
+    aclRestricted: !!env.acl?.restricted,
     canEdit: !denied,
+    canMove: !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "move")),
+    canDelete: !denied && !!viewer && (!env.acl || env.acl.allowed(page.title, "delete")),
+    canRequest: !env.acl || env.acl.allowed(page.title, "edit_request"),
     editDeniedReason: denied?.error || "",
     official: Boolean(official),
     officialMarkedBy: official?.marked_by || "",
@@ -1908,7 +1966,7 @@ async function renderSitemapXml(request, env) {
   const urls = [`<url><loc>${escapeXml(origin + "/")}</loc></url>`];
   for (const page of result.results || []) {
     const title = String(page.title || "").trim();
-    if (!title || title === "대문" || title === "." || title === "..") continue;
+    if (!title || title === "대문" || title === "." || title === ".." || (env.acl && !env.acl.publicRead(title))) continue;
     const lastmod = sitemapLastmod(page.updated_at);
     urls.push("<url><loc>" + escapeXml(origin + "/w/" + encodeURIComponent(title)) + "</loc>" + (lastmod ? "<lastmod>" + escapeXml(lastmod) + "</lastmod>" : "") + "</url>");
   }
@@ -2031,6 +2089,14 @@ async function renderFullWikiDocument(request, env, title) {
   if (!shell.includes(articleSlot)) throw new Error("프런트엔드 문서 본문 슬롯을 찾을 수 없습니다.");
   const found = Boolean(page);
   const actualTitle = found ? page.title : title;
+  if (!canReadPage(env, title) || !canReadPage(env, actualTitle)) {
+    // A plain shell keeps login and navigation available without embedding the
+    // protected source, metadata, structured data or rendered fallback.
+    return new Response(request.method === "HEAD" ? null : shell, {
+      status: 403,
+      headers: { ...getSecurityHeaders(), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }
+    });
+  }
   const deleted = !found && await wasPageDeleted(env, actualTitle);
   const linkColors = found ? await getPageLinkColors(env, actualTitle) : {};
   const sourceText = found ? String(page.content || "") : "";
@@ -2092,6 +2158,9 @@ async function renderFullWikiDocument(request, env, title) {
     protection: { level: protection?.level || "none", reason: protection?.reason || "" },
     official: Boolean(official),
     canEdit: found ? !ssrEditDenied : false,
+    canMove: !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "move")),
+    canDelete: !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "delete")),
+    canRequest: !env.acl || env.acl.allowed(actualTitle, "edit_request"),
     exists: found,
     deleted,
     clientRenderPending
@@ -2100,9 +2169,10 @@ async function renderFullWikiDocument(request, env, title) {
   const protectionMessage = protectionLabel
     ? (protection?.reason || (protection.level === "admin" ? "이 문서는 관리자만 편집할 수 있도록 보호되어 있습니다." : "이 문서는 로그인한 회원만 편집할 수 있습니다."))
     : "";
+  const indexable = found && (!env.acl || (env.acl.publicRead(title) && env.acl.publicRead(actualTitle)));
   const pageSeoTags = [
     '<meta name="description" content="' + escapeHtml(description) + '">',
-    '<meta name="robots" content="' + (found ? "index,follow,max-snippet:-1,max-image-preview:large" : "noindex,follow") + '">',
+    '<meta name="robots" content="' + (indexable ? "index,follow,max-snippet:-1,max-image-preview:large" : "noindex,follow") + '">',
     '<meta property="og:type" content="article">',
     '<meta property="og:site_name" content="AonWiki">',
     '<meta property="og:locale" content="ko_KR">',
@@ -2209,6 +2279,17 @@ async function passwordHash(password, salt, iterations = PASSWORD_HASH_ITERATION
   }
   return [...value].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
+// Aggregate APIs must apply visibility before sorting, limits and counts.
+async function aclTitles(env) {
+  await Promise.all([ensureRevisionSchema(env), ensurePageAliasSchema(env), ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
+  const rows = await env.DB.prepare(`SELECT title, NULL AS alias FROM pages
+    UNION SELECT title, NULL FROM revisions
+    UNION SELECT page_title, NULL FROM discussions WHERE page_title <> ''
+    UNION SELECT page_title, NULL FROM edit_requests
+    UNION SELECT title, alias FROM page_aliases`).all();
+  return rows.results;
+}
+
 const contributionPaths = new Set([
   "/api/register", "/api/page", "/api/revision/restore",
   "/api/discussions", "/api/discussion", "/api/discussion/reply", "/api/discussion/post",
@@ -2231,6 +2312,29 @@ export default {
       const passivePagePoll = url.pathname === "/api/pages" && url.searchParams.has("created_after");
       if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
+      }
+      if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" ||
+          /^\/api\/(?:acl|page|pages|page-index|home|render|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
+        const acl = await loadAcl(env, request, pageNamespace, () => currentUser(request, env),
+          () => aclTitles(env), url.pathname === "/api/acl");
+        if (acl) env = {...env, acl};
+      }
+      if (url.pathname === "/api/acl" && ["GET", "PUT"].includes(request.method)) {
+        const change = request.method === "PUT" ? await readJsonBody(request) : null;
+        if (request.method === "PUT" && !change) return response({error:"규칙을 입력하세요."}, 400, cors);
+        const values = change || Object.fromEntries(url.searchParams);
+        const title = cleanTitle(values.title);
+        if (!title || values.title !== title) return response({error:"문서명을 확인하세요."}, 400, cors);
+        const scope = values.scope ?? "document";
+        const permission = values.permission ?? (scope === "document" ? "edit" : "read");
+        await ensurePageProtectionSchema(env);
+        const protection = await env.DB.prepare("SELECT level, reason FROM page_protections WHERE title = ?").bind(title).first();
+        const data = await env.acl.describe(title, scope, permission, protection, change);
+        if (change) {
+          invalidateNamuServerIndexes();
+          if (permission === "read") await clearPersistentNamuRenderCache(env);
+        }
+        return response(data, 200, cors);
       }
       // Check before any write, using the same identity as the operation below.
       // Reading, previewing, signing in/out and account recovery remain available.
@@ -2265,7 +2369,7 @@ export default {
       }
       if (request.method === "GET" && url.pathname === "/sitemap.xml") {
         const xml = await renderSitemapXml(request, env);
-        return new Response(xml, { status: 200, headers: { ...getSecurityHeaders(), "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=300" } });
+        return new Response(xml, { status: 200, headers: { ...getSecurityHeaders(), "Content-Type": "application/xml; charset=utf-8", "Cache-Control": env.acl?.restricted ? "no-store" : "public, max-age=300" } });
       }
       const staticFiles = new Set(["style.css", "design-system.css", "icons.css", "app.bundle.js", "theme.js", "namumark-aon.css", "namumark-interactions-aon.css", "editor-monaco/monaco.js", "editor-monaco/monaco.worker.js", "editor-monaco/monaco.css", "aonwiki-mark.svg", "favicon.png"]);
       const assetPath = url.pathname.startsWith("/aon/") ? url.pathname.slice("/aon/".length) : url.pathname.slice(1);
@@ -2367,6 +2471,12 @@ export default {
       if (request.method === "GET" && url.pathname.toLowerCase() === "/blockhistory") {
         return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + "#/special/blocked" + url.search, url.origin), 302);
       }
+      if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/acl/")) {
+        const {shell} = await loadFrontendShell(env);
+        return new Response(request.method === "HEAD" ? null : shell, {headers: {
+          ...getSecurityHeaders(), "Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "X-Robots-Tag":"noindex"
+        }});
+      }
       if (request.method === "GET" && url.pathname.toLowerCase() === "/search") {
         const { shell } = await loadFrontendShell(env);
         return new Response(shell, {
@@ -2429,6 +2539,7 @@ export default {
       // Older clients may still ask for the former homepage settings. Serve
       // the same document and never accept edits into a second content store.
       if (url.pathname === "/api/home" && request.method === "GET") {
+        if (!canReadPage(env, FRONT_PAGE)) return readDenied(cors);
         const page = await findWikiPage(env, FRONT_PAGE);
         return response({ settings: { title: "AonWiki", content: page.content } }, 200, cors);
       }
@@ -2482,6 +2593,7 @@ export default {
         if (!user) return response({ error: "문서를 삭제하려면 로그인하세요." }, 403, cors);
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title || title === "대문" || title === FRONT_PAGE) return response({ error: "삭제할 수 없는 문서입니다." }, 400, cors);
+        env.acl?.requirePermission(title, "delete");
         const denied = await checkPageEditPermission(env, user, title);
         if (denied) return response({ error: "이 문서를 삭제하려면 편집 권한이 필요합니다." }, denied.status, cors);
         const body = request.body && request.headers.get("Content-Length") !== "0" ? await readJsonBody(request) : {};
@@ -2595,14 +2707,16 @@ export default {
       if (url.pathname === "/api/discussions" && request.method === "GET") {
         await ensureDiscussionReadSchema(env);
         const pageTitle = cleanTitle(url.searchParams.get("title"));
+        if (!await canReadRelatedPage(env, pageTitle)) return readDenied(cors);
         const preview = pageTitle && url.searchParams.get("preview") === "1";
         const author = (url.searchParams.get("author") || "").trim();
         const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 80);
         const requestedStatus = String(url.searchParams.get("status") || "all");
         const status = ["open", "closed", "paused"].includes(requestedStatus) ? requestedStatus : "all";
         const {limit, offset} = discussionPaging(url.searchParams);
-        const conditions = ["deleted_at = ''"];
-        const values = [];
+        const visibility = await readableTitles(env, "page_title");
+        const conditions = ["deleted_at = ''", visibility.sql];
+        const values = [...visibility.values];
         if (pageTitle) { conditions.push("page_title = ?"); values.push(pageTitle); }
         if (author) {
           conditions.push(`(discussions.author = ? OR EXISTS (
@@ -2640,7 +2754,8 @@ export default {
         ]);
         const discussions = items.results.map(row => ({...withAuthorRole(row), last_is_admin: Boolean(row.last_is_admin)}));
         if (preview) await addDiscussionPreviews(env, discussions);
-        return response({ discussions, total: Number(count?.total || 0), limit, offset, pageTitle, query, status }, 200, cors);
+        const canCreate = !env.acl || env.acl.allowed(pageTitle, "create_thread");
+        return response({ discussions, total: Number(count?.total || 0), limit, offset, pageTitle, query, status, canCreate }, 200, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "GET") {
         await ensureDiscussionReadSchema(env);
@@ -2652,16 +2767,19 @@ export default {
                  ${adminAuthorSql("d.author")} AS is_admin
           FROM discussions d WHERE id = ? AND deleted_at = ''`).bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
+        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
         const posts = await env.DB.prepare(`
           SELECT id, discussion_id, CASE WHEN is_deleted = 0 THEN body ELSE '' END AS body,
                  author, created_at, edited_at, is_deleted, ${adminAuthorSql("p.author")} AS is_admin,
                  1 + ROW_NUMBER() OVER (ORDER BY p.id) AS number
           FROM discussion_posts p WHERE discussion_id = ? ORDER BY id ASC LIMIT 500`).bind(id).all();
-        return response({ discussion: withAuthorRole(discussion), posts: posts.results.map(withAuthorRole) }, 200, cors);
+        const canReply = !env.acl || env.acl.allowed(discussion.page_title, "write_thread_comment");
+        return response({ discussion: {...withAuthorRole(discussion), canReply}, posts: posts.results.map(withAuthorRole) }, 200, cors);
       }
       if (url.pathname === "/api/discussion-requests" && request.method === "GET") {
         const params = url.searchParams;
         const pageTitle = cleanTitle(params.get("title"));
+        if (!await canReadRelatedPage(env, pageTitle)) return readDenied(cors);
         const requested = params.get("status");
         const status = ["pending", "accepted", "rejected"].includes(requested) ? requested : "all";
         const {limit, offset} = discussionPaging(params);
@@ -2674,12 +2792,21 @@ export default {
         }
         if (pageTitle) { conditions.push("page_title = ?"); values.push(pageTitle); }
         if (status !== "all") { conditions.push("status = ?"); values.push(status); }
-        const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
+        const detail = params.has("id");
+        if (!detail) {
+          const visibility = await readableTitles(env, "page_title");
+          conditions.push(visibility.sql);
+          values.push(...visibility.values);
+        }
+        const where = " WHERE " + conditions.join(" AND ");
         const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC"
           : "COALESCE(NULLIF(reviewed_at,''), NULLIF(edited_at,''), created_at) DESC, id DESC";
-        const detail = params.has("id");
         const user = await currentUser(request, env);
         await ensureEditRequestSchema(env);
+        if (detail && env.acl?.restricted) {
+          const target = await env.DB.prepare("SELECT page_title FROM edit_requests WHERE id = ?").bind(Number(params.get("id"))).first();
+          if (!await canReadRelatedPage(env, target?.page_title)) return readDenied(cors);
+        }
         const fields = "id, page_title, created_at, reviewed_at, status, published, edited_at, delta, requester" +
           (detail ? ", proposed_content, summary, base_updated_at, base_content, owner_hash, reviewed_by, close_reason, version" : "");
         const [items, count] = await Promise.all([
@@ -2687,6 +2814,7 @@ export default {
             .bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM edit_requests" + where).bind(...values).first()
         ]);
+        if (items.results.some(row => !canReadPage(env, row.page_title))) return readDenied(cors);
         const requests = await Promise.all(items.results.map(row => describeEditRequest(env, request, user, row, detail)));
         return response({requests, total: count.total, limit, offset, pageTitle, status, isAdmin: Boolean(user?.isAdmin)}, 200, cors);
       }
@@ -2700,6 +2828,7 @@ export default {
         const title = String(body.title || "").trim().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 120);
         const content = String(body.body || "").trim().slice(0, 10000);
         const pageTitle = cleanTitle(body.pageTitle || "");
+        env.acl?.requirePermission(pageTitle, "create_thread");
         if (title.length < 2) return response({ error: "토론 제목은 2자 이상 입력하세요." }, 400, cors);
         if (!content) return response({ error: "토론 내용을 입력하세요." }, 400, cors);
         if (pageTitle) {
@@ -2721,8 +2850,10 @@ export default {
         const content = String(body.body || "").trim().slice(0, 6000);
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 토론 번호가 아닙니다." }, 400, cors);
         if (!content) return response({ error: "답글 내용을 입력하세요." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const discussion = await env.DB.prepare("SELECT id, page_title, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
+        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
+        env.acl?.requirePermission(discussion.page_title, "write_thread_comment");
         if (discussion.is_paused) return response({ error: "중지된 토론에는 답글을 작성할 수 없습니다." }, 409, cors);
         if (discussion.status !== "open") return response({ error: "종료된 토론에는 답글을 작성할 수 없습니다." }, 409, cors);
         const now = new Date().toISOString();
@@ -2749,8 +2880,10 @@ export default {
         const id = Number(body.id);
         const action = String(body.action || "");
         if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "pause", "edit"].includes(action)) return response({ error: "올바른 토론 변경 요청이 아닙니다." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, author, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const discussion = await env.DB.prepare("SELECT id, page_title, author, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
+        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
+        env.acl?.requirePermission(discussion.page_title, "create_thread");
         if (!user.isAdmin && (action === "pause" || discussion.is_paused)) return response({ error: "토론 중지와 중지된 토론의 변경은 위키 관리자만 할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "토론 작성자 또는 위키 관리자만 변경할 수 있습니다." }, 403, cors);
         const now = new Date().toISOString();
@@ -2785,6 +2918,11 @@ export default {
         if (!Number.isSafeInteger(id) || id < 1 || !content) return response({ error: "올바른 답글 수정 요청이 아닙니다." }, 400, cors);
         const post = await env.DB.prepare("SELECT id, discussion_id, author, created_at, is_deleted FROM discussion_posts WHERE id = ?").bind(id).first();
         if (!post || Number(post.is_deleted)) return response({ error: "수정할 답글을 찾을 수 없습니다." }, 404, cors);
+        if (env.acl) {
+          const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
+          if (!await canReadRelatedPage(env, thread?.page_title || "")) return readDenied(cors);
+          env.acl.requirePermission(thread?.page_title || "", "write_thread_comment");
+        }
         if (!user.isAdmin && post.author !== user.username) return response({ error: "본인이 작성한 답글만 수정할 수 있습니다." }, 403, cors);
         const age = Date.now() - Date.parse(post.created_at);
         if (!user.isAdmin && (age < 0 || age > 30 * 60 * 1000)) return response({ error: "일반 회원은 작성 후 30분 이내의 답글만 수정할 수 있습니다." }, 403, cors);
@@ -2803,6 +2941,11 @@ export default {
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 답글 번호가 아닙니다." }, 400, cors);
         const post = await env.DB.prepare("SELECT id, discussion_id, author, is_deleted FROM discussion_posts WHERE id = ?").bind(id).first();
         if (!post || Number(post.is_deleted)) return response({ error: "삭제할 답글을 찾을 수 없습니다." }, 404, cors);
+        if (env.acl) {
+          const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
+          if (!await canReadRelatedPage(env, thread?.page_title || "")) return readDenied(cors);
+          env.acl.requirePermission(thread?.page_title || "", "write_thread_comment");
+        }
         if (!user.isAdmin && post.author !== user.username) return response({ error: "본인이 작성한 답글만 삭제할 수 있습니다." }, 403, cors);
         const now = new Date().toISOString();
         await env.DB.prepare("UPDATE discussion_posts SET body = '', is_deleted = 1, edited_at = ? WHERE id = ?").bind(now, id).run();
@@ -2817,8 +2960,10 @@ export default {
         await ensureDiscussionSchema(env);
         const id = Number(url.searchParams.get("id"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 토론 번호가 아닙니다." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, author, reply_count, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const discussion = await env.DB.prepare("SELECT id, page_title, author, reply_count, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
+        if (!await canReadRelatedPage(env, discussion.page_title)) return readDenied(cors);
+        env.acl?.requirePermission(discussion.page_title, "create_thread");
         if (!user.isAdmin && discussion.is_paused) return response({ error: "중지된 토론은 위키 관리자만 삭제할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "토론 작성자 또는 위키 관리자만 삭제할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && Number(discussion.reply_count) > 0) return response({ error: "답글이 있는 토론은 관리자만 삭제할 수 있습니다. 토론을 종료해 주세요." }, 403, cors);
@@ -2834,10 +2979,12 @@ export default {
         return await specialPages(request, env, url.searchParams, cors);
       }
       if (url.pathname === "/api/page-index" && request.method === "GET") {
-        const result = await env.DB.prepare("SELECT title FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
+        const visibility = await readableTitles(env);
+        const result = await env.DB.prepare("SELECT title FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000").bind(...visibility.values).all();
         return response({ pages: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/pages" && request.method === "GET") {
+        const visibility = await readableTitles(env);
         const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 100);
         const phrase = /^"(.+)"$/.exec(query)?.[1]?.trim();
         const q = phrase || query;
@@ -2922,6 +3069,8 @@ export default {
           let pageTotal = 0;
           let pages = [];
           if (shouldSearchPages) {
+            pageCondition += " AND " + visibility.sql;
+            pageParameters.push(...visibility.values);
             // Autocomplete only needs names. Full search can request a title hit's lead.
             const projection = scope !== "title" ? "content, " :
               url.searchParams.get("snippets") === "1" ? "substr(content, 1, 2049) AS content, " : "";
@@ -2979,6 +3128,7 @@ export default {
                 "SELECT p.title FROM page_aliases a JOIN pages p ON p.title = a.title WHERE a.alias = ? COLLATE NOCASE LIMIT 1"
               ).bind(wanted, wanted).first();
               directTitle = match?.title || pages.find(page => key(page.title) === key(wanted))?.title || null;
+              if (!canReadPage(env, wanted) || !canReadPage(env, directTitle)) directTitle = null;
             }
           }
           const pagesHasMore = pageTotal > pageOffset + pages.length;
@@ -2990,14 +3140,15 @@ export default {
             has_more: pagesHasMore || filesHasMore
           }, 200, cors);
         } else if (createdAfter && !Number.isNaN(Date.parse(createdAfter))) {
-          result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE created_at > ? ORDER BY created_at DESC LIMIT 100").bind(createdAfter).all();
+          result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE created_at > ? AND " + visibility.sql + " ORDER BY created_at DESC LIMIT 100").bind(createdAfter, ...visibility.values).all();
         } else {
-          result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages ORDER BY updated_at DESC LIMIT 100").all();
+          result = await env.DB.prepare("SELECT title, created_at, updated_at FROM pages WHERE " + visibility.sql + " ORDER BY updated_at DESC LIMIT 100").bind(...visibility.values).all();
         }
         return response({ pages: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/recent" && request.method === "GET") {
         await ensureRevisionSchema(env);
+        const visibility = await readableTitles(env);
         // Only the changes page needs a diff. Keep the site-wide rail on the small metadata query.
         if (url.searchParams.get("details") === "1") {
           await ensurePageAliasSchema(env);
@@ -3025,7 +3176,7 @@ export default {
                 ELSE 'edit' END AS change_type
               FROM metadata
             ), matches AS (
-              SELECT * FROM typed WHERE (?2 = 'all' OR change_type = ?2)
+              SELECT * FROM typed WHERE (?2 = 'all' OR change_type = ?2) AND ${visibility.sql}
                ORDER BY id DESC LIMIT 200
             )
             SELECT m.*, length(r.content) - coalesce(length(prev.content), 0) AS delta
@@ -3033,17 +3184,19 @@ export default {
               JOIN revisions r ON r.id = m.id
               LEFT JOIN revisions prev ON prev.id = m.previous_id
              ORDER BY m.id DESC
-          `).bind(editor, type).all();
+          `).bind(editor, type, ...visibility.values).all();
           return response({ changes: result.results || [] }, 200, cors);
         }
-        const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions ORDER BY id DESC LIMIT 200").all();
+        const result = await env.DB.prepare("SELECT id, title, editor, created_at, summary, is_deleted FROM revisions WHERE " + visibility.sql + " ORDER BY id DESC LIMIT 200").bind(...visibility.values).all();
         return response({ changes: result.results || [] }, 200, cors);
       }
       if (url.pathname === "/api/backlinks" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
-        const candidate = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE content LIKE ? ORDER BY updated_at DESC LIMIT 1000")
-          .bind("%[[" + title + "%").all();
+        if (!await canReadRelatedPage(env, title)) return readDenied(cors);
+        const visibility = await readableTitles(env);
+        const candidate = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE content LIKE ? AND " + visibility.sql + " ORDER BY updated_at DESC LIMIT 1000")
+          .bind("%[[" + title + "%", ...visibility.values).all();
         const backlinks = [];
         for (const page of (candidate.results || [])) {
           if (page.title === title) continue;
@@ -3058,7 +3211,9 @@ export default {
         return response({ title, backlinks }, 200, cors);
       }
       if (url.pathname === "/api/categories" && request.method === "GET") {
-        const result = await env.DB.prepare("SELECT title, content FROM pages ORDER BY title COLLATE NOCASE LIMIT 10000").all();
+        const visibility = await readableTitles(env);
+        const canReadCategory = await categoryReader(env);
+        const result = await env.DB.prepare("SELECT title, content FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000").bind(...visibility.values).all();
         const categories = new Map();
         const normalizeCategoryName = value => {
           let name = String(value || "").trim();
@@ -3071,7 +3226,7 @@ export default {
           const matches = content.matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi);
           for (const match of matches) {
             const name = normalizeCategoryName(match[1]);
-            if (!name) continue;
+            if (!name || !canReadCategory(name)) continue;
             const key = name.toLocaleLowerCase();
             const item = categories.get(key) || { name, count: 0, subcategoryCount: 0 };
             if (isCategoryPage) item.subcategoryCount++;
@@ -3085,6 +3240,9 @@ export default {
       if (url.pathname === "/api/category" && request.method === "GET") {
         const name = String(url.searchParams.get("name") || "").trim().replace(/^(?:분류|category):/i, "").slice(0, 120);
         if (!name) return response({ error: "분류 이름을 입력하세요." }, 400, cors);
+        const canReadCategory = await categoryReader(env);
+        if (!canReadCategory(name)) return readDenied(cors);
+        const visibility = await readableTitles(env);
         const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100));
         const offset = Math.min(1000000, Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0));
         const markers = [
@@ -3093,20 +3251,23 @@ export default {
           "[[category:" + name + "]]",
           "[[category:" + name + "|"
         ];
-        const membershipSql = "instr(lower(content), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0";
+        const membershipSql = "(" + markers.map(() => "instr(lower(content), lower(?)) > 0").join(" OR ") + ") AND " + visibility.sql;
+        const membershipValues = [...markers, ...visibility.values];
         const [categoryPage, subcategories, countRow, pages] = await Promise.all([
           env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1")
             .bind("분류:" + name, "category:" + name).first(),
           env.DB.prepare("SELECT title, updated_at FROM pages WHERE (" + membershipSql + ") AND (lower(title) LIKE '분류:%' OR lower(title) LIKE 'category:%') ORDER BY title COLLATE NOCASE ASC LIMIT 1000")
-            .bind(...markers).all(),
+            .bind(...membershipValues).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE (" + membershipSql + ") AND title <> '대문' AND lower(title) NOT LIKE '분류:%' AND lower(title) NOT LIKE 'category:%'")
-            .bind(...markers).first(),
+            .bind(...membershipValues).first(),
           env.DB.prepare("SELECT title, updated_at FROM pages WHERE (" + membershipSql + ") AND title <> '대문' AND lower(title) NOT LIKE '분류:%' AND lower(title) NOT LIKE 'category:%' ORDER BY title COLLATE NOCASE ASC LIMIT ? OFFSET ?")
-            .bind(...markers, limit, offset).all()
+            .bind(...membershipValues, limit, offset).all()
         ]);
+        if (!canReadPage(env, categoryPage?.title)) return readDenied(cors);
         const source = String(categoryPage?.content || "");
         const parentCategories = [...source.matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi)]
-          .map(match => String(match[1] || "").trim()).filter(Boolean);
+          .map(match => String(match[1] || "").trim())
+          .filter(parent => parent && canReadCategory(parent));
         const description = source.replace(/^\s*\[\[(?:분류|category):[^\]]+\]\]\s*$/gim, "").trim();
         const childItems = (subcategories.results || []).map(page => ({
           title: page.title,
@@ -3125,22 +3286,11 @@ export default {
           offset
         }, 200, cors);
       }
-      if (url.pathname === "/api/category" && request.method === "GET") {
-        const name = String(url.searchParams.get("name") || "").trim().slice(0, 160);
-        if (!name) return response({ error: "분류 이름을 입력하세요." }, 400, cors);
-        const patterns = [
-          "%[[분류:" + name + "]]%",
-          "%[[분류:" + name + "|%",
-          "%[[category:" + name + "]]%",
-          "%[[category:" + name + "|%"
-        ];
-        const result = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE content LIKE ? OR content LIKE ? OR content LIKE ? OR content LIKE ? ORDER BY updated_at DESC LIMIT 500").bind(...patterns).all();
-        return response({ name, pages: result.results || [] }, 200, cors);
-      }
-      if (url.pathname === "/api/render" && request.method === "GET") {
+      if (url.pathname === "/api/render" && ["GET", "HEAD"].includes(request.method)) {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
-        const cached = namuPageResponseCache.get(title);
+        if (!canReadPage(env, title)) return readDenied(cors, request.method);
+        const cached = !env.acl?.restricted && namuPageResponseCache.get(title);
         const hit = cached && cached.expiresAt > Date.now();
         let value = hit ? cached.value : null;
         if (!hit) {
@@ -3149,6 +3299,7 @@ export default {
           }
           const generation = namuPageGeneration;
           const page = await findWikiPage(env, title);
+          if (!canReadPage(env, page?.title)) return readDenied(cors, request.method);
           if (!page) {
             value = { page: null, deleted: await wasPageDeleted(env, title), html: "", engine: "namumark-worker" };
           } else {
@@ -3161,11 +3312,13 @@ export default {
             };
           }
           // A deletion or other mutation during rendering invalidates the in-flight result.
-          if (generation === namuPageGeneration) {
+          if (!env.acl?.restricted && generation === namuPageGeneration) {
             namuPageResponseCache.set(title, { value, expiresAt: Date.now() + 60 * 1000 });
             if (namuPageResponseCache.size > 200) namuPageResponseCache.delete(namuPageResponseCache.keys().next().value);
           }
         }
+        if (!canReadPage(env, value.page?.title)) return readDenied(cors, request.method);
+        if (request.method === "HEAD") return new Response(null, {headers: {...cors, "Cache-Control": "no-store", "Content-Type": "application/json; charset=utf-8"}});
         if (value.page) value = { ...value, page: await pageForViewer(request, env, value.page) };
         return response(value, 200, { ...cors, "X-AonWiki-Render": value.engine, "X-AonWiki-Cache": hit ? "HIT" : "MISS" });
       }
@@ -3175,6 +3328,7 @@ export default {
         }
         const body = await readJsonBody(request);
         const title = cleanTitle(body.title || "미리보기") || "미리보기";
+        if (!canReadPage(env, title)) return readDenied(cors);
         const content = String(body.content || "");
         if (content.length > 200000) return response({ error: "미리보기 문서는 200,000자 이하만 지원합니다." }, 413, cors);
         const previewUser = await currentUser(request, env);
@@ -3185,6 +3339,7 @@ export default {
           linkColors = extractedColors.colors;
         } else {
           const existingPage = await findWikiPage(env, title);
+          if (!canReadPage(env, existingPage?.title)) return readDenied(cors);
           if (existingPage) linkColors = await getPageLinkColors(env, existingPage.title);
         }
         const rendered = await renderApiDocument(env, title, content, linkColors);
@@ -3193,7 +3348,9 @@ export default {
       if (url.pathname === "/api/page" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
+        if (!canReadPage(env, title)) return readDenied(cors);
         const page = await findWikiPage(env, title);
+        if (!canReadPage(env, page?.title)) return readDenied(cors);
         if (!page) return response({ page: null, deleted: await wasPageDeleted(env, title) }, 200, cors);
         if (url.searchParams.get("revision") === "1") {
           const latest = await env.DB.prepare("SELECT id, created_at FROM revisions WHERE title = ? ORDER BY id DESC LIMIT 1").bind(page.title).first();
@@ -3204,6 +3361,7 @@ export default {
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
+        if (!await canReadRelatedPage(env, title)) return readDenied(cors);
         await ensureRevisionReadSchema(env);
         await ensurePageAliasSchema(env);
         const params = url.searchParams;
@@ -3264,6 +3422,7 @@ export default {
         const title = cleanTitle(url.searchParams.get("title"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 버전 ID가 아닙니다." }, 400, cors);
         if (!title) return response({ error: "문서 제목을 지정해야 합니다." }, 400, cors);
+        if (!await canReadRelatedPage(env, title)) return readDenied(cors);
         await ensureRevisionReadSchema(env);
         const revision = await env.DB.prepare(`
           SELECT r.id, r.title, r.content, r.editor, r.created_at, r.summary, r.is_deleted,
@@ -3343,12 +3502,21 @@ export default {
           await ensurePageAliasSchema(env);
           await ensurePageLinkColorsSchema(env);
           await ensureOfficialDocumentSchema(env);
+          if (env.acl?.restricted && !user.isAdmin && !env.acl.publicRead(originalTitle) &&
+              pageNamespace(originalTitle) !== pageNamespace(title)) {
+            return response({error:"읽기 제한 문서를 다른 이름공간으로 이동하려면 관리자 권한이 필요합니다."}, 403, cors);
+          }
+          env.acl?.requirePermission(originalTitle, "move");
+          env.acl?.requirePermission(title, "move");
           const targetPermission = await checkPageEditPermission(env, user, title);
           if (targetPermission) return response({ error: targetPermission.error }, targetPermission.status, cors);
           const occupied = await env.DB.prepare("SELECT title FROM pages WHERE title = ? COLLATE NOCASE").bind(title).first();
           if (occupied) return response({ error: "변경할 제목이 이미 사용 중입니다." }, 409, cors);
           const history = await env.DB.prepare("SELECT id FROM revisions WHERE title = ? LIMIT 1").bind(title).first();
           if (history) return response({ error: "삭제된 문서의 역사가 남아 있는 제목으로 이동할 수 없습니다." }, 409, cors);
+          const targetAcl = await db.prepare("SELECT 1 FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules <> '[]' LIMIT 1").bind(title).first();
+          if (targetAcl) return response({error:"이동할 제목에 별도 문서 ACL이 설정되어 있습니다."}, 409, cors);
+          await Promise.all([ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
           const aliasCollision = await env.DB.prepare("SELECT title FROM page_aliases WHERE alias = ? COLLATE NOCASE").bind(title).first();
           if (aliasCollision && aliasCollision.title !== originalTitle) {
             return response({ error: "변경할 제목이 다른 문서의 이전 제목으로 사용 중입니다." }, 409, cors);
@@ -3361,6 +3529,14 @@ export default {
             writes.push(db.prepare(`UPDATE ${table} SET title = ? WHERE title = ?
               AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`)
               .bind(title, originalTitle, title, now));
+          }
+          writes.push(
+            db.prepare("DELETE FROM wiki_acl WHERE scope = 'document' AND target = ? AND rules = '[]' AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, title, now),
+            db.prepare("UPDATE wiki_acl SET target = ? WHERE scope = 'document' AND target = ? AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)").bind(title, originalTitle, title, now)
+          );
+          for (const table of ["discussions", "edit_requests"]) {
+            writes.push(db.prepare(`UPDATE ${table} SET page_title = ? WHERE page_title = ?
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(title, originalTitle, title, now));
           }
           writes.push(db.prepare(`INSERT INTO page_aliases (alias, title, created_at)
             SELECT ?, title, updated_at FROM pages WHERE title = ? AND updated_at = ?
@@ -3397,6 +3573,7 @@ export default {
         const content = String(body.content || "");
         const summary = String(body.summary || "").trim().slice(0, 200);
         if (!title) return response({ error: "편집 요청 대상 문서를 지정하세요." }, 400, cors);
+        env.acl?.requirePermission(title, "edit_request");
         if (content.length > 200000) return response({ error: "제안 문서는 200,000자 이하로 작성해 주세요." }, 413, cors);
         if (!content.trim()) return response({ error: "제안할 문서 내용을 입력하세요." }, 400, cors);
         const page = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ?").bind(title).first();
@@ -3441,6 +3618,8 @@ export default {
           return response({ error: "올바른 편집 요청 처리 값이 아닙니다." }, 400, cors);
         }
         const editRequest = await env.DB.prepare("SELECT * FROM edit_requests WHERE id = ?").bind(id).first();
+        if (editRequest && !await canReadRelatedPage(env, editRequest.page_title)) return readDenied(cors);
+        if (editRequest) env.acl?.requirePermission(editRequest.page_title, action === "accept" ? "edit" : "edit_request");
         const owner = editRequest && await ownsEditRequest(request, user, editRequest);
         if ((!user?.isAdmin && !owner) || (action === "accept" && !user?.isAdmin) ||
             (action === "edit" && !owner) ||

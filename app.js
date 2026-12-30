@@ -26,8 +26,10 @@ function aonWikiVersionedAssetUrl(raw,version=""){
  }catch{return String(raw||"")}
 }
 const initialSsrState=(()=>{const node=document.getElementById("aonwiki-ssr-state");if(!node)return null;try{return JSON.parse(node.textContent||"null")}catch(error){console.warn("AonWiki SSR state parsing failed",error);return null}})();
-let currentTitle=initialSsrState?.title||"",currentContent=initialSsrState?.content||"",currentProtection=initialSsrState?.protection||{level:"none",reason:""},currentOfficial=Boolean(initialSsrState?.official),currentCanEdit=initialSsrState?.canEdit===true?true:null,loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
+let currentTitle=initialSsrState?.title||"",currentContent=initialSsrState?.content||"",currentProtection=initialSsrState?.protection||{level:"none",reason:""},currentOfficial=Boolean(initialSsrState?.official),currentCanEdit=initialSsrState?.canEdit??null,loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
 let currentVisitorIp="",editorRequestMode=false;
+let documentRights = initialSsrState || {};
+let readDeniedTitle = "";
 const currentDisplayName=()=>loggedInName||(currentVisitorIp?"IP "+currentVisitorIp:"IP 알 수 없음");
 let currentDiscussionView=false;
 let currentRevisionId = null;
@@ -64,6 +66,7 @@ async function api(path,options={}){
      await new Promise(resolve=>setTimeout(resolve,retryAfter||200*(attempt+1)));
      continue;
     }
+    if (data.code === "READ_DENIED") throw Object.assign(new Error(data.error), {code:data.code});
     if (data.code === "BLOCKED") {
       const expiry = data.expiresAt ? discussionDate(data.expiresAt) + "에 차단이 해제됩니다." : "차단 기간은 무기한입니다.";
       throw new Error(data.error + " " + expiry);
@@ -73,7 +76,7 @@ async function api(path,options={}){
    }
    return data;
   }catch(error){
-   if(options.signal?.aborted)throw error;
+   if(options.signal?.aborted || error.code === "READ_DENIED")throw error;
    lastError=error;
    if(canRetry&&attempt+1<3){
     await new Promise(resolve=>setTimeout(resolve,150*(attempt+1)));
@@ -112,13 +115,14 @@ function setEditRequestAction(element){
 }
 function applyDocumentActionIcons(){
  const controls=[
+  ["acl-tab","acl-shield","ACL"],
   ["page-protection","shield-lock","편집 보호"],
   ["official-document","badge-check",currentOfficial?"공식 문서 해제":"공식 문서 지정"],
   ["new-edit-request","request-edit","편집 요청"],
   ["edit-requests","clipboard-list","편집 요청 관리"],
   ["discussion-tab","messages-square","토론"],
   ["history-tab","history","역사"],
-  ["backlinks-tab","link-2","역링크"],
+  ["backlinks-tab","anchor","역링크"],
   ["upload","upload","파일 올리기"],
   ["file-manager","archive","파일 관리"],
   ["delete-page","trash-2","삭제"]
@@ -175,12 +179,18 @@ function decorateExternalLinks(root){
  });
 }
 function canDeleteDocument(title) {
-  return Boolean(title && title !== FRONT_PAGE && title !== "대문" && !currentRevisionId &&
+  return Boolean(documentRights.canDelete !== false && title && title !== FRONT_PAGE && title !== "대문" && !currentRevisionId &&
     !contributionBlocked && (isWikiAdmin || currentRole === "user") &&
     (currentProtection.level !== "admin" || isWikiAdmin) && currentCanEdit !== false);
 }
 function syncDocumentEditControls(){
  $("new-edit-request").hidden=true;
+ $("acl-tab").hidden=!currentTitle || $("document-view").hidden;
+ setAonIconLabel($("acl-tab"), "acl-shield", "ACL");
+ if (readDeniedTitle && readDeniedTitle === currentTitle) {
+   for (const id of ["edit","delete-page","discussion-tab","history-tab","backlinks-tab","upload"]) $(id).hidden = true;
+   return;
+ }
  if (currentRevisionId && !$("document-view").hidden) {
   for (const id of ["delete-page", "upload", "page-protection", "official-document"]) $(id).hidden = true;
   $("edit").onclick = () => editLatestDocument(currentTitle, $("edit"), $("message"));
@@ -201,11 +211,14 @@ function syncDocumentEditControls(){
  else canEdit=true;
  applyDocumentActionIcons();
  if(hasDocument){
-  $("new-edit-request").hidden=!canEdit;
+  $("new-edit-request").hidden=!canEdit || documentRights.canRequest === false;
   const element=$("edit");
   element.hidden=false;
   if(canEdit){setAonIconLabel(element,"pencil-line","편집");element.classList.remove("edit-request-button");element.onclick=()=>editPage(currentTitle,currentContent);}
-  else{setEditRequestAction(element);element.onclick=()=>startEditRequest();}
+  else if (documentRights.canRequest === false) {
+    setAonIconLabel(element, "lock-keyhole", "편집");
+    element.onclick = () => showNoPermission(currentTitle);
+  } else{setEditRequestAction(element);element.onclick=()=>startEditRequest();}
  }
  if (currentTitle === FRONT_PAGE && hasDocument) {
   $("page-protection").hidden = true;
@@ -234,7 +247,7 @@ async function refreshIdentity(){
  }
  if (previousUser !== loggedInName || previousRole !== currentRole) {
   invalidateNamuDatabaseCache();
-  currentCanEdit = null;
+  if(identityResolved) { currentCanEdit = null; documentRights = {}; }
  }
  syncAccountButton();
   setAonIconLabel($("settings"),"settings","설정");
@@ -514,6 +527,13 @@ function readRoute(){
   loadPage(title,false,anchor);
   return;
  }
+ if(location.pathname.startsWith("/acl/")){
+  let title;
+  try { title = decodeURIComponent(location.pathname.slice(5)); } catch { return showHome(false); }
+  const [scope, permission] = hash.slice(1).split(".");
+  loadAclPage(title, scope, permission);
+  return;
+ }
  if(location.pathname==="/"||location.pathname==="/index.html"){showHome(false);return}
  if(location.pathname.startsWith("/w/")){
   let title="";
@@ -586,7 +606,7 @@ async function getRenderedDocument(title){
  if(renderedDocumentPending.has(key))return renderedDocumentPending.get(key);
  const pending=api("/api/render?title="+encodeURIComponent(key),{cache:"no-store"}).then(data=>{
   if (renderedDocumentPending.get(key) !== pending) return data;
-  renderedDocumentCache.set(key,{value:data,expiresAt:Date.now()+45000});
+  if (!data.page?.aclRestricted) renderedDocumentCache.set(key,{value:data,expiresAt:Date.now()+45000});
   while(renderedDocumentCache.size>120){
    const oldest=renderedDocumentCache.keys().next().value;
    if(oldest)renderedDocumentCache.delete(oldest);else break;
@@ -2021,6 +2041,252 @@ function requestIndexLink(list, item) {
   addText(row, "time", " · " + discussionDate(item.created_at)).dateTime = item.created_at;
   list.append(row);
 }
+const aclPermissions = {
+  read:"읽기", edit:"편집", move:"이동", delete:"삭제", create_thread:"토론 생성",
+  write_thread_comment:"토론 댓글", edit_request:"편집 요청", acl:"ACL"
+};
+const aclConditions = {
+  everyone:"아무나", member:"로그인된 사용자", anonymous:"비로그인 사용자", admin:"관리자",
+  user:"사용자", ip:"IP", geoip:"geoip", blocked:"aclgroup:차단된 사용자"
+};
+const aclActions = {allow:"허용", deny:"거부", namespace:"이름공간ACL 실행"};
+function aclRoute(title, scope = "document", permission = "") {
+  return "/acl/" + encodeURIComponent(title) + "#" + scope + (permission ? "." + permission : "");
+}
+function aclLink(host, title, scope, permission, label) {
+  const link = addText(host, "a", label);
+  link.href = aclRoute(title, scope, permission);
+  link.onclick = event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    link.closest("dialog")?.close();
+    if (location.href !== link.href) history.pushState(null, "", link.href);
+    readRoute();
+  };
+  return link;
+}
+function aclForm(panel, scope, addRule) {
+  const form = addText(panel, "form", "");
+  form.className = "acl-form";
+  function control(text, name, options, type = "text") {
+    const label = addText(form, "label", text);
+    const el = addText(label, options ? "select" : "input", "");
+    el.name = name;
+    if (options) {
+      for (const [key, value] of Object.entries(options)) el.add(new Option(value, key));
+    } else el.type = type;
+    return el;
+  }
+  const condition = control("조건", "condition", aclConditions);
+  const value = control("대상", "value");
+  const action = control("동작", "action", scope === "document" ? aclActions : {allow:"허용",deny:"거부"});
+  const duration = control("만료", "duration", {0:"영구", 3600:"1시간", 86400:"1일", 259200:"3일", 604800:"7일", 2592000:"30일", custom:"직접 지정"});
+  const end = control("만료 시각", "expiry", null, "datetime-local");
+  const submit = addText(form, "button", "");
+  submit.type = "submit";
+  submit.className = "button button-primary";
+  setAonIconLabel(submit, "plus", "추가");
+  function toggle(el, visible) {
+    el.parentElement.hidden = !visible;
+    el.required = visible;
+    el.disabled = !visible;
+  }
+  condition.onchange = () => {
+    value.value = "";
+    value.placeholder = {user:"사용자 이름", ip:"IP 주소", geoip:"국가 코드 (KR)"}[condition.value] || "";
+    toggle(value, !!value.placeholder);
+  };
+  duration.onchange = () => toggle(end, duration.value === "custom");
+  condition.onchange();
+  duration.onchange();
+  form.onsubmit = event => {
+    event.preventDefault();
+    const expires = duration.value === "custom" ? new Date(end.value)
+      : Number(duration.value) ? new Date(Date.now() + Number(duration.value) * 1000) : null;
+    addRule({condition:condition.value, value:value.value.trim(), action:action.value, expiresAt:expires?.toISOString() || null});
+  };
+}
+function renderAclRules(article, data, notice = "") {
+  const {title, scope, permission, version, canManage, rules} = data;
+  const managed = rules.filter(rule => !rule.fixed);
+  if (canManage) {
+    const local = scope === "document";
+    const hint = local ? "위에서부터 처음 일치하는 규칙을 적용합니다. 일치하지 않으면 거부하며, 규칙을 모두 지우면 이름공간 ACL을 따릅니다."
+      : data.namespace + " 이름공간 전체에 적용됩니다. 첫 규칙을 추가하면 기본 규칙을 대체합니다.";
+    addText(article, "p", hint + " 관리자의 접근 권한은 유지됩니다.").className = "acl-hint";
+    if (local && permission === "edit" && data.fixedProtection !== "none") {
+      const level = data.fixedProtection === "admin" ? "관리자" : "회원";
+      addText(article, "p", "기존 " + level + " 편집 보호가 우선합니다." + (data.protectionReason ? " " + data.protectionReason : "")).className = "acl-hint";
+    }
+  }
+  const wrap = addText(article, "div", "");
+  wrap.className = "acl-table";
+  wrap.tabIndex = 0;
+  wrap.setAttribute("role", "region");
+  wrap.setAttribute("aria-label", aclPermissions[permission] + " 권한 규칙");
+  const table = addText(wrap, "table", "");
+  const head = table.createTHead().insertRow();
+  for (const name of ["No", "Condition", "Action", "Expiration", ...(canManage ? ["관리"] : [])]) {
+    addText(head, "th", name).scope = "col";
+  }
+  const body = table.createTBody();
+  if (!rules.length) {
+    const empty = body.insertRow().insertCell();
+    empty.colSpan = head.cells.length;
+    empty.append("규칙이 존재하지 않습니다. ");
+    aclLink(empty, title, "namespace", permission, "이름공간 ACL");
+    empty.append("이 적용됩니다.");
+  }
+  const status = document.createElement("p");
+  status.className = "acl-status";
+  status.setAttribute("role", "status");
+  status.textContent = notice;
+  let saving = false;
+  async function save(next, message) {
+    if (saving || !canManage) return;
+    if (!confirm(title + " · " + (scope === "document" ? "문서" : data.namespace + " 이름공간") + " · " +
+      aclPermissions[permission] + "\n" + message + (scope === "namespace" ? "\n이름공간 전체에 적용됩니다." : ""))) return;
+    saving = true;
+    status.textContent = "저장하는 중…";
+    const active = [...article.querySelectorAll("button:enabled,select:enabled,input:enabled")];
+    for (const el of active) el.disabled = true;
+    try {
+      const result = await api("/api/acl", {method:"PUT", body:JSON.stringify({title, scope, permission, version, rules:next})});
+      invalidateNamuDatabaseCache();
+      if (status.isConnected) {
+        loadGlobalRail();
+        showAcl(article, result, "ACL을 변경했습니다.");
+      }
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      saving = false;
+      for (const el of active) el.disabled = false;
+    }
+  }
+  rules.forEach((rule, index) => {
+    const row = body.insertRow();
+    row.insertCell().textContent = index + 1;
+    row.insertCell().textContent = aclConditions[rule.condition] + (rule.value ? ":" + rule.value : "");
+    row.insertCell().textContent = aclActions[rule.action];
+    const expiry = row.insertCell();
+    if (rule.expiresAt) addText(expiry, "time", discussionDate(rule.expiresAt)).dateTime = rule.expiresAt;
+    else expiry.textContent = "영구";
+    if (!canManage) return;
+    const tools = row.insertCell();
+    tools.className = "acl-tools";
+    if (rule.fixed) {
+      if (scope === "document" && !data.main) {
+        const change = addText(tools, "button", "");
+        change.type = "button";
+        setAonIconLabel(change, "shield-lock", "보호 설정");
+        change.onclick = () => protectionDialog(title, {level:data.fixedProtection, reason:data.protectionReason}, true);
+      } else tools.textContent = data.main && scope === "document" ? "고정" : "기본";
+      return;
+    }
+    function tool(icon, text, disabled, run) {
+      const button = addText(tools, "button", "");
+      button.type = "button";
+      button.title = (index + 1) + "번 규칙 " + text;
+      button.setAttribute("aria-label", button.title);
+      button.append(createAonUiIcon(icon));
+      button.disabled = disabled;
+      button.onclick = run;
+    }
+    function move(delta) {
+      const next = managed.slice();
+      next.splice(index + delta, 0, ...next.splice(index, 1));
+      save(next, "규칙 순서를 변경할까요?");
+    }
+    tool("arrow-up", "위로", index === 0, () => move(-1));
+    tool("arrow-down", "아래로", index === rules.length - 1, () => move(1));
+    tool("trash-2", "삭제", false, () => save(managed.filter((_, i) => i !== index), (index + 1) + "번 규칙을 삭제할까요?"));
+  });
+  if (!canManage) return;
+  const admin = addText(article, "div", "");
+  admin.className = "acl-admin";
+  aclForm(admin, scope, rule => save([...managed, rule], "규칙을 추가할까요?"));
+  admin.append(status);
+  if (data.log.length) {
+    const log = addText(admin, "details", "");
+    log.className = "acl-log";
+    addText(log, "summary", "ACL 변경 내역");
+    const list = addText(log, "ul", "");
+    for (const change of data.log) addText(list, "li", discussionDate(change.at) + " · " + change.user + " · " +
+      (change.count ? "규칙 " + change.count + "개" : "기본값 복원"));
+  }
+}
+function showAcl(article, data, notice = "") {
+  const {title, scope, permission} = data;
+  const heading = discussionHeading(title, title);
+  heading.querySelector("small")?.remove();
+  const actions = heading.querySelector(".discussion-page-actions");
+  actions.replaceChildren();
+  function tool(label, icon, href) {
+    const link = addText(actions, "a", "");
+    link.href = href;
+    setAonIconLabel(link, icon, label);
+    return link;
+  }
+  const edit = tool("편집", "acl-edit", routeFor(title));
+  edit.onclick = event => {
+    event.preventDefault();
+    if (!data.canRead) return openPage(title);
+    if (!data.canEdit) {
+      if (!data.canRequest) return showNoPermission(title);
+      currentProtection = {level:data.fixedProtection, reason:data.protectionReason};
+      return startEditRequest(title);
+    }
+    editLatestDocument(title, edit, article.querySelector(".acl-heading"));
+  };
+  tool("역사", "acl-history", historyRoute(title));
+  tool("역링크", "anchor", "#/backlinks/" + encodeURIComponent(title));
+  article.replaceChildren(heading);
+  function tabRow(label) {
+    const nav = addText(article, "nav", "");
+    nav.className = "acl-tabs";
+    nav.setAttribute("aria-label", label);
+    return nav;
+  }
+  const scopes = tabRow("ACL 적용 범위");
+  for (const [key, label] of [["document","문서 ACL"], ["namespace","이름공간 ACL"]]) {
+    const link = aclLink(scopes, title, key, "", label);
+    if (key === scope) link.setAttribute("aria-current", "page");
+  }
+  const permissions = tabRow("작업별 권한");
+  for (const [key, label] of Object.entries(aclPermissions)) {
+    const link = aclLink(permissions, title, scope, key, label);
+    if (key === permission) link.setAttribute("aria-current", "page");
+  }
+  addText(article, "h2", aclPermissions[permission]).className = "acl-heading";
+  renderAclRules(article, data, notice);
+  requestAnimationFrame(() => {
+    const active = permissions.querySelector("[aria-current=page]");
+    if (!active) return;
+    const delta = active.getBoundingClientRect().left - permissions.getBoundingClientRect().left;
+    permissions.scrollLeft = Math.max(0, delta - (permissions.clientWidth - active.clientWidth) / 2);
+  });
+}
+async function loadAclPage(title, scope = "document", permission = "") {
+  if (!title) return showHome(false);
+  if (!["document","namespace"].includes(scope)) scope = "document";
+  if (!Object.hasOwn(aclPermissions, permission)) permission = scope === "document" ? "edit" : "read";
+  const id = prepareDiscussionView(aclRoute(title, scope, permission), false, null);
+  const article = $("discussion-view");
+  article.dataset.talk = "acl";
+  article.setAttribute("aria-label", title + " ACL");
+  document.title = title + " (ACL) - AonWiki";
+  const loading = makeDiscussionNotice(article, "ACL을 불러오는 중…");
+  try {
+    const data = await api("/api/acl?" + new URLSearchParams({title, scope, permission}));
+    if (pageNavigationSequence === id) showAcl(article, data);
+  } catch (error) { loading.textContent = error.message; }
+}
+$("acl-tab").onclick = () => {
+  if (!currentTitle) return;
+  history.pushState(null, "", aclRoute(currentTitle));
+  loadAclPage(currentTitle);
+};
 function requestDelta(host, value) {
   if (!Number.isInteger(value)) return;
   const label = addText(host, "span", (value > 0 ? "+" : "") + value.toLocaleString("ko-KR"));
@@ -2283,6 +2549,15 @@ function talkFeed(host, params, requests, requestId, render, emptyText, limit = 
     try {
       const data = await api((requests ? "/api/discussion-requests?" : "/api/discussions?") + params);
       if (requestId !== pageNavigationSequence) return;
+      if (!requests && data.pageTitle && data.canCreate === false) {
+        const form = $("discussion-create-form");
+        if (form) {
+          const warning = document.createElement("p");
+          warning.append("이 문서에서 토론을 생성할 권한이 없습니다. ");
+          aclLink(warning, data.pageTitle, "document", "create_thread", "ACL 확인");
+          form.replaceWith(warning);
+        }
+      }
       const items = requests ? data.requests : data.discussions;
       notice.hidden = true;
       if (!offset && !items.length && emptyText) {
@@ -2556,7 +2831,7 @@ function talkThreadBar(article, topic, count) {
   if (topic.page_title) talkMenuLink(menu, "토론 목록", discussionListUrl({pageTitle:topic.page_title}), "talk-list");
   talkMenuLink(menu, "최근 토론", discussionListUrl(stateList && !stateList.pageTitle ? stateList : {}), "messages-square");
   if (topic.page_title) talkMenuLink(menu, "역사", historyRoute(topic.page_title), "history");
-  if (topic.status === "open") {
+  if (topic.status === "open" && topic.canReply !== false) {
     const reply = makeHistoryButton("댓글 달기", () => {
       $("discussion-reply-form")?.querySelector(".discussion-input-tabs button")?.click();
     }, "talk-reply");
@@ -2604,7 +2879,7 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
   return card;
  }
  discussionText(card,post.body,"discussion-body",docTitle);
- if(topic.status==="open")actions.append(discussionQuote(post,index+2));
+ if(topic.status==="open" && topic.canReply !== false)actions.append(discussionQuote(post,index+2));
  if(isWikiAdmin||(loggedInName && loggedInName===post.author)){
   const edit=document.createElement("button");edit.type="button";edit.className="text-action";
   setAonIconLabel(edit,"pencil-line","수정");
@@ -2666,7 +2941,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   const originalMenu = discussionPostHeader(original, topic, 1, id, true);
   discussionText(original, topic.body, "discussion-body", docTitle);
   article.append(original);
-  if (topic.status === "open") originalMenu.append(discussionQuote(topic, 1));
+  if (topic.status === "open" && topic.canReply !== false) originalMenu.append(discussionQuote(topic, 1));
   if (isWikiAdmin || (loggedInName && loggedInName === topic.author && topic.status !== "paused")) {
    const editTopic=document.createElement("button");editTopic.type="button";editTopic.className="title-button";
    setAonIconLabel(editTopic,"pencil-line","토론 수정");
@@ -2733,14 +3008,14 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     if (requestId === pageNavigationSequence) focusDiscussionPost($("post-" + postNumber));
   });
   {
-   const disabled = topic.status !== "open";
+   const disabled = topic.status !== "open" || topic.canReply === false;
    const form=document.createElement("form");form.className="discussion-reply-form";
    form.id="discussion-reply-form";
    form.dataset.number = posts.length + 2;
    form.classList.toggle("is-closed", disabled);
    addText(form,"h2","댓글 달기").className="discussion-form-heading";
    const replyEditor = createDiscussionSyntaxEditor({required:true, maxLength:6000, rows:5,
-     value:disabled ? topic.status === "paused" ? "중지된 토론입니다." : "닫힌 토론입니다." : ""});
+     value:topic.status === "paused" ? "중지된 토론입니다." : topic.status === "closed" ? "닫힌 토론입니다." : disabled ? "이 토론에 댓글을 작성할 권한이 없습니다." : ""});
    const textarea=replyEditor.textarea;
    textarea.disabled = disabled;
    textarea.setAttribute("aria-label", "답글 내용");
@@ -3661,6 +3936,10 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
  // The site name is already the link to the front page in the trail.
  if (title === FRONT_PAGE || currentTitle === FRONT_PAGE) breadcrumbTrail = [];
  currentTitle = title;
+ readDeniedTitle = "";
+ documentRights = {};
+ $("acl-tab").hidden = false;
+ setAonIconLabel($("acl-tab"), "acl-shield", "ACL");
  setWorkspace("");
  syncReaderDetails();
  $("edit").disabled=true;
@@ -3723,6 +4002,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   syncReaderDetails(data.page.updated_at);
   currentContent=data.page.content||"";
   currentProtection={level:data.page.protectionLevel||"none",reason:data.page.protectionReason||""};
+  documentRights = {canDelete:data.page.canDelete, canMove:data.page.canMove, canRequest:data.page.canRequest};
   currentCanEdit=typeof data.page.canEdit==="boolean" ? data.page.canEdit : null;
   syncDocumentEditControls();
   const protectionStatus=$("protection-status"),protectionNotice=$("protection-notice");
@@ -3773,6 +4053,14 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   if(requestId!==pageNavigationSequence)return;
   $("edit").hidden=true;
   $("message").textContent=error.message;$("article").replaceChildren()
+  if (error.code === "READ_DENIED") {
+    readDeniedTitle = title;
+    currentContent = "";
+    currentCanEdit = false;
+    $("message").append(" ");
+    aclLink($("message"), title, "document", "read", "ACL 확인");
+    syncDocumentEditControls();
+  }
  }
 }
 $("cancel").addEventListener("click",()=>{if($("dialog").open)$("dialog").close()});
@@ -3850,7 +4138,7 @@ function restoreMemberContext() {
   applyWorkspaceTheme(previous.workspace);
   if (previous.nav) previous.nav.setAttribute("aria-current", "page");
   document.title = previous.title;
-  if (previous.refresh && previous.workspace === "discussion" && ($("record-body") || location.hash.startsWith("#/special/blocked"))) {
+  if (previous.refresh && previous.workspace === "discussion") {
     readRoute();
   } else if (previous.refresh && !previous.workspace && currentTitle) {
     loadPage(currentTitle, false);
@@ -4154,20 +4442,24 @@ async function rotateAdminToken() {
   $("dialog-body").append(copy);
  }catch(error){status.textContent=error.message}
 };
-$("page-protection").onclick=()=>{
- if(!isWikiAdmin||!currentTitle)return;
+$("page-protection").onclick=()=>protectionDialog(currentTitle, currentProtection);
+function protectionDialog(title, protection, fromAcl = false) {
+ if(!isWikiAdmin||!title)return;
  showDialog("문서 편집 보호",[
-  {id:"protection-level",label:"편집 보호 수준",value:currentProtection.level||"none"},
-  {id:"protection-reason",label:"보호 사유 (선택)",value:currentProtection.reason||"",placeholder:"예: 반복적인 문서 훼손"}
+  {id:"protection-level",label:"편집 보호 수준",value:protection.level||"none"},
+  {id:"protection-reason",label:"보호 사유 (선택)",value:protection.reason||"",placeholder:"예: 반복적인 문서 훼손"}
  ],async()=>{
   const level=$("protection-level").value;
-  const result=await api("/api/page/protection",{method:"PUT",body:JSON.stringify({title:currentTitle,level,reason:$("protection-reason").value})});
+  const result=await api("/api/page/protection",{method:"PUT",body:JSON.stringify({title,level,reason:$("protection-reason").value})});
+  invalidateNamuDatabaseCache();
+  $("dialog").close();
+  if (fromAcl) return loadAclPage(title);
   currentProtection={level:result.protection.level,reason:result.protection.reason||""};
-  $("dialog").close();await loadPage(currentTitle,false);
+  await loadPage(title,false);
  },"적용");
  const select=document.createElement("select");select.id="protection-level";
  [["none","보호 안 함"],["registered","로그인 회원만 편집"],["admin","관리자만 편집"]].forEach(([value,label])=>{const option=document.createElement("option");option.value=value;option.textContent=label;select.append(option)});
- select.value=currentProtection.level||"none";
+ select.value=protection.level||"none";
  const label=[...$("dialog-body").querySelectorAll("label")].find(node=>node.textContent==="편집 보호 수준");
  const oldInput=$("protection-level");if(oldInput)oldInput.replaceWith(select);else if(label)label.after(select);
 };
@@ -4232,7 +4524,7 @@ function syncEditorIdentity() {
     anonymousEditing ? "로그인 후 삭제할 수 있습니다." :
     contributionBlocked ? "차단 중에는 삭제할 수 없습니다." :
     deleteButton.disabled ? "편집 권한이 있어야 삭제할 수 있습니다." : "문서 삭제";
-  $("editor-title").readOnly = isHome || editorRequestMode || (anonymousEditing && !editorIsNew);
+  $("editor-title").readOnly = isHome || editorRequestMode || (!editorIsNew && (anonymousEditing || documentRights.canMove === false));
   $("editor-move-action").disabled = editorIsNew || $("editor-title").readOnly;
   $("editor-move-action").title = isHome ? "대문은 이동할 수 없습니다." :
     editorRequestMode ? "편집 요청으로 문서를 이동할 수 없습니다." : anonymousEditing ? "로그인 후 이동할 수 있습니다." : "문서 이동";
@@ -4274,21 +4566,15 @@ let requestRedirected = false;
 function appendAclNotice(parent, title) {
   const adminOnly = title === FRONT_PAGE || title === "대문" || currentProtection.level === "admin";
   const requirement = adminOnly ? "관리자" : "로그인한 회원";
-  parent.append("편집 권한이 부족합니다. " + requirement + "만 직접 편집할 수 있습니다. 해당 문서의 ");
-  const link = addText(parent, "a", "ACL 탭");
-  link.href = "#request-acl";
-  link.setAttribute("aria-expanded", "false");
+  parent.append("편집 권한이 부족합니다. " + (adminOnly || currentProtection.level === "registered" ? requirement + "만 직접 편집할 수 있습니다. " : "") + "해당 문서의 ");
+  aclLink(parent, title, "document", "edit", "ACL 탭");
   parent.append("을 확인하시기 바랍니다.");
-  const details = addText(parent, "span", "");
-  details.className = "request-acl";
-  details.hidden = true;
-  details.append(document.createElement("br"), "문서 편집 · " + requirement, document.createElement("br"), "편집 요청 · 차단되지 않은 사용자");
-  if (currentProtection.reason) details.append(document.createElement("br"), "보호 사유 · " + currentProtection.reason);
-  link.onclick = event => {
-    event.preventDefault();
-    details.hidden = !details.hidden;
-    link.setAttribute("aria-expanded", String(!details.hidden));
-  };
+}
+function showNoPermission(title) {
+  requestDialog("편집", "ACL 확인", body => addText(body, "p", "이 문서는 편집 및 편집 요청 권한이 제한되어 있습니다."), () => {
+    history.pushState(null, "", aclRoute(title));
+    return loadAclPage(title);
+  });
 }
 function startEditRequest(title = currentTitle) {
   if (!title) return;
@@ -4319,8 +4605,16 @@ async function editPage(title = currentTitle, content = currentContent, options 
         editorOriginalTitle = currentTitle;
         currentProtection = {level: latest.page.protectionLevel || "none", reason: latest.page.protectionReason || ""};
         currentCanEdit = latest.page.canEdit;
+        documentRights = {canDelete:latest.page.canDelete, canMove:latest.page.canMove, canRequest:latest.page.canRequest};
+        if ((editorRequestMode && latest.page.canRequest === false) || (!editorRequestMode && latest.page.canEdit === false)) {
+          if (editorRequestMode && options.routed) { history.replaceState(null, "", aclRoute(title, "document", "edit_request")); readRoute(); }
+          else if (documentRights.canRequest === false) showNoPermission(title);
+          else startEditRequest(title);
+          return;
+        }
       }
     } catch (error) {
+      if (error.code === "READ_DENIED") { loadPage(editorOriginalTitle, false); return; }
       console.warn("편집 원문 새로 불러오기 실패:", error);
     }
   }
