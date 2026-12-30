@@ -5834,6 +5834,7 @@ function bindNamuInlineColorPickers(code,field) {
  if(!state){
   const wrap=code.closest(".editor-code-wrap");
   const lineNumbers=wrap?.querySelector("#editor-line-numbers");
+  const extraTools=$("editor-tools");
   const pre=wrap?.querySelector("#editor-highlight");
   if(!wrap||!lineNumbers||!pre)return ()=>{};
 
@@ -5881,13 +5882,18 @@ function bindNamuInlineColorPickers(code,field) {
    // layers, so the caret and highlighted source remain aligned.
    field.style.removeProperty("padding-left");
    pre.style.removeProperty("padding-left");
+   layer.replaceChildren();
+   // Reserve space for color controls only while the extra tools are in use.
+   if(!extraTools.open || wrap.classList.contains("raw-mode") || !wrap.clientWidth){
+    layer.hidden=true;
+    return;
+   }
    state.basePaddingLeft=parseFloat(getComputedStyle(field).paddingLeft)||61;
    state.baseHighlightPaddingLeft=parseFloat(getComputedStyle(pre).paddingLeft)||state.basePaddingLeft;
 
-   layer.replaceChildren();
    const source=field.value;
    const tokens=[...code.querySelectorAll(".mk-color-value-has-picker[data-source-color]")];
-   if(!tokens.length || !wrap.clientWidth || wrap.classList.contains("raw-mode")){
+   if(!tokens.length){
     layer.hidden=true;
     return;
    }
@@ -5956,6 +5962,7 @@ function bindNamuInlineColorPickers(code,field) {
    }
    layer.hidden=false;
   };
+  extraTools.addEventListener("toggle",state.render);
   window.addEventListener("resize",state.render,{passive:true});
   NAMU_COLOR_PICKER_BINDINGS.set(code,state);
  }
