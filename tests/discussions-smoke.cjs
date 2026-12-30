@@ -84,6 +84,10 @@ async function test() {
       method, body: body && JSON.stringify(body),
       headers: {"CF-Connecting-IP": "192.0.2.123", "Content-Type": "application/json", "X-AonWiki-Request": "1", ...headers}
     });
+    // A guest must pass the regional ACL before a paused discussion can return 409.
+    if (path === "discussion/reply" && !req.headers.has("Cookie")) {
+      Object.defineProperty(req, "cf", {value: {country: "KR"}});
+    }
     const res = await worker.fetch(req, env);
     const data = await res.json();
     assert.equal(res.status, expected, method + " " + path + " " + (data.error || ""));

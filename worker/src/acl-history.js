@@ -1,4 +1,5 @@
 import { publicReason } from "./blocks.js";
+import { aclGroupLabels } from "./acl-defaults.js";
 
 // Private rule snapshots and public, redacted document revisions are separate.
 // Both are appended by the same D1 transaction as the successful permission write.
@@ -21,11 +22,11 @@ export async function aclLog(db, scope, target, permission, before, legacy) {
   return {log, hasMore};
 }
 
-const actionCode = {allow:"allow", deny:"deny", namespace:"gotons"};
+const actionCode = {allow:"allow", deny:"deny", namespace:"gotons", document:"gotodocument"};
 const conditionCode = {
   everyone:"perm:any", member:"perm:member", admin:"perm:admin", anonymous:"not perm:member",
   member15:"perm:auto_verified_member", self:"perm:match_username_and_document_title",
-  blocked:"aclgroup:차단된 사용자"
+  ...Object.fromEntries(Object.entries(aclGroupLabels).map(([key, label]) => [key, "aclgroup:" + label]))
 };
 function conditionName(rule) {
   const condition = rule.condition === "ip" ? "ip:비공개" :

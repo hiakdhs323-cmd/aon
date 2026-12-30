@@ -4734,7 +4734,11 @@ html[data-theme] body[data-workspace=editor] {
     & textarea { width: 100%; resize: vertical; }
     & textarea::placeholder { color: var(--wiki-muted); opacity: 1; }
     & small, & output { font-size: .875rem; color: var(--wiki-muted); }
-    & :is(.block-fields,.block-period,.block-form-actions) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    & :is(.block-group,.block-fields,.block-period,.block-form-actions) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    & .block-group .block-select { width: 11rem; max-width: 100%; }
+    & .block-group small { flex: 1 1 16rem; line-height: 1.5; }
+    & .block-fields select:disabled { opacity: 1; color: var(--wiki-muted); cursor: default; }
+    & .block-fields select:disabled + .aon-ui-icon { display: none; }
     & .block-fields input { flex: 1 1 120px; min-height: 33px; }
     & .block-fields .block-select { width: 108px; }
     & input[type=number] { width: 108px; }
@@ -4774,6 +4778,7 @@ html[data-theme] body[data-workspace=editor] {
     & .block-admin {
       padding: 10px;
       & :is(textarea,input) { font-size: 1rem; }
+      & .block-group .block-select { flex: 1 1 10rem; }
       & .block-fields .block-select { width: 92px; }
       & input[type=number] { width: 84px; }
     }

@@ -1,6 +1,9 @@
+import { aclGroupLabels } from "./acl-defaults.js";
+
 // A block has one immutable creation record and at most one release.
 // Expiration is evaluated at read/write time, with no scheduled cleanup.
 const initialized = new WeakSet();
+const aclGroups = new Set(Object.keys(aclGroupLabels));
 
 export async function ensureBlocks(env) {
   if (initialized.has(env.DB)) return;
@@ -8,6 +11,7 @@ export async function ensureBlocks(env) {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     target_type TEXT NOT NULL CHECK (target_type IN ('user', 'ip')),
     target TEXT NOT NULL COLLATE NOCASE,
+    acl_group TEXT NOT NULL DEFAULT 'blocked',
     public_target TEXT NOT NULL,
     reason TEXT NOT NULL,
     public_reason TEXT NOT NULL,
@@ -19,6 +23,16 @@ export async function ensureBlocks(env) {
     unblock_reason TEXT,
     public_unblock_reason TEXT
   )`).run();
+  // Preserve all existing restrictions as full blocks, including released history.
+  const {results} = await env.DB.prepare("PRAGMA table_info(wiki_blocks)").all();
+  if (!results.some(column => column.name === "acl_group")) {
+    try {
+      await env.DB.prepare("ALTER TABLE wiki_blocks ADD COLUMN acl_group TEXT NOT NULL DEFAULT 'blocked'").run();
+    } catch (error) {
+      // A concurrent Worker may have completed the migration after the PRAGMA.
+      if (!/duplicate column name:\s*acl_group/i.test(error.message)) throw error;
+    }
+  }
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_wiki_blocks_active
     ON wiki_blocks(target_type, target, expires_at) WHERE unblocked_at IS NULL`).run();
   initialized.add(env.DB);
@@ -64,17 +78,34 @@ export function publicReason(reason) {
 }
 
 const active = "unblocked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)";
+const activeForViewer = `((target_type = 'user' AND target = ?) OR (target_type = 'ip' AND target = ?))
+  AND ${active}`;
 
-export async function activeBlock(request, env, user) {
+async function viewerBindings(request, env, user) {
   if (user?.isAdmin) return null;
   const ip = clientIP(request);
-  if (!ip && !user) return null;
+  if (!ip && !user?.username) return null;
   await ensureBlocks(env);
+  return [user?.username || "", ip, new Date().toISOString()];
+}
+
+// Only full blocks belong in the global contribution gate. All other groups
+// participate in the ordered ACL rules for the specific requested operation.
+export async function activeBlock(request, env, user) {
+  const bindings = await viewerBindings(request, env, user);
+  if (!bindings) return null;
   return env.DB.prepare(`SELECT expires_at FROM wiki_blocks
-    WHERE ((target_type = 'user' AND target = ?) OR (target_type = 'ip' AND target = ?))
-      AND ${active}
+    WHERE acl_group = 'blocked' AND ${activeForViewer}
     ORDER BY expires_at IS NULL DESC, expires_at DESC LIMIT 1`)
-    .bind(user?.username || "", ip, new Date().toISOString()).first();
+    .bind(...bindings).first();
+}
+
+export async function activeAclGroups(request, env, user) {
+  const bindings = await viewerBindings(request, env, user);
+  if (!bindings) return new Set();
+  const {results} = await env.DB.prepare(`SELECT acl_group FROM wiki_blocks WHERE ${activeForViewer}`)
+    .bind(...bindings).all();
+  return new Set(results.map(row => row.acl_group));
 }
 
 function reject(status, message) {
@@ -97,7 +128,11 @@ export async function changeBlock(request, env, admin, body) {
     return {ok: true};
   }
 
-  const {targetType, durationSeconds} = body;
+  const {targetType, durationSeconds, aclGroup = "blocked"} = body;
+  if (!aclGroups.has(aclGroup)) reject(400, "지원하지 않는 ACL 그룹입니다.");
+  if ((aclGroup === "loginRequired" || aclGroup === "warp") && targetType !== "ip") {
+    reject(400, "로그인 허용 차단과 WARP 그룹에는 IP만 추가할 수 있습니다.");
+  }
   if (durationSeconds !== null && (!Number.isInteger(durationSeconds) || durationSeconds < 60 || durationSeconds > 315360000)) {
     reject(400, "차단 기간은 1분에서 3650일 사이 또는 무기한으로 설정하세요.");
   }
@@ -125,12 +160,12 @@ export async function changeBlock(request, env, admin, body) {
     ? "AND NOT EXISTS (SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id WHERE u.username = ? COLLATE NOCASE)"
     : "";
   const inserted = await env.DB.prepare(`INSERT INTO wiki_blocks
-    (target_type, target, public_target, reason, public_reason, created_by, created_at, expires_at)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?
-    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active}) ${memberGuard}`)
-    .bind(targetType, target, targetType === "ip" ? maskIP(target) : target, reason,
-      publicReason(reason), admin.username, now, expires, targetType, target, now, ...(memberGuard ? [target] : [])).run();
-  if (inserted.meta.changes !== 1) reject(409, "이미 차단되었거나 차단할 수 없는 대상입니다. 새로고침 후 확인하세요.");
+    (target_type, target, acl_group, public_target, reason, public_reason, created_by, created_at, expires_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND acl_group = ? AND ${active}) ${memberGuard}`)
+    .bind(targetType, target, aclGroup, targetType === "ip" ? maskIP(target) : target, reason,
+      publicReason(reason), admin.username, now, expires, targetType, target, aclGroup, now, ...(memberGuard ? [target] : [])).run();
+  if (inserted.meta.changes !== 1) reject(409, "이미 이 그룹에 속하거나 추가할 수 없는 대상입니다. 새로고침 후 확인하세요.");
   return {ok: true, id: inserted.meta.last_row_id};
 }
 
@@ -169,7 +204,7 @@ export async function blockHistory(env, params, isAdmin) {
   const {total} = await env.DB.prepare("SELECT COUNT(*) AS total FROM wiki_blocks" + where).bind(...values).first();
   const pages = Math.max(1, Math.ceil(total / limit));
   const page = Math.min(pages, Math.max(1, parseInt(params.get("page"), 10) || 1));
-  const {results} = await env.DB.prepare(`SELECT id, target_type AS targetType, ${target} AS target,
+  const {results} = await env.DB.prepare(`SELECT id, acl_group AS aclGroup, target_type AS targetType, ${target} AS target,
     ${reason} AS reason, ${release} AS unblockReason, created_by AS createdBy, created_at AS createdAt,
     expires_at AS expiresAt, unblocked_by AS unblockedBy, unblocked_at AS unblockedAt,
     public_target AS publicTarget, public_reason AS publicReason, public_unblock_reason AS publicUnblockReason,

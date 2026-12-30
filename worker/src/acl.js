@@ -1,21 +1,13 @@
 import { FRONT_PAGE } from "./front-page.js";
-import { activeBlock, canonicalIP, publicReason } from "./blocks.js";
+import { activeAclGroups, canonicalIP, publicReason } from "./blocks.js";
+import { aclGroupLabels, aclPermissions as permissions, defaultRules, permanent } from "./acl-defaults.js";
 import { aclLog, describeAclChange, ensureAclEvents, recordAclChange } from "./acl-history.js";
 
-const permissions = ["read", "edit", "move", "delete", "create_thread", "write_thread_comment", "edit_request", "acl"];
-const conditions = ["everyone", "member", "anonymous", "admin", "user", "ip", "geoip", "blocked", "self", "member15"];
+const conditions = ["everyone", "member", "anonymous", "admin", "user", "ip", "geoip", "self", "member15", ...Object.keys(aclGroupLabels)];
 const initialized = new WeakSet();
 function fail(status, message) {
   throw Object.assign(new Error(message), {status});
 }
-const permanent = (condition, action) => ({condition, value:"", action, expiresAt:null, fixed:true});
-function defaults(permission) {
-  if (permission === "acl") return [permanent("admin", "allow")];
-  if (permission === "read") return [permanent("everyone", "allow")];
-  const signedOnly = permission === "move" || permission === "delete";
-  return [permanent("blocked", "deny"), permanent(signedOnly ? "member" : "everyone", "allow")];
-}
-
 async function ensureAclSchema(db) {
   if (initialized.has(db)) return;
   await db.prepare(`CREATE TABLE IF NOT EXISTS wiki_acl (
@@ -27,10 +19,11 @@ async function ensureAclSchema(db) {
   initialized.add(db);
 }
 
-function normalizeRule(input, scope, now) {
+function normalizeRule(input, scope, ns, now) {
   const {condition, action} = input || {};
   if (!conditions.includes(condition)) fail(400, "지원하지 않는 ACL 조건입니다.");
-  if (!["allow", "deny"].includes(action) && !(scope === "document" && action === "namespace")) {
+  const delegate = scope === "document" ? action === "namespace" : ns !== "문서" && action === "document";
+  if (!["allow", "deny"].includes(action) && !delegate) {
     fail(400, "올바른 ACL 동작을 선택하세요.");
   }
   let value = String(input.value ?? "").trim();
@@ -68,8 +61,7 @@ function matchesCondition(rule, viewer, title) {
     case "user": return viewer.username?.toLowerCase() === rule.value.toLowerCase();
     case "ip": return viewer.ip === rule.value;
     case "geoip": return viewer.country === rule.value;
-    case "blocked": return !!viewer.blocked;
-    default: return false;
+    default: return viewer.groups.has(rule.condition);
   }
 }
 function key(scope, target, permission) {
@@ -78,11 +70,10 @@ function key(scope, target, permission) {
 
 // This object is local to a single request. Never retain viewer identity or rules
 // in a Worker-global cache: another isolate may have just changed a rule.
-export async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
+export async function loadAcl(env, request, namespace, getUser, getTitles) {
   const db = env.DB;
   await ensureAclSchema(db);
   const {results} = await db.prepare("SELECT scope, target, permission, rules FROM wiki_acl WHERE rules <> '[]'").all();
-  if (!results.length && !managing) return null;
   const now = Date.now();
   const entries = new Map();
   let restricted = false;
@@ -94,33 +85,45 @@ export async function loadAcl(env, request, namespace, getUser, getTitles, manag
   const user = await getUser();
   const viewer = {username:user?.username, admin:user?.isAdmin, member15:Date.parse(user?.joinedAt) <= now - 15 * 86400000,
     ip:canonicalIP(request.headers.get("CF-Connecting-IP")),
-    country:request.cf?.country || "", blocked:!!await activeBlock(request, env, user)};
-  const rulesFor = (title, permission, scope) =>
-    entries.get(key(scope, scope === "document" ? title : namespace(title), permission));
+    country:request.cf?.country || "", groups:await activeAclGroups(request, env, user)};
+  const namespaceRules = (ns, permission) =>
+    entries.get(key("namespace", ns, permission)) || defaultRules(ns, permission);
+
   function allowed(title, permission) {
     if (viewer.admin) return true;
     if (permission === "acl") return false;
-    if (permission !== "read" && viewer.blocked) return false;
+    if (permission !== "read" && viewer.groups.has("blocked")) return false;
     if ((permission === "move" || permission === "delete") && !viewer.username) return false;
-    const local = rulesFor(title, permission, "document");
+    // At most three levels: page, its namespace, then the basic document namespace.
+    // Falling off the end of a non-empty list is a denial.
+    const first = rules => rules.find(rule => matches(rule, viewer, title))?.action;
+    const local = entries.get(key("document", title, permission));
     if (local) {
-      const rule = local.find(item => matches(item, viewer, title));
-      if (!rule || rule.action === "deny") return false;
-      if (rule.action === "allow") return true;
+      const action = first(local);
+      if (action !== "namespace") return action === "allow";
     }
-    const inherited = rulesFor(title, permission, "namespace") || defaults(permission);
-    return inherited.find(item => matches(item, viewer, title))?.action === "allow";
+    const ns = namespace(title);
+    const action = first(namespaceRules(ns, permission));
+    return action === "document" && ns !== "문서"
+      ? first(namespaceRules("문서", permission)) === "allow"
+      : action === "allow";
   }
   const canRead = title => !restricted || allowed(title, "read");
   // A shared template or sitemap must be safe for every reader, even for a
   // request from an administrator or a country with access to restricted pages.
   function publicRead(title) {
     if (!restricted) return true;
-    const first = rulesFor(title, "read", "document")?.[0];
-    if (first && (first.negated || first.condition !== "everyone")) return false;
-    if (first && first.action !== "namespace") return first.action === "allow";
-    const inherited = rulesFor(title, "read", "namespace")?.[0];
-    return !inherited || (!inherited.negated && inherited.condition === "everyone" && inherited.action === "allow");
+    const unconditional = rule => rule?.condition === "everyone" && !rule.negated && rule.action;
+    const local = entries.get(key("document", title, "read"));
+    if (local) {
+      const action = unconditional(local[0]);
+      if (action !== "namespace") return action === "allow";
+    }
+    const ns = namespace(title);
+    const action = unconditional(namespaceRules(ns, "read")[0]);
+    return action === "document" && ns !== "문서"
+      ? unconditional(namespaceRules("문서", "read")[0]) === "allow"
+      : action === "allow";
   }
   let excluded;
   async function deniedTitles() {
@@ -158,7 +161,7 @@ export async function loadAcl(env, request, namespace, getUser, getTitles, manag
       if (change.reason != null && (typeof change.reason !== "string" || change.reason.length > 150)) {
         fail(400, "변경 사유는 150자 이하로 입력하세요.");
       }
-      rules = change.rules.map(rule => normalizeRule(rule, scope, now));
+      rules = change.rules.map(rule => normalizeRule(rule, scope, ns, now));
       const seen = new Set();
       for (const rule of rules) {
         const identity = (rule.negated ? "!" : "") + rule.condition + ":" + rule.value.toLowerCase();
@@ -189,7 +192,7 @@ export async function loadAcl(env, request, namespace, getUser, getTitles, manag
     const level = main ? "admin" : protection?.level;
     const baseline = permission === "edit" && scope === "document" && level && level !== "none"
       ? [permanent(level === "admin" ? "admin" : "member", "namespace")] : [];
-    const fallback = scope === "namespace" ? defaults(permission) : baseline;
+    const fallback = scope === "namespace" ? defaultRules(ns, permission) : baseline;
     const effective = rules.length ? rules : fallback;
     const canEdit = canRead(title) && allowed(title, "edit") && (viewer.admin ||
       (level !== "admin" && (level !== "registered" || !!viewer.username)));

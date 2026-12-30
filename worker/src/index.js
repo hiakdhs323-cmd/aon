@@ -2040,13 +2040,19 @@ async function pageForViewer(request, env, page, viewer) {
   };
 }
 async function viewerDocument(request, env, title, data) {
-  if (!data.page && !data.deleted) return {...data, starCount: 0, starred: false};
   const viewer = await currentUser(request, env);
+  if (!data.page) {
+    const [denied, stars] = await Promise.all([
+      checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title),
+      data.deleted ? starSummary(env.DB, title, viewer) : {starCount:0, starred:false}
+    ]);
+    return {...data, ...stars, canCreate:!denied};
+  }
   const [page, stars] = await Promise.all([
-    data.page ? pageForViewer(request, env, data.page, viewer) : null,
-    starSummary(env.DB, data.page?.title || title, viewer)
+    pageForViewer(request, env, data.page, viewer),
+    starSummary(env.DB, data.page.title, viewer)
   ]);
-  return {...data, ...stars, page: page && {...page, ...stars}};
+  return {...data, ...stars, page: {...page, ...stars}};
 }
 function publicSiteOrigin(request, env) {
   return new URL(request.url).origin.replace(/\/$/, "");
@@ -2429,8 +2435,8 @@ export default {
       if (url.pathname.startsWith("/w/") || url.pathname === "/sitemap.xml" ||
           /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(env, request, pageNamespace, () => currentUser(request, env),
-          () => aclTitles(env), url.pathname === "/api/acl");
-        if (acl) env = {...env, acl};
+          () => aclTitles(env));
+        env = {...env, acl};
       }
       if (url.pathname === "/api/stars" && request.method === "GET") {
         const viewer = await currentUser(request, env);

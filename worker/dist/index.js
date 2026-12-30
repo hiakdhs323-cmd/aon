@@ -44,14 +44,57 @@ async function createFrontPageIfMissing(env) {
   ]);
 }
 
+// worker/src/acl-defaults.js
+var aclGroupLabels = Object.freeze({
+  blocked: "\uCC28\uB2E8\uB41C \uC0AC\uC6A9\uC790",
+  warning: "\uACBD\uACE0",
+  loginRequired: "\uB85C\uADF8\uC778 \uD5C8\uC6A9 \uCC28\uB2E8",
+  warp: "WARP",
+  requestBlocked: "\uD3B8\uC9D1 \uC694\uCCAD \uCC28\uB2E8"
+});
+var permanent = (condition, action, value = "") => ({ condition, value, action, expiresAt: null, fixed: true });
+var allow = (condition, value) => permanent(condition, "allow", value);
+var deny = (condition) => permanent(condition, "deny");
+var inherit = (condition) => permanent(condition, "document");
+var contributions = [
+  deny("blocked"),
+  deny("warning"),
+  allow("member"),
+  deny("loginRequired"),
+  deny("warp"),
+  allow("geoip", "KR")
+];
+var ordinary = {
+  read: [allow("everyone")],
+  edit: contributions,
+  move: [allow("member")],
+  delete: [allow("member")],
+  create_thread: contributions,
+  write_thread_comment: contributions,
+  edit_request: [deny("requestBlocked"), deny("warning"), allow("member"), deny("blocked"), allow("everyone")],
+  acl: [allow("admin")]
+};
+var aclPermissions = Object.keys(ordinary);
+var inherited = [inherit("everyone")];
+var ownPage = [inherit("self"), inherit("admin")];
+var established = [inherit("member15")];
+function defaultRules(ns, permission) {
+  if (ns === "\uBB38\uC11C") return ordinary[permission];
+  if (ns === "\uC0AC\uC6A9\uC790" && permission === "edit") return ownPage;
+  if (ns === "\uC544\uC628\uC704\uD0A4" && (permission === "move" || permission === "delete")) return established;
+  return inherited;
+}
+
 // worker/src/blocks.js
 var initialized = /* @__PURE__ */ new WeakSet();
+var aclGroups = new Set(Object.keys(aclGroupLabels));
 async function ensureBlocks(env) {
   if (initialized.has(env.DB)) return;
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS wiki_blocks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     target_type TEXT NOT NULL CHECK (target_type IN ('user', 'ip')),
     target TEXT NOT NULL COLLATE NOCASE,
+    acl_group TEXT NOT NULL DEFAULT 'blocked',
     public_target TEXT NOT NULL,
     reason TEXT NOT NULL,
     public_reason TEXT NOT NULL,
@@ -63,6 +106,14 @@ async function ensureBlocks(env) {
     unblock_reason TEXT,
     public_unblock_reason TEXT
   )`).run();
+  const { results } = await env.DB.prepare("PRAGMA table_info(wiki_blocks)").all();
+  if (!results.some((column) => column.name === "acl_group")) {
+    try {
+      await env.DB.prepare("ALTER TABLE wiki_blocks ADD COLUMN acl_group TEXT NOT NULL DEFAULT 'blocked'").run();
+    } catch (error) {
+      if (!/duplicate column name:\s*acl_group/i.test(error.message)) throw error;
+    }
+  }
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_wiki_blocks_active
     ON wiki_blocks(target_type, target, expires_at) WHERE unblocked_at IS NULL`).run();
   initialized.add(env.DB);
@@ -98,15 +149,27 @@ function publicReason(reason) {
   return reason.replace(/[^\s@]+@[^\s@]+/g, "[\uC774\uBA54\uC77C \uC228\uAE40]").replace(/(?:[a-f\d]*:){2,}[a-f\d:.]*|(?:\d{1,3}\.){3}\d{1,3}/gi, "[IP \uC228\uAE40]").replace(/0\d{1,2}[- ]?\d{3,4}[- ]?\d{4}/g, "[\uC5F0\uB77D\uCC98 \uC228\uAE40]");
 }
 var active = "unblocked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)";
-async function activeBlock(request, env, user) {
+var activeForViewer = `((target_type = 'user' AND target = ?) OR (target_type = 'ip' AND target = ?))
+  AND ${active}`;
+async function viewerBindings(request, env, user) {
   if (user?.isAdmin) return null;
   const ip = clientIP(request);
-  if (!ip && !user) return null;
+  if (!ip && !user?.username) return null;
   await ensureBlocks(env);
+  return [user?.username || "", ip, (/* @__PURE__ */ new Date()).toISOString()];
+}
+async function activeBlock(request, env, user) {
+  const bindings = await viewerBindings(request, env, user);
+  if (!bindings) return null;
   return env.DB.prepare(`SELECT expires_at FROM wiki_blocks
-    WHERE ((target_type = 'user' AND target = ?) OR (target_type = 'ip' AND target = ?))
-      AND ${active}
-    ORDER BY expires_at IS NULL DESC, expires_at DESC LIMIT 1`).bind(user?.username || "", ip, (/* @__PURE__ */ new Date()).toISOString()).first();
+    WHERE acl_group = 'blocked' AND ${activeForViewer}
+    ORDER BY expires_at IS NULL DESC, expires_at DESC LIMIT 1`).bind(...bindings).first();
+}
+async function activeAclGroups(request, env, user) {
+  const bindings = await viewerBindings(request, env, user);
+  if (!bindings) return /* @__PURE__ */ new Set();
+  const { results } = await env.DB.prepare(`SELECT acl_group FROM wiki_blocks WHERE ${activeForViewer}`).bind(...bindings).all();
+  return new Set(results.map((row) => row.acl_group));
 }
 function reject(status, message) {
   throw Object.assign(new Error(message), { status });
@@ -125,7 +188,11 @@ async function changeBlock(request, env, admin, body) {
     if (result.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uC885\uB8CC\uB418\uC5C8\uAC70\uB098 \uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uCC28\uB2E8\uC785\uB2C8\uB2E4.");
     return { ok: true };
   }
-  const { targetType, durationSeconds } = body;
+  const { targetType, durationSeconds, aclGroup = "blocked" } = body;
+  if (!aclGroups.has(aclGroup)) reject(400, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 ACL \uADF8\uB8F9\uC785\uB2C8\uB2E4.");
+  if ((aclGroup === "loginRequired" || aclGroup === "warp") && targetType !== "ip") {
+    reject(400, "\uB85C\uADF8\uC778 \uD5C8\uC6A9 \uCC28\uB2E8\uACFC WARP \uADF8\uB8F9\uC5D0\uB294 IP\uB9CC \uCD94\uAC00\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+  }
   if (durationSeconds !== null && (!Number.isInteger(durationSeconds) || durationSeconds < 60 || durationSeconds > 31536e4)) {
     reject(400, "\uCC28\uB2E8 \uAE30\uAC04\uC740 1\uBD84\uC5D0\uC11C 3650\uC77C \uC0AC\uC774 \uB610\uB294 \uBB34\uAE30\uD55C\uC73C\uB85C \uC124\uC815\uD558\uC138\uC694.");
   }
@@ -149,11 +216,12 @@ async function changeBlock(request, env, admin, body) {
   const expires = durationSeconds === null ? null : new Date(Date.parse(now) + durationSeconds * 1e3).toISOString();
   const memberGuard = targetType === "user" ? "AND NOT EXISTS (SELECT 1 FROM users u JOIN wiki_admins a ON a.user_id = u.id WHERE u.username = ? COLLATE NOCASE)" : "";
   const inserted = await env.DB.prepare(`INSERT INTO wiki_blocks
-    (target_type, target, public_target, reason, public_reason, created_by, created_at, expires_at)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?
-    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND ${active}) ${memberGuard}`).bind(
+    (target_type, target, acl_group, public_target, reason, public_reason, created_by, created_at, expires_at)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM wiki_blocks WHERE target_type = ? AND target = ? AND acl_group = ? AND ${active}) ${memberGuard}`).bind(
     targetType,
     target,
+    aclGroup,
     targetType === "ip" ? maskIP(target) : target,
     reason,
     publicReason(reason),
@@ -162,10 +230,11 @@ async function changeBlock(request, env, admin, body) {
     expires,
     targetType,
     target,
+    aclGroup,
     now,
     ...memberGuard ? [target] : []
   ).run();
-  if (inserted.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uCC28\uB2E8\uB418\uC5C8\uAC70\uB098 \uCC28\uB2E8\uD560 \uC218 \uC5C6\uB294 \uB300\uC0C1\uC785\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uD655\uC778\uD558\uC138\uC694.");
+  if (inserted.meta.changes !== 1) reject(409, "\uC774\uBBF8 \uC774 \uADF8\uB8F9\uC5D0 \uC18D\uD558\uAC70\uB098 \uCD94\uAC00\uD560 \uC218 \uC5C6\uB294 \uB300\uC0C1\uC785\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68 \uD6C4 \uD655\uC778\uD558\uC138\uC694.");
   return { ok: true, id: inserted.meta.last_row_id };
 }
 async function blockHistory(env, params, isAdmin) {
@@ -202,7 +271,7 @@ async function blockHistory(env, params, isAdmin) {
   const { total } = await env.DB.prepare("SELECT COUNT(*) AS total FROM wiki_blocks" + where).bind(...values).first();
   const pages = Math.max(1, Math.ceil(total / limit));
   const page = Math.min(pages, Math.max(1, parseInt(params.get("page"), 10) || 1));
-  const { results } = await env.DB.prepare(`SELECT id, target_type AS targetType, ${target} AS target,
+  const { results } = await env.DB.prepare(`SELECT id, acl_group AS aclGroup, target_type AS targetType, ${target} AS target,
     ${reason} AS reason, ${release} AS unblockReason, created_by AS createdBy, created_at AS createdAt,
     expires_at AS expiresAt, unblocked_by AS unblockedBy, unblocked_at AS unblockedAt,
     public_target AS publicTarget, public_reason AS publicReason, public_unblock_reason AS publicUnblockReason,
@@ -228,7 +297,7 @@ async function aclLog(db, scope, target, permission, before, legacy) {
   if (!hasMore) log.push(...legacy);
   return { log, hasMore };
 }
-var actionCode = { allow: "allow", deny: "deny", namespace: "gotons" };
+var actionCode = { allow: "allow", deny: "deny", namespace: "gotons", document: "gotodocument" };
 var conditionCode = {
   everyone: "perm:any",
   member: "perm:member",
@@ -236,7 +305,7 @@ var conditionCode = {
   anonymous: "not perm:member",
   member15: "perm:auto_verified_member",
   self: "perm:match_username_and_document_title",
-  blocked: "aclgroup:\uCC28\uB2E8\uB41C \uC0AC\uC6A9\uC790"
+  ...Object.fromEntries(Object.entries(aclGroupLabels).map(([key2, label]) => [key2, "aclgroup:" + label]))
 };
 function conditionName(rule) {
   const condition = rule.condition === "ip" ? "ip:\uBE44\uACF5\uAC1C" : conditionCode[rule.condition] || rule.condition + ":" + publicReason(rule.value);
@@ -309,18 +378,10 @@ function recordAclChange(db, scope, target, permission, event) {
 }
 
 // worker/src/acl.js
-var permissions = ["read", "edit", "move", "delete", "create_thread", "write_thread_comment", "edit_request", "acl"];
-var conditions = ["everyone", "member", "anonymous", "admin", "user", "ip", "geoip", "blocked", "self", "member15"];
+var conditions = ["everyone", "member", "anonymous", "admin", "user", "ip", "geoip", "self", "member15", ...Object.keys(aclGroupLabels)];
 var initialized2 = /* @__PURE__ */ new WeakSet();
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
-}
-var permanent = (condition, action) => ({ condition, value: "", action, expiresAt: null, fixed: true });
-function defaults(permission) {
-  if (permission === "acl") return [permanent("admin", "allow")];
-  if (permission === "read") return [permanent("everyone", "allow")];
-  const signedOnly = permission === "move" || permission === "delete";
-  return [permanent("blocked", "deny"), permanent(signedOnly ? "member" : "everyone", "allow")];
 }
 async function ensureAclSchema(db) {
   if (initialized2.has(db)) return;
@@ -332,10 +393,11 @@ async function ensureAclSchema(db) {
   await ensureAclEvents(db);
   initialized2.add(db);
 }
-function normalizeRule(input, scope, now) {
+function normalizeRule(input, scope, ns, now) {
   const { condition, action } = input || {};
   if (!conditions.includes(condition)) fail(400, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 ACL \uC870\uAC74\uC785\uB2C8\uB2E4.");
-  if (!["allow", "deny"].includes(action) && !(scope === "document" && action === "namespace")) {
+  const delegate = scope === "document" ? action === "namespace" : ns !== "\uBB38\uC11C" && action === "document";
+  if (!["allow", "deny"].includes(action) && !delegate) {
     fail(400, "\uC62C\uBC14\uB978 ACL \uB3D9\uC791\uC744 \uC120\uD0DD\uD558\uC138\uC694.");
   }
   let value = String(input.value ?? "").trim();
@@ -380,20 +442,17 @@ function matchesCondition(rule, viewer, title) {
       return viewer.ip === rule.value;
     case "geoip":
       return viewer.country === rule.value;
-    case "blocked":
-      return !!viewer.blocked;
     default:
-      return false;
+      return viewer.groups.has(rule.condition);
   }
 }
 function key(scope, target, permission) {
   return JSON.stringify([scope, target, permission]);
 }
-async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
+async function loadAcl(env, request, namespace, getUser, getTitles) {
   const db = env.DB;
   await ensureAclSchema(db);
   const { results } = await db.prepare("SELECT scope, target, permission, rules FROM wiki_acl WHERE rules <> '[]'").all();
-  if (!results.length && !managing) return null;
   const now = Date.now();
   const entries = /* @__PURE__ */ new Map();
   let restricted = false;
@@ -409,31 +468,36 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
     member15: Date.parse(user?.joinedAt) <= now - 15 * 864e5,
     ip: canonicalIP(request.headers.get("CF-Connecting-IP")),
     country: request.cf?.country || "",
-    blocked: !!await activeBlock(request, env, user)
+    groups: await activeAclGroups(request, env, user)
   };
-  const rulesFor = (title, permission, scope) => entries.get(key(scope, scope === "document" ? title : namespace(title), permission));
+  const namespaceRules = (ns, permission) => entries.get(key("namespace", ns, permission)) || defaultRules(ns, permission);
   function allowed(title, permission) {
     if (viewer.admin) return true;
     if (permission === "acl") return false;
-    if (permission !== "read" && viewer.blocked) return false;
+    if (permission !== "read" && viewer.groups.has("blocked")) return false;
     if ((permission === "move" || permission === "delete") && !viewer.username) return false;
-    const local = rulesFor(title, permission, "document");
+    const first = (rules2) => rules2.find((rule) => matches(rule, viewer, title))?.action;
+    const local = entries.get(key("document", title, permission));
     if (local) {
-      const rule = local.find((item) => matches(item, viewer, title));
-      if (!rule || rule.action === "deny") return false;
-      if (rule.action === "allow") return true;
+      const action2 = first(local);
+      if (action2 !== "namespace") return action2 === "allow";
     }
-    const inherited = rulesFor(title, permission, "namespace") || defaults(permission);
-    return inherited.find((item) => matches(item, viewer, title))?.action === "allow";
+    const ns = namespace(title);
+    const action = first(namespaceRules(ns, permission));
+    return action === "document" && ns !== "\uBB38\uC11C" ? first(namespaceRules("\uBB38\uC11C", permission)) === "allow" : action === "allow";
   }
   const canRead = (title) => !restricted || allowed(title, "read");
   function publicRead(title) {
     if (!restricted) return true;
-    const first = rulesFor(title, "read", "document")?.[0];
-    if (first && (first.negated || first.condition !== "everyone")) return false;
-    if (first && first.action !== "namespace") return first.action === "allow";
-    const inherited = rulesFor(title, "read", "namespace")?.[0];
-    return !inherited || !inherited.negated && inherited.condition === "everyone" && inherited.action === "allow";
+    const unconditional = (rule) => rule?.condition === "everyone" && !rule.negated && rule.action;
+    const local = entries.get(key("document", title, "read"));
+    if (local) {
+      const action2 = unconditional(local[0]);
+      if (action2 !== "namespace") return action2 === "allow";
+    }
+    const ns = namespace(title);
+    const action = unconditional(namespaceRules(ns, "read")[0]);
+    return action === "document" && ns !== "\uBB38\uC11C" ? unconditional(namespaceRules("\uBB38\uC11C", "read")[0]) === "allow" : action === "allow";
   }
   let excluded;
   async function deniedTitles() {
@@ -452,7 +516,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
     if (!canRead(title) || !allowed(title, permission)) fail(403, "\uBB38\uC11C ACL\uC5D0 \uB530\uB77C \uC774 \uC791\uC5C5\uC744 \uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
   }
   async function describe(title, scope, permission, protection, change, beforeId) {
-    if (!title || !["document", "namespace"].includes(scope) || !permissions.includes(permission)) {
+    if (!title || !["document", "namespace"].includes(scope) || !aclPermissions.includes(permission)) {
       fail(400, "\uBB38\uC11C\uBA85\uACFC ACL \uC885\uB958\uB97C \uD655\uC778\uD558\uC138\uC694.");
     }
     const ns = namespace(title);
@@ -470,7 +534,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
       if (change.reason != null && (typeof change.reason !== "string" || change.reason.length > 150)) {
         fail(400, "\uBCC0\uACBD \uC0AC\uC720\uB294 150\uC790 \uC774\uD558\uB85C \uC785\uB825\uD558\uC138\uC694.");
       }
-      rules2 = change.rules.map((rule) => normalizeRule(rule, scope, now));
+      rules2 = change.rules.map((rule) => normalizeRule(rule, scope, ns, now));
       const seen = /* @__PURE__ */ new Set();
       for (const rule of rules2) {
         const identity = (rule.negated ? "!" : "") + rule.condition + ":" + rule.value.toLowerCase();
@@ -517,7 +581,7 @@ async function loadAcl(env, request, namespace, getUser, getTitles, managing) {
     const main = title === FRONT_PAGE || title === "\uB300\uBB38";
     const level = main ? "admin" : protection?.level;
     const baseline = permission === "edit" && scope === "document" && level && level !== "none" ? [permanent(level === "admin" ? "admin" : "member", "namespace")] : [];
-    const fallback = scope === "namespace" ? defaults(permission) : baseline;
+    const fallback = scope === "namespace" ? defaultRules(ns, permission) : baseline;
     const effective = rules2.length ? rules2 : fallback;
     const canEdit = canRead(title) && allowed(title, "edit") && (viewer.admin || level !== "admin" && (level !== "registered" || !!viewer.username));
     return {
@@ -3367,13 +3431,19 @@ async function pageForViewer(request, env, page, viewer) {
   };
 }
 async function viewerDocument(request, env, title, data) {
-  if (!data.page && !data.deleted) return { ...data, starCount: 0, starred: false };
   const viewer = await currentUser(request, env);
+  if (!data.page) {
+    const [denied, stars2] = await Promise.all([
+      checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title),
+      data.deleted ? starSummary(env.DB, title, viewer) : { starCount: 0, starred: false }
+    ]);
+    return { ...data, ...stars2, canCreate: !denied };
+  }
   const [page, stars] = await Promise.all([
-    data.page ? pageForViewer(request, env, data.page, viewer) : null,
-    starSummary(env.DB, data.page?.title || title, viewer)
+    pageForViewer(request, env, data.page, viewer),
+    starSummary(env.DB, data.page.title, viewer)
   ]);
-  return { ...data, ...stars, page: page && { ...page, ...stars } };
+  return { ...data, ...stars, page: { ...page, ...stars } };
 }
 function publicSiteOrigin(request, env) {
   return new URL(request.url).origin.replace(/\/$/, "");
@@ -3666,10 +3736,9 @@ var index_default = {
           request,
           pageNamespace,
           () => currentUser(request, env),
-          () => aclTitles(env),
-          url.pathname === "/api/acl"
+          () => aclTitles(env)
         );
-        if (acl) env = { ...env, acl };
+        env = { ...env, acl };
       }
       if (url.pathname === "/api/stars" && request.method === "GET") {
         const viewer = await currentUser(request, env);

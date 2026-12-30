@@ -50,11 +50,12 @@ async function test() {
     ASSETS: {fetch: async () => new Response(readFileSync("index.html"), {headers: {"Content-Type": "text/html"}})}
   };
   const request = (path, headers, method = "GET", body) => {
+    const {country = "KR", ...requestHeaders} = headers || {};
     const req = new Request("https://wiki.example/" + path, {
       method, body: body && JSON.stringify(body),
-      headers: {"X-AonWiki-Request": "1", "Content-Type": "application/json", ...guest, ...headers}
+      headers: {"X-AonWiki-Request": "1", "Content-Type": "application/json", ...guest, ...requestHeaders}
     });
-    Object.defineProperty(req, "cf", {value: {country: "KR"}});
+    if (country) Object.defineProperty(req, "cf", {value:{country}});
     return worker.fetch(req, env);
   };
   async function api(path, actor = guest, method = "GET", body, status = 200) {
@@ -86,6 +87,8 @@ async function test() {
     return {get, put, set: async rules => put(rules, (await get()).version)};
   }
   const context = {api, request, acl, save, create, page, admin, writer, other};
+  await aclDefaults(context);
+  await groupDefaults(context);
   await aliasWrites(context);
   await permissions(context);
   await contributions(context);
@@ -94,6 +97,179 @@ async function test() {
   await ruleDetails(context);
   await safeguards(context);
   console.log("ACL validation, inheritance, write authorization and read isolation passed.");
+}
+
+async function aclDefaults({api, acl, save, create, page, admin, writer, other, request}) {
+  const title = "기본 권한 시험", template = "Template:기본 권한";
+  const kr = {...guest, "CF-Connecting-IP":"192.0.2.147"};
+  const us = {...guest, "CF-Connecting-IP":"192.0.2.148", country:"US"};
+  const unknown = {...guest, "CF-Connecting-IP":"192.0.2.149", country:null};
+  const member = {...writer, country:"US"};
+  const remove = (name, actor, status = 200) => api("page?title=" + encodeURIComponent(name), actor, "DELETE", {}, status);
+  const move = (from, to, actor, status = 200) => save(to, actor, "이동한 원문", status, {originalTitle:from});
+  const canStart = async (name, actor) => (await api("discussions?title=" + encodeURIComponent(name), actor)).canCreate;
+  async function defaults(name, permission) {
+    const {rules} = await acl(name, permission, "namespace").get();
+    assert.ok(rules.length && rules.every(item => item.fixed === true), name + " " + permission);
+    return rules.map(item => [item.condition, item.action, item.value].filter(Boolean).join(":"));
+  }
+
+  // No administrator-supplied rules yet. Actual writes must honor the displayed defaults.
+  const edits = ["blocked:deny", "warning:deny", "member:allow", "loginRequired:deny", "warp:deny", "geoip:allow:KR"];
+  for (const permission of ["edit", "create_thread", "write_thread_comment"]) {
+    assert.deepEqual(await defaults(title, permission), edits);
+  }
+  assert.deepEqual(await defaults(title, "edit_request"),
+    ["requestBlocked:deny", "warning:deny", "member:allow", "blocked:deny", "everyone:allow"]);
+  for (const permission of ["move", "delete"]) {
+    assert.deepEqual(await defaults(title, permission), ["member:allow"]);
+    assert.deepEqual(await defaults("AonWiki:예시", permission), ["member15:document"]);
+  }
+  assert.deepEqual(await defaults("User:열람자", "edit"), ["self:document", "admin:document"]);
+  assert.deepEqual(await defaults(template, "edit"), ["everyone:document"]);
+
+  for (const endpoint of ["page", "render"]) {
+    const canCreate = async (name, actor) => (await api(endpoint + "?title=" + encodeURIComponent(name), actor)).canCreate;
+    assert.equal(await canCreate(title, kr), true);
+    assert.equal(await canCreate(title, us), false);
+    assert.equal(await canCreate("사용자:열람자", writer), false);
+    assert.equal(await canCreate("사용자:열람자", other), true);
+  }
+  await save(title, kr, "국내 작성", 200, {createOnly:true});
+  const topic = {pageTitle:title, title:"권한 확인", body:"본문"};
+  const {id} = await api("discussions", kr, "POST", topic, 201);
+  for (const actor of [us, unknown]) {
+    const doc = await page(title, actor);
+    assert.equal(doc.canEdit, false);
+    assert.equal(doc.canRequest, true);
+    assert.equal(await canStart(title, actor), false);
+    assert.equal((await api("discussion?id=" + id, actor)).discussion.canReply, false);
+    await save(title, actor, "거부", 403);
+    await api("discussions", actor, "POST", topic, 403);
+    await api("discussion/reply", actor, "POST", {id, body:"거부"}, 403);
+    await api("edit-request", actor, "POST", {title, content:"제안", consent:true}, 201);
+  }
+  const html = await (await request("w/" + encodeURIComponent(title), us)).text();
+  const state = JSON.parse(html.match(/<script id="aonwiki-ssr-state" type="application\/json">([^<]+)<\/script>/)[1]);
+  assert.equal(state.canEdit, false);
+  assert.equal(state.canRequest, true);
+  assert.equal((await page(title, kr)).content, "국내 작성");
+  await api("discussion/reply", kr, "POST", {id, body:"국내 답글"}, 201);
+  await api("discussion/reply", member, "POST", {id, body:"회원 답글"}, 201);
+  await save(title, member, "회원 수정");
+  await move(title, "기본 권한 이동", kr, 403);
+  await remove(title, kr, 403);
+
+  for (const name of ["사용자:열람자", "User:열람자"]) {
+    await save(name, writer, "타인", 403, {createOnly:true});
+    await save(name, other, "본인", 200, {createOnly:true});
+    await save(name, kr, "비회원", 403);
+    await save(name, writer, "다른 회원", 403);
+    await save(name, admin, "관리자 수정");
+  }
+
+  // Check the source and destination independently, including the exact 15-day cutoff.
+  const project = "아온위키:기본 권한", target = "AonWiki:기본 권한 이동";
+  await create(project);
+  const clock = Date.now, now = clock(), threshold = now - 15 * 86400000;
+  const joined = db.prepare("SELECT created_at FROM users WHERE username='작성자'").get().created_at;
+  const update = db.prepare("UPDATE users SET created_at = ? WHERE username='작성자'");
+  try {
+    Date.now = () => now;
+    update.run(new Date(threshold + 1).toISOString());
+    await move(title, target, writer, 403);
+    await move(project, "일반 문서로 이동", writer, 403);
+    await remove(project, writer, 403);
+    await move(title, "기본 권한 이동", writer);
+    await remove("기본 권한 이동", writer);
+    update.run(new Date(threshold).toISOString());
+    await move(project, target, writer);
+    await remove(target, writer);
+    for (const endpoint of ["page", "render"]) {
+      const url = endpoint + "?title=" + encodeURIComponent(target);
+      const missing = await api(url, us);
+      assert.equal(missing.deleted, true);
+      assert.equal(missing.canCreate, false);
+      assert.equal((await api(url, writer)).canCreate, true);
+    }
+  } finally {
+    Date.now = clock;
+    update.run(joined);
+  }
+
+  // A document override outranks the namespace, which delegates to the general namespace.
+  await create(template);
+  await save(template, us, "해외 비회원", 403);
+  await save(template, kr, "국내 비회원");
+  const general = acl("일반 문서", "create_thread", "namespace");
+  const templates = acl("틀:기본 권한", "create_thread", "namespace");
+  const local = acl(template, "create_thread");
+  await general.set([writerOnly]);
+  assert.equal(await canStart(template, kr), false);
+  assert.equal(await canStart(template, writer), true);
+  await templates.set([allow]);
+  assert.equal(await canStart(template, kr), true);
+  await local.set([deny]);
+  assert.equal(await canStart(template, kr), false);
+  await local.set([rule("everyone", "namespace")]);
+  assert.equal(await canStart(template, kr), true);
+  await templates.set([rule("everyone", "document")]);
+  assert.equal(await canStart(template, kr), false);
+  await local.set([]);
+  await templates.set([]);
+  await general.set([]);
+  assert.equal(await canStart(template, kr), true);
+}
+
+async function groupDefaults({api, acl, save, create, page, admin, writer}) {
+  const title = "ACL 그룹 적용";
+  await create(title);
+  const ip = "192.0.2.211", visitor = {"CF-Connecting-IP":ip}, signedIn = {...writer, ...visitor};
+  const add = (aclGroup, targetType = "ip", status = 200) =>
+    api("blocks", admin, "POST", {aclGroup, targetType, target:targetType === "ip" ? ip : "작성자",
+      reason:"기본값 검증", durationSeconds:3600}, status);
+  const release = id => api("blocks", admin, "DELETE", {id, reason:"검증 완료"});
+  const propose = (actor, status) =>
+    api("edit-request", actor, "POST", {title, content:"수정 요청", consent:true}, status);
+  const canStart = async actor => (await api("discussions?title=" + encodeURIComponent(title), actor)).canCreate;
+  await add("invalid", "user", 400);
+  for (const aclGroup of ["loginRequired", "warp"]) {
+    await add(aclGroup, "user", 400);
+    const {id} = await add(aclGroup);
+    await add(aclGroup, "ip", 409);
+    assert.equal(await canStart(visitor), false);
+    assert.equal(await canStart(signedIn), true);
+    assert.equal((await page(title, visitor)).canEdit, false);
+    assert.equal((await page(title, signedIn)).canEdit, true);
+    await save(title, visitor, "제한", 403);
+    await save(title, signedIn, aclGroup + " 회원");
+    assert.equal((await page(title, visitor)).canRequest, true);
+    const publicLog = await api("special-pages?type=blocked&status=active", visitor);
+    assert.equal(publicLog.items.find(item => item.id === id).aclGroup, aclGroup);
+    assert.ok(!JSON.stringify(publicLog).includes(ip));
+    await release(id);
+    assert.equal((await page(title, visitor)).canEdit, true);
+  }
+  const limited = await add("requestBlocked", "user");
+  await save(title, writer, "일반 편집 가능");
+  await propose(writer, 403);
+  assert.equal((await page(title, writer)).canRequest, false);
+  const warning = await add("warning", "user");
+  await release(limited.id);
+  await propose(writer, 403);
+  await save(title, writer, "경고 중", 403);
+  assert.equal(await canStart(writer), false);
+  assert.equal((await api("me",writer)).blocked, false);
+  db.prepare("UPDATE wiki_blocks SET expires_at = '2001-01-01' WHERE id = ?").run(warning.id);
+  await propose(writer, 201);
+  await save(title, writer, "경고 만료");
+  const full = await add("blocked", "user");
+  await propose(writer, 403);
+  assert.equal((await page(title, writer)).canRequest, false);
+  await release(full.id);
+  // Ordinary namespace rules must never delegate to themselves.
+  const base = acl(title, "edit", "namespace");
+  await base.put([rule("everyone", "document")], (await base.get()).version, admin, 400);
 }
 
 async function permissions({api, acl, save, create, page, writer, other}) {
@@ -169,7 +345,11 @@ async function permissions({api, acl, save, create, page, writer, other}) {
   await save(title, writer, "문서 허용");
   await save(title, other, "문서 미일치", 403);
   await save(sibling, guest, "이름공간 거부", 403);
+  const help = acl("도움말:연습장", "edit", "namespace");
+  await save("도움말:연습장", guest, "일반 이름공간 상속", 403);
+  await help.set([allow]);
   await save("도움말:연습장", guest, "다른 이름공간");
+  await help.set([]);
   await doc.set([allow]);
   await save(title, guest, "문서 예외");
   await doc.set([]);

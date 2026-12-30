@@ -1,3 +1,4 @@
+import { aclGroupLabels } from "./worker/src/acl-defaults.js";
 import { FRONT_PAGE, wikiShortcuts } from "./worker/src/front-page.js";
 import { applySpellingChanges, inspectSpelling } from "./worker/src/spelling-bot.js";
 import hljs from "highlight.js";
@@ -697,7 +698,7 @@ async function getRenderedDocument(title){
  if(renderedDocumentPending.has(key))return renderedDocumentPending.get(key);
  const pending=api("/api/render?title="+encodeURIComponent(key),{cache:"no-store"}).then(data=>{
   if (renderedDocumentPending.get(key) !== pending) return data;
-  if (!data.page?.aclRestricted) renderedDocumentCache.set(key,{value:data,expiresAt:Date.now()+45000});
+  if (data.page && !data.page.aclRestricted) renderedDocumentCache.set(key,{value:data,expiresAt:Date.now()+45000});
   while(renderedDocumentCache.size>120){
    const oldest=renderedDocumentCache.keys().next().value;
    if(oldest)renderedDocumentCache.delete(oldest);else break;
@@ -2139,9 +2140,10 @@ const aclPermissions = {
 const aclConditions = {
   everyone:"아무나", member:"로그인된 사용자", anonymous:"비로그인 사용자", admin:"관리자",
   self:"문서 제목과 사용자 이름이 일치", member15:"가입한 지 15일 지난 사용자",
-  user:"사용자", ip:"IP", geoip:"geoip", blocked:"aclgroup:차단된 사용자"
+  user:"사용자", ip:"IP", geoip:"geoip",
+  ...Object.fromEntries(Object.entries(aclGroupLabels).map(([key, label]) => [key, "aclgroup:" + label]))
 };
-const aclActions = {allow:"허용", deny:"거부", namespace:"이름공간ACL 실행"};
+const aclActions = {allow:"허용", deny:"거부", namespace:"이름공간ACL 실행", document:"문서 ACL 실행"};
 function aclRoute(title, scope = "document", permission = "") {
   return "/acl/" + encodeURIComponent(title) + "#" + scope + (permission ? "." + permission : "");
 }
@@ -2161,7 +2163,7 @@ function aclConditionText(rule, canManage) {
   const value = rule.condition === "ip" && !canManage ? "비공개" : rule.value;
   return aclConditions[rule.condition] + (value ? ":" + value : "") + (rule.negated ? " (불일치)" : "");
 }
-function aclForm(panel, scope, managed, save) {
+function aclForm(panel, {scope, namespace}, managed, save) {
   const form = addText(panel, "form", "");
   form.className = "acl-form";
   const mode = addText(form, "strong", "");
@@ -2178,7 +2180,10 @@ function aclForm(panel, scope, managed, save) {
   const condition = control("조건", "condition", aclConditions);
   const value = control("대상", "value");
   const match = control("적용 대상", "match", {include:"조건 일치", exclude:"조건 불일치"});
-  const action = control("동작", "action", scope === "document" ? aclActions : {allow:"허용",deny:"거부"});
+  const actions = {allow:aclActions.allow, deny:aclActions.deny};
+  if (scope === "document") actions.namespace = aclActions.namespace;
+  else if (namespace !== "문서") actions.document = aclActions.document;
+  const action = control("동작", "action", actions);
   const duration = control("만료", "duration", {0:"영구", 3600:"1시간", 86400:"1일", 259200:"3일", 604800:"7일", 2592000:"30일", custom:"직접 지정"});
   const end = control("만료 시각", "expiry", null, "datetime-local");
   end.step = "1";
@@ -2395,7 +2400,10 @@ function renderAclRules(article, data, notice = "") {
     row.insertCell().textContent = aclConditionText(rule, canManage);
     const action = row.insertCell();
     if (rule.action === "namespace") aclLink(action, title, "namespace", permission, aclActions.namespace);
-    else action.textContent = aclActions[rule.action];
+    else if (rule.action === "document") {
+      aclLink(action, "문서:document", "namespace", permission, "문서");
+      action.append(" ACL 실행");
+    } else action.textContent = aclActions[rule.action];
     const expiry = row.insertCell();
     if (rule.expiresAt) addText(expiry, "time", discussionDate(rule.expiresAt)).dateTime = rule.expiresAt;
     else expiry.textContent = "영구";
@@ -2434,7 +2442,7 @@ function renderAclRules(article, data, notice = "") {
   if (!canManage) return;
   const admin = addText(article, "div", "");
   admin.className = "acl-admin";
-  const editor = aclForm(admin, scope, managed, save);
+  const editor = aclForm(admin, data, managed, save);
   admin.append(status);
   aclChangeLog(admin, data);
 }
@@ -2454,11 +2462,6 @@ function showAcl(article, data, notice = "") {
   edit.onclick = event => {
     event.preventDefault();
     if (!data.canRead) return openPage(title);
-    if (!data.canEdit) {
-      if (!data.canRequest) return showNoPermission(title);
-      currentProtection = {level:data.fixedProtection, reason:data.protectionReason};
-      return startEditRequest(title);
-    }
     editLatestDocument(title, edit, article.querySelector(".acl-heading"));
   };
   tool("역사", "acl-history", historyRoute(title));
@@ -3358,9 +3361,15 @@ function blockDuration(seconds) {
   const [size, unit] = units.find(([size]) => seconds % size === 0) || [1, "초"];
   return (seconds / size).toLocaleString("ko-KR") + unit;
 }
+function blockGroupName(group) {
+  return group && group !== "blocked" ? aclGroupLabels[group] : "전체 차단";
+}
+function blockGroupRequiresIp(group) {
+  return group === "loginRequired" || group === "warp";
+}
 function buildBlockForm(host, trigger, item, refresh) {
   const release = Boolean(item);
-  const action = release ? "차단 해제" : "차단";
+  const action = release ? blockGroupName(item.aclGroup) + " 해제" : "차단";
   const form = addText(host, "form", "");
   form.className = "block-admin";
   form.hidden = true;
@@ -3368,11 +3377,28 @@ function buildBlockForm(host, trigger, item, refresh) {
   form.setAttribute("aria-label", action);
   trigger.setAttribute("aria-controls", form.id);
   trigger.setAttribute("aria-expanded", "false");
-  let type, target, amount, unit;
+  let aclGroup, type, target, amount, unit, updateGroup;
   const duration = () => unit.value ? amount.valueAsNumber * Number(unit.value) : null;
   if (release) {
-    addText(form, "strong", item.target + " 차단 해제");
+    addText(form, "strong", item.target + " · " + action);
   } else {
+    const groupRow = addText(form, "div", "");
+    groupRow.className = "block-group";
+    addText(groupRow, "label", "ACL 그룹").htmlFor = "block-acl-group";
+    aclGroup = blockSelect(groupRow, "ACL 그룹", "aclGroup",
+      Object.keys(aclGroupLabels).map(key => [key, blockGroupName(key)]), "blocked");
+    aclGroup.id = "block-acl-group";
+    const hint = addText(groupRow, "small", "");
+    hint.id = "block-group-help";
+    hint.setAttribute("aria-live", "polite");
+    aclGroup.setAttribute("aria-describedby", hint.id);
+    const descriptions = {
+      blocked: "‘" + aclGroupLabels.blocked + "’ 그룹에 등록해 편집·토론·편집 요청 등 기여 전반을 제한합니다.",
+      warning: "기본 ACL에서 편집, 토론 생성과 댓글, 편집 요청을 제한합니다.",
+      loginRequired: "IP만 등록할 수 있습니다. 기본 ACL에서 편집과 토론에 로그인이 필요합니다.",
+      warp: "IP만 등록할 수 있습니다. 기본 ACL에서 등록한 WARP 주소의 비로그인 편집과 토론을 제한합니다.",
+      requestBlocked: "기본 ACL에서 편집 요청을 제한합니다."
+    };
     const group = addText(form, "div", "");
     group.className = "block-fields";
     type = blockSelect(group, "대상 유형", "targetType", [["user", "사용자"], ["ip", "IP"]]);
@@ -3380,16 +3406,30 @@ function buildBlockForm(host, trigger, item, refresh) {
     target.type = "text";
     target.name = "target";
     target.required = true;
-    target.maxLength = 20;
     target.autocomplete = "off";
-    target.placeholder = "사용자 이름";
     target.setAttribute("aria-label", "차단 대상");
-    type.onchange = () => {
+    function updateTarget() {
       target.placeholder = type.value === "ip" ? "IPv4 또는 IPv6 주소" : "사용자 이름";
       target.maxLength = type.value === "ip" ? 45 : 20;
       target.value = "";
+    }
+    type.onchange = () => {
+      updateTarget();
       target.focus();
     };
+    updateGroup = () => {
+      hint.textContent = descriptions[aclGroup.value];
+      submit.textContent = aclGroup.value === "blocked" ? "차단" : "등록";
+      reason.placeholder = submit.textContent + " 사유 (최대 300자)";
+      reason.setAttribute("aria-label", submit.textContent + " 사유");
+      type.disabled = blockGroupRequiresIp(aclGroup.value);
+      if (type.disabled && type.value !== "ip") {
+        type.value = "ip";
+        updateTarget();
+      }
+    };
+    aclGroup.onchange = updateGroup;
+    updateTarget();
     const period = addText(form, "div", "");
     period.className = "block-period";
     addText(period, "label", "차단 기간").htmlFor = "block-amount";
@@ -3431,6 +3471,7 @@ function buildBlockForm(host, trigger, item, refresh) {
   const submit = addText(actions, "button", action);
   submit.type = "submit";
   submit.className = release ? "block-primary" : "block-danger";
+  if (!release) updateGroup();
   trigger.onclick = () => {
     form.hidden = !form.hidden;
     trigger.setAttribute("aria-expanded", String(!form.hidden));
@@ -3439,7 +3480,10 @@ function buildBlockForm(host, trigger, item, refresh) {
   };
   cancel.onclick = () => {
     form.reset();
-    if (type) type.onchange();
+    if (type) {
+      updateGroup();
+      type.onchange();
+    }
     status.textContent = "";
     trigger.click();
   };
@@ -3452,16 +3496,22 @@ function buildBlockForm(host, trigger, item, refresh) {
       (!name ? target : reason).focus();
       return;
     }
-    const payload = release ? {id: item.id} : {targetType: type.value, target: name, durationSeconds: duration()};
+    if (!release && blockGroupRequiresIp(aclGroup.value) && type.value !== "ip") {
+      status.textContent = "이 그룹에는 IP만 등록할 수 있습니다.";
+      return;
+    }
+    const payload = release ? {id: item.id} : {aclGroup: aclGroup.value, targetType: type.value, target: name, durationSeconds: duration()};
     payload.reason = reason.value.trim();
-    const description = release ? "차단을 해제" : blockDuration(payload.durationSeconds) + " 차단";
-    if (!window.confirm("‘" + name + "’ " + description + "하시겠습니까?\n" + payload.reason)) return;
+    const groupName = blockGroupName(release ? item.aclGroup : payload.aclGroup);
+    const description = release ? "그룹에서 해제" : "그룹에 등록";
+    const period = release ? "" : "\n기간 · " + blockDuration(payload.durationSeconds);
+    if (!window.confirm(groupName + " " + description + "하시겠습니까?\n대상 · " + name + period + "\n사유 · " + payload.reason)) return;
     submit.disabled = cancel.disabled = trigger.disabled = true;
     status.textContent = "처리 중…";
     try {
       const result = await api("/api/blocks", {method: release ? "DELETE" : "POST", body: JSON.stringify(payload)});
       if (!result.ok) throw new Error("처리 결과를 확인하지 못했습니다. 목록을 새로 고쳐 주세요.");
-      refresh(action + " 처리가 완료되었습니다.");
+      refresh(groupName + (release ? " 그룹에서 해제했습니다." : " 그룹에 등록했습니다."));
     } catch (error) {
       submit.disabled = cancel.disabled = trigger.disabled = false;
       status.textContent = error.message;
@@ -3470,12 +3520,13 @@ function buildBlockForm(host, trigger, item, refresh) {
 }
 function blockRecordText(item) {
   const target = item.publicTarget ?? (item.targetType === "ip" ? "IP" : item.target);
-  const parts = ["차단 #" + item.id, target, item.createdBy + " · " + discussionDate(item.createdAt),
+  const parts = ["차단 #" + item.id, blockGroupName(item.aclGroup), target, item.createdBy + " · " + discussionDate(item.createdAt),
     item.expiresAt ? discussionDate(item.expiresAt) + " 만료" : "무기한", item.publicReason];
   if (item.status === "unblocked") parts.push(item.unblockedBy + " · " + discussionDate(item.unblockedAt) + " 해제", item.publicUnblockReason);
   return parts.filter(Boolean).join(" | ");
 }
 function appendBlockRecord(list, item, admin, refresh, status) {
+  const groupName = blockGroupName(item.aclGroup);
   const released = item.status === "unblocked";
   const active = item.status === "active";
   const row = addText(list, "li", "");
@@ -3492,8 +3543,8 @@ function appendBlockRecord(list, item, admin, refresh, status) {
   target.href = "#/special/blocked?" + new URLSearchParams({field:"target", q:item.publicTarget || item.target});
   line.append(item.targetType === "ip" ? " IP를 " : " 사용자를 ");
   const duration = item.expiresAt ? Math.round((Date.parse(item.expiresAt) - Date.parse(item.createdAt)) / 1000) : null;
-  addText(line, "strong", released ? "차단 해제" : blockDuration(duration) + " 차단");
-  line.append("함 ");
+  addText(line, "strong", groupName);
+  line.append(released ? " 그룹에서 해제함 " : " 그룹에 등록함 (" + blockDuration(duration) + ") ");
   addText(line, "span", "#" + item.id).className = "block-number";
   const meta = addText(body, "div", "");
   meta.className = "block-meta";
@@ -3502,7 +3553,7 @@ function appendBlockRecord(list, item, admin, refresh, status) {
   meta.append(" (" + (released ? item.unblockReason : item.reason) + ")");
   if (released) {
     const details = addText(body, "details", "");
-    addText(details, "summary", "차단 기록 보기");
+    addText(details, "summary", groupName + " 등록 기록 보기");
     addText(details, "div", item.createdBy + " · " + discussionDate(item.createdAt) + " · " + blockDuration(duration) + " (" + item.reason + ")");
   } else if (item.expiresAt) {
     meta.append(" · ");
@@ -3514,18 +3565,18 @@ function appendBlockRecord(list, item, admin, refresh, status) {
   copy.type = "button";
   copy.className = "block-copy";
   copy.append(createAonUiIcon("copy"));
-  copy.title = "차단 내역 #" + item.id + " 형식화된 복사";
+  copy.title = groupName + " 내역 #" + item.id + " 형식화된 복사";
   copy.setAttribute("aria-label", copy.title);
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(blockRecordText(item));
-      status.textContent = "차단 내역 #" + item.id + "을 복사했습니다.";
+      status.textContent = groupName + " 내역 #" + item.id + "을 복사했습니다.";
     } catch { status.textContent = "복사할 내역을 선택한 후 복사하세요."; }
   };
   if (admin && active) {
     const release = addText(controls, "button", "해제");
     release.type = "button";
-    release.setAttribute("aria-label", item.target + " 차단 해제");
+    release.setAttribute("aria-label", item.target + " " + groupName + " 해제");
     buildBlockForm(row, release, item, refresh);
   }
 }
@@ -4225,7 +4276,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
    currentContent="";currentProtection={level:"none",reason:""};currentOfficial=false;currentCanEdit=null;
    $("protection-status").hidden=true;$("protection-notice").hidden=true;$("protection-notice").replaceChildren();$("page-protection").hidden=true;$("official-document").hidden=true;
    $("message").replaceChildren();
-   await showMissingDocument(title, data.deleted === true, requestId);
+   await showMissingDocument(title, data.deleted === true, requestId, data.canCreate !== false);
    return;
   }
   if(data.page.title&&data.page.title!==title){history.replaceState(null,"",routeFor(data.page.title,anchor));return loadPage(data.page.title,false,anchor)}
@@ -4958,8 +5009,9 @@ function appendAclNotice(parent, title) {
   aclLink(parent, title, "document", "edit", "ACL 탭");
   parent.append("을 확인하시기 바랍니다.");
 }
-function showNoPermission(title) {
-  requestDialog("편집", "ACL 확인", body => addText(body, "p", "이 문서는 편집 및 편집 요청 권한이 제한되어 있습니다."), () => {
+function showNoPermission(title, missing = false) {
+  requestDialog("편집", "ACL 확인", body => addText(body, "p", missing ?
+    "이 문서를 만들 권한이 없습니다." : "이 문서는 편집 및 편집 요청 권한이 제한되어 있습니다."), () => {
     history.pushState(null, "", aclRoute(title));
     return loadAclPage(title);
   });
@@ -4985,6 +5037,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
     try {
       const latest = await api("/api/page?title=" + encodeURIComponent(editorOriginalTitle) + "&revision=1");
       if (navigationId !== pageNavigationSequence) return;
+      if (!latest.page && latest.canCreate === false) return showNoPermission(title, true);
       if (latest.page && typeof latest.page.content === "string") {
         editorBaseUpdatedAt = latest.page.updated_at || "";
         revisionId = latest.page.revisionId;
@@ -6373,7 +6426,7 @@ function showDirectSearchResult(query, namespace, title) {
   const create = $("search-create-page");
   create.hidden = false;
   setAonIconLabel(create, "file-pen-line", "‘" + candidate + "’ 문서 만들기");
-  create.onclick = () => editPage("", "", {initialTitle: candidate});
+  create.onclick = () => editLatestDocument(candidate, create, prompt);
 }
 
 function renderSearchPages(query, scope, namespace, current, total) {
@@ -6936,17 +6989,21 @@ async function editLatestDocument(title, button, status) {
   const requestId = pageNavigationSequence;
   button.disabled = true;
   try {
-    const {page} = await api("/api/page?title=" + encodeURIComponent(title));
+    const {page, canCreate} = await api("/api/page?title=" + encodeURIComponent(title));
     if (requestId !== pageNavigationSequence) return;
-    if (!page) return editPage("", "", {initialTitle: title});
-    if (page.canEdit === false) startEditRequest(title);
-    else await editPage(title, page.content);
+    if (!page) return canCreate === false ? showNoPermission(title, true) : editPage("", "", {initialTitle:title});
+    if (page.canEdit === false) {
+      if (page.canRequest === false) return showNoPermission(title);
+      currentProtection = {level:page.protectionLevel || "none", reason:page.protectionReason || ""};
+      return startEditRequest(title);
+    }
+    await editPage(title, page.content);
   } catch (error) {
     if (requestId === pageNavigationSequence) status.textContent = error.message;
   } finally { button.disabled = false; }
 }
 
-async function showMissingDocument(title, deleted, requestId) {
+async function showMissingDocument(title, deleted, requestId, canCreate) {
   if (title === LICENSE_TITLE) {
     history.replaceState(null, "", "#/special/license");
     return loadSpecialPage("license", false);
@@ -6957,17 +7014,24 @@ async function showMissingDocument(title, deleted, requestId) {
   if (deleted) {
     notice.classList.add("deleted-notice");
     addText(notice, "p", "해당 문서를 찾을 수 없습니다.");
-    notice.append(makeHistoryButton("[새 문서 만들기]", create, null, "missing-page-create"));
+    if (canCreate) notice.append(makeHistoryButton("[새 문서 만들기]", create, null, "missing-page-create"));
     setAonIconLabel($("edit"), "doc-edit", "편집");
   } else {
     addText(notice, "strong", "아직 작성되지 않은 문서입니다.");
-    addText(notice, "p", "이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.");
-    notice.append(makeHistoryButton("새 문서 만들기", create, "plus", "primary-button missing-page-create"));
-    setAonIconLabel($("edit"), "plus", "새 문서 만들기");
+    if (canCreate) {
+      addText(notice, "p", "이 문서를 직접 만들 수 있습니다. 비로그인 편집은 IP로 기록됩니다.");
+      notice.append(makeHistoryButton("새 문서 만들기", create, "plus", "primary-button missing-page-create"));
+      setAonIconLabel($("edit"), "plus", "새 문서 만들기");
+    }
+  }
+  if (!canCreate) {
+    const hint = addText(notice, "p", "이 문서를 만들 권한이 없습니다. ");
+    aclLink(hint, title, "document", "edit", "ACL 확인");
+    setAonIconLabel($("edit"), "lock-keyhole", "편집");
   }
   $("message").replaceChildren(notice);
   $("edit").classList.remove("edit-request-button");
-  $("edit").onclick = create;
+  $("edit").onclick = canCreate ? create : () => showNoPermission(title, true);
   $("upload").hidden = $("delete-page").hidden = true;
   $("backlinks-tab").hidden = $("history-tab").hidden = $("discussion-tab").hidden = !deleted;
   if (!deleted) return;

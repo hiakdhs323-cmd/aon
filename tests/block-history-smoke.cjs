@@ -27,11 +27,12 @@ async function test() {
   const ip = "192.0.2.183", adminIP = "198.51.100.7";
   const admin = {"X-AonWiki-Admin-Token": env.ADMIN_TOKEN, "CF-Connecting-IP": adminIP};
   const guest = {"CF-Connecting-IP": ip};
-  async function api(path, {method = "GET", headers = guest, body, status = 200} = {}) {
+  async function api(path, {method = "GET", headers = guest, body, status = 200, country} = {}) {
     const request = new Request("https://wiki.example/api/" + path, {
       method, headers: {"X-AonWiki-Request": "1", "Content-Type": "application/json", ...headers},
       body: body === undefined ? undefined : JSON.stringify(body)
     });
+    if (country) Object.defineProperty(request, "cf", {value: {country}});
     const res = await worker.fetch(request, env);
     const data = await res.json();
     assert.equal(res.status, status, method + " " + path + " " + JSON.stringify(data));
@@ -145,7 +146,7 @@ async function test() {
   assert.equal(privateIP.reason, ipBlock.reason);
   await release(publicIP.id, "정리 " + ip);
   assert.equal((await history({field: "reason", q: "정리"})).total, 1);
-  await api("discussions", {method: "POST", status: 201, body: {title: "토론", body: "내용"}});
+  await api("discussions", {method: "POST", country: "KR", status: 201, body: {title: "토론", body: "내용"}});
 
   const ipv6 = "2001:db8::202";
   await block({...ipBlock, target: "2001:0DB8:0000::0202", durationSeconds: 60, reason: "검토 " + ipv6});
@@ -157,7 +158,7 @@ async function test() {
     assert.ok(!visible.includes(sensitive), sensitive);
   }
   db.prepare("UPDATE wiki_blocks SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(active6.id);
-  await api("page", {method: "PUT", headers: {"CF-Connecting-IP": ipv6}, body: {...edit, createOnly: false}});
+  await api("page", {method: "PUT", country: "KR", headers: {"CF-Connecting-IP": ipv6}, body: {...edit, createOnly: false}});
   assert.equal((await history({status: "active"})).total, 0);
   assert.equal((await history({status: "ended"})).items[0].status, "expired");
   await release(active6.id, "만료 후 해제", 409);
