@@ -216,9 +216,11 @@ function mapPlainText(source, transform) {
   const n = text.length;
   const parts = [];
   const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)[^\s<>{}\[\]|\x60"']+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
+  const bareUrl = /(?<![\p{L}\d_.-])(?:[\p{L}\d-]+\.)+[a-z]{2,}(?::\d+)?[/?#][^\s<>{}\[\]|\x60"']*/iuy;
   const directive = /#(?:redirect|넘겨주기|리다이렉트)(?=\s|$)/iy;
   const tag = /<(\/?)(code|pre|nowiki|syntaxhighlight|source|script|style|math|textarea|kbd|samp|tt)(?=[\s/>])/ig;
   const syntax = /(?:'{2,}|__|~~|--|\^\^|,,|[|=*>\r\n\]]+|&(?:#\d+|#x[\da-f]+|[a-z]+);)/iy;
+  const quotes = /* @__PURE__ */ new Map([['"', '"'], ["'", "'"], ["\u201C", "\u201D"], ["\u2018", "\u2019"], ["\u300C", "\u300D"], ["\u300E", "\u300F"]]);
   function delimited(i, open, close) {
     let depth = 1;
     i += open.length;
@@ -288,6 +290,14 @@ function mapPlainText(source, transform) {
     if (text.startsWith("{{{", i)) return delimited(i, "{{{", "}}}");
     if (text.startsWith("{{", i)) return delimited(i, "{{", "}}");
     if (brackets) return i;
+    if (quotes.has(c) && !(c === "'" && (text[i + 1] === "'" || /[a-z]/i.test(text[i - 1] || "")))) {
+      const close = quotes.get(c);
+      for (i++; i < n && text[i] !== "\n" && text[i] !== "\r"; i++) {
+        if (text[i] === close) return i + 1;
+        if (text[i] === "\\") i++;
+      }
+      return Math.min(i, n);
+    }
     if (c === "@") return delimited(i, "@", "@");
     if (c === "#") {
       directive.lastIndex = i;
@@ -297,7 +307,9 @@ function mapPlainText(source, transform) {
       }
     }
     address.lastIndex = i;
-    return address.test(text) ? address.lastIndex : i;
+    if (address.test(text)) return address.lastIndex;
+    bareUrl.lastIndex = i;
+    return bareUrl.test(text) ? bareUrl.lastIndex : i;
   }
   function prose(start2, end) {
     if (end <= start2) return;
@@ -333,82 +345,279 @@ function mapPlainText(source, transform) {
 
 // worker/src/spelling-bot.js
 var SPELLING_BOT = "\uB9DE\uCDA4\uBC95 \uBD07";
-var replacements = /* @__PURE__ */ new Map([
-  ["\uBA87\uC77C", "\uBA70\uCE60"],
-  ["\uC624\uB7AB\uB9CC", "\uC624\uB79C\uB9CC"],
-  ["\uC5ED\uD65C", "\uC5ED\uD560"],
-  ["\uC660\uB9CC", "\uC6EC\uB9CC"],
-  ["\uC6EC\uC9C0", "\uC660\uC9C0"],
-  ["\uC5B4\uC758\uC5C6", "\uC5B4\uC774\uC5C6"],
-  ["\uD76C\uC548", "\uD76C\uD55C"],
-  ["\uAF3C\uAF3C\uC774", "\uAF3C\uAF3C\uD788"],
-  ["\uC77C\uC77C\uD788", "\uC77C\uC77C\uC774"],
-  ["\uB42C", "\uB410"],
-  ["\uB418\uC694", "\uB3FC\uC694"],
-  ["\uBD48\uC694", "\uBD2C\uC694"],
-  ["\uBD50\uAED8\uC694", "\uBD50\uAC8C\uC694"],
-  ["\uC544\uB2C8\uC608\uC694", "\uC544\uB2C8\uC5D0\uC694"],
-  ["\uC544\uB2C8\uC600", "\uC544\uB2C8\uC5C8"],
-  ["\uBB50\uC5D0\uC694", "\uBB50\uC608\uC694"],
-  ["\uC548\uB418\uC694", "\uC548 \uB3FC\uC694"],
-  ["\uC54A\uB418\uC694", "\uC548 \uB3FC\uC694"],
-  ["\uC54A\uB3FC\uC694", "\uC548 \uB3FC\uC694"],
-  ["\uD560\uAED8", "\uD560\uAC8C"],
-  ["\uAC08\uAED8", "\uAC08\uAC8C"],
-  ["\uBCFC\uAED8", "\uBCFC\uAC8C"],
-  ["\uC904\uAED8", "\uC904\uAC8C"],
-  ["\uD560\uAC70\uC5D0\uC694", "\uD560 \uAC70\uC608\uC694"],
-  ["\uB420\uAC70\uC5D0\uC694", "\uB420 \uAC70\uC608\uC694"],
-  ["\uAC08\uAC70\uC5D0\uC694", "\uAC08 \uAC70\uC608\uC694"],
-  ["\uAC70\uC5D0\uC694", "\uAC70\uC608\uC694"],
-  ["\uB2EC\uAED8", "\uB2EC\uAC8C"],
-  ["\uC4F8\uAED8", "\uC4F8\uAC8C"],
-  ["\uB40D\uB2C8\uB2E4", "\uB429\uB2C8\uB2E4"],
-  ["\uB404", "\uB420"],
-  ["\uB400", "\uB41C"],
-  ["\uC54A\uB429\uB2C8\uB2E4", "\uC548 \uB429\uB2C8\uB2E4"],
-  ["\uC54A\uB41C\uB2E4", "\uC548 \uB41C\uB2E4"],
-  ["\uC54A\uB3FC", "\uC548 \uB3FC"],
-  ["\uC5B4\uB5BB\uD558", "\uC5B4\uB5A1\uD558"],
-  ["\uB3C4\uB370\uCCB4", "\uB3C4\uB300\uCCB4"],
-  ["\uACF0\uACF0\uD788", "\uACF0\uACF0\uC774"],
-  ["\uAE68\uB057\uD788", "\uAE68\uB057\uC774"],
-  ["\uB404\uAC70\uC5D0\uC694", "\uB420 \uAC70\uC608\uC694"]
-]);
-var pattern = new RegExp([
-  /(?<![\p{L}\p{N}_])(?:몇일(?=$|[^\p{L}]|간|째|이|을|은|만|에|도|로|전|후|뒤|동안|부터|까지)|오랫만|역활|왠만(?=하|한|해|했|히)|어의없|희안(?=하|한|해|했|히)|어떻하(?=지|면|나|죠|겠|는|려고)|아니였)/u,
-  /(?<![\p{L}\p{N}_])(?:웬지|일일히|꼼꼼이|도데체|곰곰히|깨끗히|안되요|않되요|않돼요|않돼|않됩니다|않된다|아니예요|뭐에요|거에요)(?![\p{L}\p{N}_])/u,
-  /됬(?=$|[^\p{L}]|[다어습고지으던나네을는었길더냐잖겠듯기대음구소답군아])/u,
-  /(?:될|할|갈|됄)거에요(?![\p{L}\p{N}_])/u,
-  /(?:되요|뵈요|뵐께요|됍니다)(?![\p{L}\p{N}_])/u,
-  /(?:할|갈|볼|줄|쓸|달)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
-  /(?:할|될|됄|볼|갈|줄|쓸|둘|올|알|낼|만날|걸릴|나올|배울|얻을|고를|읽을|먹을|받을|찾을|만들|있을|없을)(?:수 ?| 수)(?:있|없)/u,
-  /됀(?=$|[^\p{L}]|다|지)|됄(?=$|[^\p{L}]|지|까|텐|거)/u
-].map((rule) => rule.source).join("|"), "gu");
-var mayNeedSpelling = new RegExp(pattern.source, "u");
-function keepLine(line) {
-  return /^\s*(?:=|>|#)/.test(line) || /["“”‘’「」『』]|(?<!')'(?!')/.test(line) || /(?:잘못된 표기|틀린 표현|오탈자|오타 예시|잘못된 표현)/.test(line);
+var wordStart = /(?<![\p{L}\p{N}_])/u.source;
+var wordEnd = /(?![\p{L}\p{N}_])/u.source;
+function words(entries, before = wordStart, after = wordEnd) {
+  const keys = Object.keys(entries).sort((a, b) => b.length - a.length);
+  return [new RegExp(before + "(?:" + keys.join("|") + ")" + after, "u"), (word) => entries[word]];
 }
-function correctSpelling(source, previous = null) {
-  if (source === previous || !mayNeedSpelling.test(source)) return null;
-  const unchanged = new Set(previous?.split(/\r?\n/));
-  let count = 0, end = -1, skip = false;
-  const content = mapPlainText(source, (text, start) => {
+var rules = [
+  words({
+    "\uC54A\uB418\uC694": "\uC548 \uB3FC\uC694",
+    "\uC548\uB418\uC694": "\uC548 \uB3FC\uC694",
+    "\uC54A\uB3FC\uC694": "\uC548 \uB3FC\uC694",
+    "\uC54A\uB3FC": "\uC548 \uB3FC",
+    "\uC54A\uB429\uB2C8\uB2E4": "\uC548 \uB429\uB2C8\uB2E4",
+    "\uC54A\uB41C\uB2E4": "\uC548 \uB41C\uB2E4",
+    "\uC54A\uB418": "\uC548 \uB3FC",
+    "\uC548\uB40D\uB2C8\uB2E4": "\uC548 \uB429\uB2C8\uB2E4",
+    "\uC544\uB2C8\uC608\uC694": "\uC544\uB2C8\uC5D0\uC694",
+    "\uBB50\uC5D0\uC694": "\uBB50\uC608\uC694",
+    "\uBB50\uC608\uC5EC": "\uBB50\uC608\uC694",
+    "\uAC70\uC5D0\uC694": "\uAC70\uC608\uC694",
+    "\uC660\uC77C": "\uC6EC\uC77C",
+    "\uC6EC\uC9C0": "\uC660\uC9C0",
+    "\uB3C4\uB370\uCCB4": "\uB3C4\uB300\uCCB4",
+    "\uB3C4\uB300\uCC44": "\uB3C4\uB300\uCCB4",
+    "\uACF0\uACF0\uD788": "\uACF0\uACF0\uC774",
+    "\uAF3C\uAF3C\uC774": "\uAF3C\uAF3C\uD788",
+    "\uC77C\uC77C\uD788": "\uC77C\uC77C\uC774",
+    "\uAE68\uB057\uD788": "\uAE68\uB057\uC774",
+    "\uC77C\uCC0C\uAE30": "\uC77C\uCC0D\uC774",
+    "\uC5B4\uB5A1\uAC8C": "\uC5B4\uB5BB\uAC8C",
+    "\uC5B4\uB5BB\uCF00": "\uC5B4\uB5BB\uAC8C",
+    "\uC624\uB79C\uB9CC\uC5D0\uC694": "\uC624\uB79C\uB9CC\uC774\uC5D0\uC694",
+    "\uC624\uB7AB\uB9CC\uC774\uC5D0\uC694": "\uC624\uB79C\uB9CC\uC774\uC5D0\uC694",
+    "\uC5B4\uCA0B\uB4E0": "\uC5B4\uCA0C\uB4E0",
+    "\uC5B4\uCA0B\uB358": "\uC5B4\uCA0C\uB4E0",
+    "\uC544\uBB4F\uB4E0": "\uC544\uBB34\uD2BC",
+    "\uD568\uBD80\uB7EC": "\uD568\uBD80\uB85C",
+    "\uC660\uB9CC\uD07C": "\uC6EC\uB9CC\uD07C",
+    "\uC54A\uB155\uD558\uC138\uC694": "\uC548\uB155\uD558\uC138\uC694",
+    "\uC548\uB155 \uD558\uC138\uC694": "\uC548\uB155\uD558\uC138\uC694",
+    "\uC548\uB155 \uD558\uC2ED\uB2C8\uAE4C": "\uC548\uB155\uD558\uC2ED\uB2C8\uAE4C",
+    "\uAC10\uC0AC \uD569\uB2C8\uB2E4": "\uAC10\uC0AC\uD569\uB2C8\uB2E4",
+    "\uC8C4\uC1A1 \uD569\uB2C8\uB2E4": "\uC8C4\uC1A1\uD569\uB2C8\uB2E4",
+    "\uAC10\uC0AC\uD568\uB2C8\uB2E4": "\uAC10\uC0AC\uD569\uB2C8\uB2E4",
+    "\uC8C4\uC1A1\uD568\uB2C8\uB2E4": "\uC8C4\uC1A1\uD569\uB2C8\uB2E4",
+    "\uAC10\uC0AC\uD569\uB2C8\uB514": "\uAC10\uC0AC\uD569\uB2C8\uB2E4",
+    "\uBC18\uAC11\uC2B4\uB2C8\uB2E4": "\uBC18\uAC11\uC2B5\uB2C8\uB2E4",
+    "\uC548\uB155\uD558\uC2ED\uB2C8\uAC00": "\uC548\uB155\uD558\uC2ED\uB2C8\uAE4C",
+    "\uBD5C\uC5B4\uC694": "\uBD40\uC5B4\uC694",
+    "\uBD5C\uC2B5\uB2C8\uB2E4": "\uBD40\uC2B5\uB2C8\uB2E4",
+    "\uC788\uC2B4\uB2C8\uB2E4": "\uC788\uC2B5\uB2C8\uB2E4",
+    "\uC5C6\uC2B4\uB2C8\uB2E4": "\uC5C6\uC2B5\uB2C8\uB2E4"
+  }),
+  // Nouns that can be followed by a particle and misspelled predicate stems.
+  words({
+    "\uBA87\uC77C\uC804": "\uBA70\uCE60 \uC804",
+    "\uBA87\uC77C\uD6C4": "\uBA70\uCE60 \uD6C4",
+    "\uBA87\uC77C\uB4A4": "\uBA70\uCE60 \uB4A4",
+    "\uBA87\uC77C\uB3D9\uC548": "\uBA70\uCE60 \uB3D9\uC548",
+    "\uBA70\uCE60\uC804": "\uBA70\uCE60 \uC804",
+    "\uBA70\uCE60\uD6C4": "\uBA70\uCE60 \uD6C4",
+    "\uBA70\uCE60\uB4A4": "\uBA70\uCE60 \uB4A4",
+    "\uBA70\uCE60\uB3D9\uC548": "\uBA70\uCE60 \uB3D9\uC548",
+    "\uBA87\uC77C": "\uBA70\uCE60",
+    "\uC624\uB7AB\uB9CC": "\uC624\uB79C\uB9CC",
+    "\uC624\uB79C\uB9CC\uC774\uC600": "\uC624\uB79C\uB9CC\uC774\uC5C8",
+    "\uC624\uB7AB\uB9CC\uC774\uC600": "\uC624\uB79C\uB9CC\uC774\uC5C8",
+    "\uC5ED\uD65C": "\uC5ED\uD560",
+    "\uB9DE\uCDA4\uBEE1": "\uB9DE\uCDA4\uBC95",
+    "\uB9DF\uCDA4\uBC95": "\uB9DE\uCDA4\uBC95",
+    "\uB9C8\uCDA4\uBC95": "\uB9DE\uCDA4\uBC95",
+    "\uB744\uC5EC\uC4F0\uAE30": "\uB744\uC5B4\uC4F0\uAE30",
+    "\uB6F0\uC5B4\uC4F0\uAE30": "\uB744\uC5B4\uC4F0\uAE30",
+    "\uB744\uC5B4 \uC4F0\uAE30": "\uB744\uC5B4\uC4F0\uAE30",
+    "\uC5B4\uC758\uC5C6": "\uC5B4\uC774\uC5C6",
+    "\uC5B4\uC758 \uC5C6": "\uC5B4\uC774\uC5C6",
+    "\uC5B4\uB5BB\uD558": "\uC5B4\uB5A1\uD558",
+    "\uC5B4\uB5BB\uD588": "\uC5B4\uB5A1\uD588",
+    "\uC544\uB2C8\uC600": "\uC544\uB2C8\uC5C8",
+    "\uC5B4\uC9DC\uD53C": "\uC5B4\uCC28\uD53C",
+    "\uC5B4\uB290\uC138": "\uC5B4\uB290\uC0C8",
+    "\uBA87\uB144": "\uBA87 \uB144",
+    "\uBA87\uC2DC\uAC04": "\uBA87 \uC2DC\uAC04",
+    "\uBA87\uAC1C\uC6D4": "\uBA87 \uAC1C\uC6D4",
+    "\uC5B4\uC81C\uBC24": "\uC5B4\uC82F\uBC24"
+  }, wordStart, ""),
+  words({ "\uD76C\uC548": "\uD76C\uD55C", "\uC660\uB9CC": "\uC6EC\uB9CC" }, wordStart, "(?=\uD558|\uD55C|\uD574|\uD588|\uD788|\uD568|\uD560)"),
+  words({ "\uC660\uC77C": "\uC6EC\uC77C" }, wordStart, "(?=\uC774|\uC778|\uB85C|\uC77C|\uC785)"),
+  words({ "\uC5B4\uB5BB\uD574": "\uC5B4\uB5A1\uD574" }, wordStart, "(?=\uC694?(?:$|[.!?\u2026]))"),
+  words({ "\uC5B4\uB5BB\uD574": "\uC5B4\uB5BB\uAC8C" }, wordStart, "(?= (?:\uD558|\uD55C|\uD574|\uD560|\uB418|\uB41C|\uC4F0|\uC77D|\uB9CC\uB4E4|\uBCF4))"),
+  words({ "\uC5B4\uB5BB\uAC8C": "\uC5B4\uB5BB\uAC8C " }, wordStart, "(?=[\uD558\uD574\uD560\uD588\uB418\uB41C\uB3FC\uB429])"),
+  words({ "\uD574\uC57C": "\uD574\uC57C " }, "", "(?=[\uB418\uB420\uB404\uB3FC\uB429\uD569\uD558\uD560\uD574])"),
+  words({ "\uC54A\uB418": "\uC548 \uB418", "\uC54A\uB3FC": "\uC548 \uB3FC", "\uC54A\uB42C": "\uC548 \uB410", "\uC54A\uB410": "\uC548 \uB410" }, wordStart, "(?=\uBA74|\uB294|\uB2E4|\uC9C0|\uC5B4|\uB098|\uACA0|\uACE0|\uC11C|\uC5C8|\uC2B5|\uB124|\uAC8C|\uB358)"),
+  // In a prohibition "안" is an adverb. Leave lexical 안되다 alone elsewhere.
+  [
+    /(?<=(?:면|서는) )안(?:돼요?|되요|됩니다|된다|되죠|되나요|되겠|될|되면|되는|되지|됨|됍니다)/u,
+    (word) => "\uC548 " + word.slice(1).replace("\uB418\uC694", "\uB3FC\uC694").replace("\uB40D", "\uB429")
+  ],
+  // Leave the following predicate in the stream for chains like 할수있는것.
+  [
+    /(?:[할될갈볼줄쓸둘올알낼팔살쉴설놀]|됄|[가-힣]을|만날|걸릴|나올|배울|고를|만들|보낼|바꿀|나갈|지킬|느낄|끝낼|다룰|가질|도울|버릴)(?:수(?:도)? ?| 수(?:도)?)(?=[있없])/u,
+    (word) => word.replace(/^됄/, "\uB420").replace(/ ?수(도)? ?$/, " \uC218$1 ")
+  ],
+  [
+    /(?:[할될갈볼줄쓸올알낼살]|됄|[가-힣]을|만날|나올|걸릴|만들) ?(?:거에요|꺼예요|꺼에요|거예요|거야|거죠|거다|겁니다|꺼야|꺼다|꺼죠|꺼라)(?![\p{L}\p{N}_])/u,
+    (word) => word.replace(/^됄/, "\uB420").replace(/ ?(?:거에요|꺼예요|꺼에요|거예요)$/, " \uAC70\uC608\uC694").replace(/ ?[꺼거](야|죠|다|라)$/, " \uAC70$1").replace(/ ?겁니다$/, " \uAC81\uB2C8\uB2E4")
+  ],
+  [
+    /(?:[할될갈볼줄쓸올알낼살한된본]|되는|하는|있는|없는|같은|[가-힣]을|만날|만들) ?것 ?같(?=은|아|다|습|이|았|고|지|네|군)/u,
+    (word) => word.replace(/ ?것 ?같$/, " \uAC83 \uAC19")
+  ],
+  [
+    /(?:[할될갈볼줄쓸올알낼살한된본]|되는|하는|있는|없는|같은|[가-힣]을|만날|만들)것(?=$|[^\p{L}]|이|을|은|도|만|과|으|에|처|보|입|인|들)/u,
+    (word) => word.slice(0, -1) + " \uAC83"
+  ],
+  [
+    /(?:[할될갈볼쓸올살]|이럴|그럴|저럴|했을|있을|없을|먹을|읽을|받을|썼을|만날|만들)때(?=$|[^\p{L}]|는|도|만|가|에|부|까|마|를)/u,
+    (word) => word.slice(0, -1) + " \uB54C"
+  ],
+  [
+    /(?:하는|되는|있는|없는|수정|작업|작성|편집|진행|검토|준비)중(?=$|[^\p{L}]|입|이|인|에)/u,
+    (word) => word.slice(0, -1) + " \uC911"
+  ],
+  [/(?<=[가-힣]) (?:입니다|입니까|이었다|이었습니다|이에요)(?![\p{L}\p{N}_])/u, (word) => word.trimStart()],
+  words(
+    {
+      "\uD2C0\uB837": "\uD2C0\uB838",
+      "\uADF8\uB7AB": "\uADF8\uB7AC",
+      "\uD587": "\uD588",
+      "\uB42B": "\uB410",
+      "\uC5C6\uC5C7": "\uC5C6\uC5C8",
+      "\uC788\uC5C7": "\uC788\uC5C8",
+      "\uD587\uC5C7": "\uD588\uC5C8",
+      "\uD588\uC5C7": "\uD588\uC5C8",
+      "\uAC13": "\uAC14",
+      "\uC653": "\uC654",
+      "\uBD23": "\uBD24"
+    },
+    "",
+    "(?=\uC2B5\uB2C8\uB2E4|\uC5B4\uC694|\uB2E4(?:[.!?]|$)|\uB294\uB370|\uB124\uC694|\uC5C8\uC5B4\uC694)"
+  ),
+  words({
+    "\uB40D\uB2C8\uB2E4": "\uB429\uB2C8\uB2E4",
+    "\uB428\uB2C8\uB2E4": "\uB429\uB2C8\uB2E4",
+    "\uB40D\uB2C8\uAE4C": "\uB429\uB2C8\uAE4C",
+    "\uB42C": "\uB410",
+    "\uB418\uC694": "\uB3FC\uC694",
+    "\uBD48\uC694": "\uBD2C\uC694",
+    "\uBD50\uAED8\uC694": "\uBD50\uAC8C\uC694",
+    "\uB418\uC11C": "\uB3FC\uC11C",
+    "\uB3FC\uB098\uC694": "\uB418\uB098\uC694",
+    "\uB3FC\uBA74": "\uB418\uBA74",
+    "\uB3FC\uB294": "\uB418\uB294",
+    "\uB3FC\uACE0": "\uB418\uACE0",
+    "\uB40C": "\uB428",
+    "\uD588\uC74D\uB2C8\uB2E4": "\uD588\uC2B5\uB2C8\uB2E4",
+    "\uB410\uC74D\uB2C8\uB2E4": "\uB410\uC2B5\uB2C8\uB2E4",
+    "\uB42C\uC74D\uB2C8\uB2E4": "\uB410\uC2B5\uB2C8\uB2E4",
+    "\uC788\uC74D\uB2C8\uB2E4": "\uC788\uC2B5\uB2C8\uB2E4",
+    "\uC5C6\uC74D\uB2C8\uB2E4": "\uC5C6\uC2B5\uB2C8\uB2E4",
+    "\uD588\uC2B4\uB2C8\uB2E4": "\uD588\uC2B5\uB2C8\uB2E4",
+    "\uD560\uB824\uACE0": "\uD558\uB824\uACE0",
+    "\uAC08\uB824\uACE0": "\uAC00\uB824\uACE0",
+    "\uBCFC\uB824\uACE0": "\uBCF4\uB824\uACE0",
+    "\uB420\uB824\uACE0": "\uB418\uB824\uACE0"
+  }, "", wordEnd),
+  [/됬(?=$|[^\p{L}]|[다어습고지으던나네을는었길더냐잖겠듯기대음구소답군아])/u, () => "\uB410"],
+  [/됀(?=$|[^\p{L}]|다|지|다고|건)|됄(?=$|[^\p{L}]|지|까|텐|거|때|수)/u, (word) => word === "\uB400" ? "\uB41C" : "\uB420"],
+  [
+    /(?:할|갈|볼|줄|쓸|달|뵐|올|낼|드릴|먹을|읽을|만들|배울|보낼|있을|받을|찾을)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
+    (word) => word.slice(0, -1) + "\uAC8C"
+  ]
+];
+var reviewRules = [
+  [
+    /(?<![\p{L}\p{N}_])(?:이 문서|문서|위키|아온위키|사용자|맞춤법|띄어쓰기|내용|관리자|편집자) (?:이|가|은|는|을|를|의|과|와|에서|에는|에도|에|로|으로)(?![\p{L}\p{N}_])/u,
+    (word) => word.replace(/ ([^ ]+)$/, "$1")
+  ],
+  words({
+    "\uAD6C\uC9C0": "\uAD73\uC774",
+    "\uAE08\uC0C8": "\uAE08\uC138",
+    "\uC124\uB808\uC784": "\uC124\uB818",
+    "\uC548\uB155\uD558\uC138\uC5EC": "\uC548\uB155\uD558\uC138\uC694",
+    "\uC548\uB155\uD558\uC0C8\uC694": "\uC548\uB155\uD558\uC138\uC694",
+    "\uC548\uB155\uD558\uC138\uC6A9": "\uC548\uB155\uD558\uC138\uC694",
+    "\uD560\uAED8\uC5EC": "\uD560\uAC8C\uC694",
+    "\uC548\uB3FC": "\uC548 \uB3FC",
+    "\uC548\uB3FC\uC694": "\uC548 \uB3FC\uC694",
+    "\uC548\uB418": "\uC548 \uB3FC",
+    "\uC548\uB41C\uB2E4": "\uC548 \uB41C\uB2E4",
+    "\uC548\uB429\uB2C8\uB2E4": "\uC548 \uB429\uB2C8\uB2E4",
+    "\uC548\uB418\uB098\uC694": "\uC548 \uB418\uB098\uC694",
+    "\uC548\uB420\uAE4C\uC694": "\uC548 \uB420\uAE4C\uC694",
+    "\uC548\uD588\uC5B4\uC694": "\uC548 \uD588\uC5B4\uC694",
+    "\uC548\uD588\uC5B4": "\uC548 \uD588\uC5B4",
+    "\uC548\uD574\uC694": "\uC548 \uD574\uC694",
+    "\uBABB\uD588\uC5B4\uC694": "\uBABB \uD588\uC5B4\uC694",
+    "\uD55C\uBC88\uB354": "\uD55C \uBC88 \uB354"
+  }),
+  [/(?<![\p{L}\p{N}_])일부로(?= (?:그|하|한|해|했|가|온|늦|말|모|만|틀|쓴|쓰|다))/u, () => "\uC77C\uBD80\uB7EC"],
+  [
+    /(?<![\p{L}\p{N}_])(?:작성|편집|수정|공개|사용|참고|확인|추가|삭제|등록|지원|이용|저장|변경|적용|검사|실행|연결|표시) (?=[하한할했해됩될된되])/u,
+    (word) => word.replace(" ", "")
+  ]
+];
+var allRules = [...rules, ...reviewRules];
+function matcher(list) {
+  return new RegExp(list.map(([pattern]) => "(" + pattern.source + ")").join("|"), "gu");
+}
+var automatic = matcher(rules);
+var interactive = matcher(allRules);
+var mayNeedSpelling = new RegExp(automatic.source, "u");
+function keepLine(line) {
+  return /^\s*(?:=|>|#)/.test(line) || /(?:잘못된 표기|틀린 표현|오탈자|오타 예시|잘못된 표현|틀린 표기|잘못된 맞춤법)/.test(line);
+}
+function inspect(source, previous, editor) {
+  const unchanged = previous == null ? null : new Set(previous.split(/\r?\n/));
+  const pattern = editor ? interactive : automatic;
+  const changes = [];
+  let line = 1, end = -1, skip = false, hasText = false;
+  mapPlainText(source, (text, start) => {
     if (start >= end) {
+      if (editor) {
+        for (let i = Math.max(0, end); i < start; i++) if (source[i] === "\n") line++;
+      }
       const begin = start ? source.lastIndexOf("\n", start - 1) + 1 : 0;
       end = source.indexOf("\n", start);
       if (end < 0) end = source.length;
-      const line = source.slice(begin, end).replace(/\r$/, "");
-      skip = unchanged.has(line) || keepLine(line);
+      const raw = source.slice(begin, end).replace(/\r$/, "");
+      skip = unchanged?.has(raw) || keepLine(raw);
     }
-    if (skip) return text;
-    return text.replace(pattern, (match) => {
-      count++;
-      return replacements.get(match) ?? match.replace(/^됄/, "\uB420").replace(/ ?수 ?([있없])$/, " \uC218 $1");
-    });
+    if (!skip && /[가-힣]/.test(text)) {
+      hasText = true;
+      for (const match of text.matchAll(pattern)) {
+        const index = match.findIndex((value, i) => i > 0 && value !== void 0) - 1;
+        const before = match[0], after = allRules[index][1](before);
+        if (before === after) continue;
+        const at = start + match.index, review = index >= rules.length;
+        const last = changes.at(-1);
+        if (last && last.review === review && last.start + last.before.length === at && last.before.length < 32) {
+          last.before += before;
+          last.after += after;
+        } else {
+          changes.push({ start: at, before, after, line, review });
+        }
+      }
+    }
+    return text;
   });
-  if (!count || content === source || content.length > 2e5) return null;
-  return { content, count };
+  return { changes, hasText };
+}
+function applySpellingChanges(source, changes, selectionStart = 0, selectionEnd = 0) {
+  const parts = [];
+  let previousEnd = 0, start = selectionStart, end = selectionEnd;
+  for (const change of changes) {
+    const { start: at, before, after } = change;
+    if (at < previousEnd || !source.startsWith(before, at)) return null;
+    parts.push(source.slice(previousEnd, at), after);
+    previousEnd = at + before.length;
+    const adjust = (point) => point <= at ? 0 : point >= previousEnd ? after.length - before.length : Math.min(0, at + after.length - point);
+    start += adjust(selectionStart);
+    end += adjust(selectionEnd);
+  }
+  parts.push(source.slice(previousEnd));
+  const content = parts.join("");
+  return content.length <= 2e5 ? { content, start, end } : null;
+}
+function correctSpelling(source, previous = null) {
+  if (source === previous || !mayNeedSpelling.test(source)) return null;
+  const { changes } = inspect(source, previous, false);
+  if (!changes.length) return null;
+  const result = applySpellingChanges(source, changes);
+  return result ? { content: result.content, count: changes.length } : null;
 }
 
 // Namu_test-main/namumark.js
@@ -902,7 +1111,7 @@ function getCors(request, env) {
     ...trustedOrigin ? { "Access-Control-Allow-Origin": trustedOrigin } : {},
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type,X-AonWiki-Admin-Token,X-Admin-Bootstrap-Secret,X-AonWiki-Request",
+    "Access-Control-Allow-Headers": "Content-Type,X-AonWiki-Admin-Token,X-Admin-Bootstrap-Secret,X-AonWiki-Request,X-AonWiki-Request-Key",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -1333,8 +1542,76 @@ async function ensureEditRequestSchema(env) {
     await env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS edit_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL, requester TEXT NOT NULL, proposed_content TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', base_updated_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')), created_at TEXT NOT NULL, reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at TEXT NOT NULL DEFAULT '')"
     ).run();
+    const extra = {
+      base_content: "TEXT",
+      delta: "INTEGER",
+      published: "INTEGER NOT NULL DEFAULT 0",
+      owner_hash: "TEXT NOT NULL DEFAULT ''",
+      edited_at: "TEXT NOT NULL DEFAULT ''",
+      close_reason: "TEXT NOT NULL DEFAULT ''",
+      version: "INTEGER NOT NULL DEFAULT 1"
+    };
+    const columns = await env.DB.prepare("PRAGMA table_info(edit_requests)").all();
+    for (const [column, type] of Object.entries(extra)) {
+      if (columns.results.some((row) => row.name === column)) continue;
+      try {
+        await env.DB.prepare(`ALTER TABLE edit_requests ADD COLUMN ${column} ${type}`).run();
+      } catch (error) {
+        if (!/duplicate column name/i.test(error.message)) throw error;
+      }
+    }
     editRequestSchemaReady = true;
   }
+}
+async function ownsEditRequest(request, user, row) {
+  if (!row.owner_hash) return false;
+  if (row.owner_hash === "account") return user?.username === row.requester;
+  const key = request.headers.get("X-AonWiki-Request-Key");
+  return Boolean(key && key.length === 36 && constantTimeEqual(await sha256(key), row.owner_hash));
+}
+function publicRequestName(name) {
+  return name?.startsWith("IP ") ? "\uBE44\uB85C\uADF8\uC778 \uC0AC\uC6A9\uC790" : name;
+}
+async function describeEditRequest(env, request, user, row, detail) {
+  const { id, page_title, created_at, reviewed_at, status } = row;
+  const result = { id, page_title, created_at, reviewed_at, status };
+  const owner = detail && await ownsEditRequest(request, user, row);
+  if (!user?.isAdmin && !owner && !row.published) return result;
+  const name = (value) => user?.isAdmin ? value : publicRequestName(value);
+  Object.assign(result, { requester: name(row.requester), delta: row.delta, edited_at: row.edited_at });
+  if (!detail) return result;
+  await ensureRevisionSchema(env);
+  const revision = (stamp) => env.DB.prepare(`SELECT id, content,
+    (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no
+    FROM revisions r WHERE title = ? AND created_at = ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1`).bind(page_title, stamp).first();
+  const [page, base, accepted] = await Promise.all([
+    env.DB.prepare("SELECT content, updated_at FROM pages WHERE title = ?").bind(page_title).first(),
+    revision(row.base_updated_at),
+    status === "accepted" ? revision(reviewed_at) : null
+  ]);
+  const stale = !page || page.updated_at !== row.base_updated_at;
+  const baseContent = row.base_content ?? base?.content ?? (stale ? null : page.content);
+  const info = (rev) => rev ? { id: rev.id, rev_no: rev.rev_no } : null;
+  const canManage = Boolean(user?.isAdmin || owner);
+  return {
+    ...result,
+    reviewed_by: name(row.reviewed_by),
+    summary: row.summary,
+    proposed_content: row.proposed_content,
+    base_updated_at: row.base_updated_at,
+    base_content: baseContent,
+    close_reason: row.close_reason,
+    delta: baseContent == null ? null : row.proposed_content.length - baseContent.length,
+    base: info(base),
+    accepted: info(accepted),
+    published: !!row.published,
+    stale,
+    version: row.version,
+    canAccept: Boolean(user?.isAdmin && !stale),
+    canEdit: owner,
+    canClose: canManage,
+    canReopen: Boolean(user?.isAdmin || owner && row.requester === row.reviewed_by)
+  };
 }
 function cleanImageName(value, contentType) {
   const extension = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" }[contentType] || "img";
@@ -1468,15 +1745,15 @@ function buildAdminLinkColorMarkup(html, colors) {
     "hover-light": 'html[data-theme="light"] .aonwiki-page-content a:not(.not-exist):not(.wiki-heading-number):hover',
     "hover-dark": 'html[data-theme="dark"] .aonwiki-page-content a:not(.not-exist):not(.wiki-heading-number):hover'
   };
-  const rules = [];
+  const rules2 = [];
   for (const [key, selector] of Object.entries(selectors)) {
     const color = normalizeAdminLinkColor(colors?.[key]);
-    if (color) rules.push(selector + "{color:" + color + " !important}");
+    if (color) rules2.push(selector + "{color:" + color + " !important}");
   }
-  if (!rules.length) return String(html || "");
-  rules.push('html[data-theme="light"] .aonwiki-page-content a.wiki-heading-number, html[data-theme="dark"] .aonwiki-page-content a.wiki-heading-number, html[data-theme="light"] .aonwiki-page-content a.wiki-heading-number:visited, html[data-theme="dark"] .aonwiki-page-content a.wiki-heading-number:visited, html[data-theme="light"] .aonwiki-page-content a.wiki-heading-number:hover, html[data-theme="dark"] .aonwiki-page-content a.wiki-heading-number:hover {color:var(--wiki-link) !important}');
-  rules.push('.aonwiki-page-content span[style*="color"] a, .aonwiki-page-content span[style*="color"] a:visited, .aonwiki-page-content span[style*="color"] a:hover{color:inherit !important}');
-  return "<style>" + rules.join("\n") + '</style><div class="aonwiki-page-content">' + String(html || "") + "</div>";
+  if (!rules2.length) return String(html || "");
+  rules2.push('html[data-theme="light"] .aonwiki-page-content a.wiki-heading-number, html[data-theme="dark"] .aonwiki-page-content a.wiki-heading-number, html[data-theme="light"] .aonwiki-page-content a.wiki-heading-number:visited, html[data-theme="dark"] .aonwiki-page-content a.wiki-heading-number:visited, html[data-theme="light"] .aonwiki-page-content a.wiki-heading-number:hover, html[data-theme="dark"] .aonwiki-page-content a.wiki-heading-number:hover {color:var(--wiki-link) !important}');
+  rules2.push('.aonwiki-page-content span[style*="color"] a, .aonwiki-page-content span[style*="color"] a:visited, .aonwiki-page-content span[style*="color"] a:hover{color:inherit !important}');
+  return "<style>" + rules2.join("\n") + '</style><div class="aonwiki-page-content">' + String(html || "") + "</div>";
 }
 async function getPageLinkColors(env, title) {
   await ensurePageLinkColorsSchema(env);
@@ -3148,9 +3425,9 @@ var index_default = {
         if (query) {
           const terms = [...new Set(query.split(/\s+/u).filter(Boolean))].slice(0, 6);
           for (const term of terms) {
-            const pattern2 = "%" + term.replace(/[\\%_]/g, "\\$&") + "%";
+            const pattern = "%" + term.replace(/[\\%_]/g, "\\$&") + "%";
             conditions.push("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')");
-            values.push(pattern2, pattern2);
+            values.push(pattern, pattern);
           }
         }
         const where = conditions.join(" AND ");
@@ -3212,15 +3489,17 @@ var index_default = {
           values.push(status);
         }
         const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
-        const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC" : "created_at DESC, id DESC";
-        const isAdmin = Boolean((await currentUser(request, env))?.isAdmin);
+        const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC" : "COALESCE(NULLIF(reviewed_at,''), NULLIF(edited_at,''), created_at) DESC, id DESC";
+        const detail = params.has("id");
+        const user = await currentUser(request, env);
         await ensureEditRequestSchema(env);
-        const fields = "id, page_title, created_at, reviewed_at, status" + (isAdmin ? ", requester" : "") + (isAdmin && params.has("id") ? ", proposed_content, summary, base_updated_at" : "");
+        const fields = "id, page_title, created_at, reviewed_at, status, published, edited_at, delta, requester" + (detail ? ", proposed_content, summary, base_updated_at, base_content, owner_hash, reviewed_by, close_reason, version" : "");
         const [items, count] = await Promise.all([
           env.DB.prepare(`SELECT ${fields} FROM edit_requests${where} ORDER BY ${order} LIMIT ? OFFSET ?`).bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM edit_requests" + where).bind(...values).first()
         ]);
-        return response({ requests: items.results, total: count.total, limit, offset, pageTitle, status, isAdmin }, 200, cors);
+        const requests = await Promise.all(items.results.map((row) => describeEditRequest(env, request, user, row, detail)));
+        return response({ requests, total: count.total, limit, offset, pageTitle, status, isAdmin: Boolean(user?.isAdmin) }, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
         const authenticatedUser = contributor;
@@ -3393,7 +3672,7 @@ var index_default = {
             () => contentOnly ? "content LIKE ? ESCAPE '!'" : "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
           ).join(" AND ");
           let pageCondition = "(" + pageWords + ")";
-          const pageParameters = patterns.flatMap((pattern2) => scope === "all" ? [pattern2, pattern2] : [pattern2]);
+          const pageParameters = patterns.flatMap((pattern) => scope === "all" ? [pattern, pattern] : [pattern]);
           if (!phrase && !contentOnly) {
             pageCondition = "(" + pageCondition + " OR replace(title, ' ', '') LIKE ? ESCAPE '!')";
             pageParameters.push(compactPattern);
@@ -3408,7 +3687,7 @@ var index_default = {
             () => "(filename LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND image_aliases.alias LIKE ? ESCAPE '!'))"
           ).join(" AND ");
           const fileCondition = phrase ? fileWords : "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
-          const fileParameters = patterns.flatMap((pattern2) => [pattern2, pattern2]);
+          const fileParameters = patterns.flatMap((pattern) => [pattern, pattern]);
           if (!phrase) fileParameters.push(compactPattern, compactPattern);
           const rankName = (column) => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
           const rankParameters = [q, compact, compactPrefix, compactPattern];
@@ -3892,16 +4171,33 @@ var index_default = {
         if (!title) return response({ error: "\uD3B8\uC9D1 \uC694\uCCAD \uB300\uC0C1 \uBB38\uC11C\uB97C \uC9C0\uC815\uD558\uC138\uC694." }, 400, cors);
         if (content.length > 2e5) return response({ error: "\uC81C\uC548 \uBB38\uC11C\uB294 200,000\uC790 \uC774\uD558\uB85C \uC791\uC131\uD574 \uC8FC\uC138\uC694." }, 413, cors);
         if (!content.trim()) return response({ error: "\uC81C\uC548\uD560 \uBB38\uC11C \uB0B4\uC6A9\uC744 \uC785\uB825\uD558\uC138\uC694." }, 400, cors);
-        const page = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE title = ?").bind(title).first();
+        const page = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "\uD3B8\uC9D1 \uC694\uCCAD \uB300\uC0C1 \uBB38\uC11C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
-        const permission = await checkPageEditPermission(env, user, title);
-        if (!permission) return response({ error: "\uC774 \uBB38\uC11C\uB294 \uC9C1\uC811 \uD3B8\uC9D1\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uD3B8\uC9D1 \uD654\uBA74\uC744 \uC0C8\uB85C\uACE0\uCE68\uD558\uC138\uC694." }, 409, cors);
+        if (body.baseUpdatedAt && body.baseUpdatedAt !== page.updated_at) {
+          return response({ error: "\uC791\uC131\uD558\uB294 \uB3D9\uC548 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uD310\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694." }, 409, cors);
+        }
+        if (page.content === content) return response({ error: "\uBCC0\uACBD\uB41C \uB0B4\uC6A9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
         await ensureEditRequestSchema(env);
         const now = (/* @__PURE__ */ new Date()).toISOString();
-        const result = await env.DB.prepare(
-          "INSERT INTO edit_requests (page_title, requester, proposed_content, summary, base_updated_at, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)"
-        ).bind(title, user.username, content, summary, page.updated_at, now).run();
-        return response({ ok: true, id: Number(result.meta?.last_row_id || 0), title, created_at: now }, 201, cors);
+        const key = user.isAnonymous ? crypto.randomUUID() : null;
+        const ownerHash = key ? await sha256(key) : "account";
+        const result = await env.DB.prepare(`INSERT INTO edit_requests
+          (page_title, requester, proposed_content, summary, base_updated_at, status, created_at,
+           base_content, delta, owner_hash, published)
+          SELECT title, ?, ?, ?, updated_at, 'pending', ?, content, ?, ?, ? FROM pages
+          WHERE title = ? AND updated_at = ?`).bind(
+          user.username,
+          content,
+          summary,
+          now,
+          content.length - page.content.length,
+          ownerHash,
+          Number(body.publish === true),
+          title,
+          page.updated_at
+        ).run();
+        if (!result.meta.changes) return response({ error: "\uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uD310\uC744 \uD655\uC778\uD574 \uC8FC\uC138\uC694." }, 409, cors);
+        return response({ ok: true, id: Number(result.meta.last_row_id), title, created_at: now, key }, 201, cors);
       }
       if (url.pathname === "/api/edit-requests" && request.method === "GET") {
         const user = await currentUser(request, env);
@@ -3915,23 +4211,65 @@ var index_default = {
       }
       if (url.pathname === "/api/edit-request" && request.method === "PATCH") {
         const user = contributor;
-        if (!user?.isAdmin) return response({ error: "\uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC98\uB9AC\uD558\uB824\uBA74 \uC704\uD0A4 \uAD00\uB9AC\uC790 \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4." }, 403, cors);
         await ensureEditRequestSchema(env);
         const body = await readJsonBody(request);
         const id = Number(body.id);
         const action = String(body.action || "");
-        if (!Number.isSafeInteger(id) || id < 1 || !["accept", "reject"].includes(action)) {
+        if (!Number.isSafeInteger(id) || id < 1 || !["accept", "reject", "reopen", "edit"].includes(action)) {
           return response({ error: "\uC62C\uBC14\uB978 \uD3B8\uC9D1 \uC694\uCCAD \uCC98\uB9AC \uAC12\uC774 \uC544\uB2D9\uB2C8\uB2E4." }, 400, cors);
         }
-        const editRequest = await env.DB.prepare(
-          "SELECT id, page_title, requester, proposed_content, summary, base_updated_at, status FROM edit_requests WHERE id = ?"
-        ).bind(id).first();
-        if (!editRequest || editRequest.status !== "pending") return response({ error: "\uB300\uAE30 \uC911\uC778 \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        const editRequest = await env.DB.prepare("SELECT * FROM edit_requests WHERE id = ?").bind(id).first();
+        const owner = editRequest && await ownsEditRequest(request, user, editRequest);
+        if (!user?.isAdmin && !owner || action === "accept" && !user?.isAdmin || action === "edit" && !owner || action === "reopen" && !user?.isAdmin && editRequest.reviewed_by !== editRequest.requester) {
+          return response({ error: "\uC774 \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC98\uB9AC\uD560 \uAD8C\uD55C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." }, 403, cors);
+        }
+        if (!editRequest || editRequest.status !== (action === "reopen" ? "rejected" : "pending")) {
+          return response({ error: "\uCC98\uB9AC\uD560 \uC218 \uC788\uB294 \uD3B8\uC9D1 \uC694\uCCAD\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
+        }
         const now = (/* @__PURE__ */ new Date()).toISOString();
+        const conflict = () => response({ error: "\uD3B8\uC9D1 \uC694\uCCAD\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uC0C8\uB85C\uACE0\uCE68\uD55C \uB4A4 \uB2E4\uC2DC \uD655\uC778\uD574 \uC8FC\uC138\uC694." }, 409, cors);
+        const version = editRequest.version;
+        if (body.version != null && body.version !== version) return conflict();
         if (action === "reject") {
-          const rejected = await env.DB.prepare("UPDATE edit_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'").bind(user.username, now, id).run();
-          if (!rejected.meta.changes) return response({ error: "\uC774\uBBF8 \uCC98\uB9AC\uB41C \uD3B8\uC9D1 \uC694\uCCAD\uC785\uB2C8\uB2E4." }, 409, cors);
+          const reason = String(body.reason || "").trim().slice(0, 500);
+          const rejected = await env.DB.prepare(`UPDATE edit_requests SET status = 'rejected', reviewed_by = ?,
+            reviewed_at = ?, close_reason = ?, version = version + 1 WHERE id = ? AND status = 'pending' AND version = ?`).bind(user?.isAdmin ? user.username : editRequest.requester, now, reason, id, version).run();
+          if (!rejected.meta.changes) return conflict();
           return response({ ok: true, id, status: "rejected" }, 200, cors);
+        }
+        if (action === "reopen") {
+          const reopened = await env.DB.prepare(`UPDATE edit_requests SET status = 'pending', reviewed_by = '',
+            reviewed_at = '', close_reason = '', version = version + 1 WHERE id = ? AND status = 'rejected' AND version = ?`).bind(id, version).run();
+          if (!reopened.meta.changes) return conflict();
+          return response({ ok: true, id, status: "pending" }, 200, cors);
+        }
+        if (action === "edit") {
+          if (body.consent !== true) return response({ error: "\uAE30\uC5EC \uC870\uAC74\uC5D0 \uB3D9\uC758\uD574 \uC8FC\uC138\uC694." }, 400, cors);
+          const content = String(body.content || "");
+          const summary = String(body.summary || "").trim().slice(0, 200);
+          if (!content.trim() || content.length > 2e5) {
+            return response({ error: "\uAE30\uC900 \uD310\uACFC \uB2E4\uB978 \uB0B4\uC6A9\uC744 1~200,000\uC790\uB85C \uC785\uB825\uD574 \uC8FC\uC138\uC694." }, 400, cors);
+          }
+          const page2 = await env.DB.prepare("SELECT content, updated_at FROM pages WHERE title = ?").bind(editRequest.page_title).first();
+          if (!page2 || page2.updated_at !== (body.baseUpdatedAt || editRequest.base_updated_at)) return conflict();
+          if (content === page2.content) return response({ error: "\uBCC0\uACBD\uB41C \uB0B4\uC6A9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." }, 400, cors);
+          const updated = await env.DB.prepare(`UPDATE edit_requests SET proposed_content = ?, summary = ?,
+            edited_at = ?, delta = ?, base_content = ?, base_updated_at = ?, version = version + 1
+            WHERE id = ? AND status = 'pending' AND version = ?
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(
+            content,
+            summary,
+            now,
+            content.length - page2.content.length,
+            page2.content,
+            page2.updated_at,
+            id,
+            version,
+            editRequest.page_title,
+            page2.updated_at
+          ).run();
+          if (!updated.meta.changes) return conflict();
+          return response({ ok: true, id, status: "pending" }, 200, cors);
         }
         const page = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE title = ?").bind(editRequest.page_title).first();
         if (!page) return response({ error: "\uC694\uCCAD \uB300\uC0C1 \uBB38\uC11C\uAC00 \uC0AD\uC81C\uB418\uC5B4 \uC2B9\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, 404, cors);
@@ -3941,9 +4279,9 @@ var index_default = {
         await ensureRevisionSchema(env);
         const { saved, updated_at, spellingBot } = await saveWithSpelling(env.DB, [
           env.DB.prepare(`UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?
-            AND EXISTS (SELECT 1 FROM edit_requests WHERE id = ? AND status = 'pending')`).bind(editRequest.proposed_content, now, page.title, page.updated_at, id),
+            AND EXISTS (SELECT 1 FROM edit_requests WHERE id = ? AND status = 'pending' AND version = ?)`).bind(editRequest.proposed_content, now, page.title, page.updated_at, id, version),
           recordPageChange(env.DB, page.title, now, user.username, "\uD3B8\uC9D1 \uC694\uCCAD #" + id + " \uC2B9\uC778: " + String(editRequest.summary || "").slice(0, 150)),
-          env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ? WHERE id = ?
+          env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ?, version = version + 1 WHERE id = ?
             AND status = 'pending' AND changes() = 1 AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`).bind(user.username, now, id, page.title, now)
         ], 1, page.title, editRequest.proposed_content, now, page.title);
         if (!saved) return response({ error: "\uC2B9\uC778 \uC911 \uBB38\uC11C\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4." }, 409, cors);

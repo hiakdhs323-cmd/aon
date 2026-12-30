@@ -5,9 +5,11 @@ export function mapPlainText(source, transform) {
   const n = text.length;
   const parts = [];
   const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)[^\s<>{}\[\]|\x60"']+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
+  const bareUrl = /(?<![\p{L}\d_.-])(?:[\p{L}\d-]+\.)+[a-z]{2,}(?::\d+)?[/?#][^\s<>{}\[\]|\x60"']*/iuy;
   const directive = /#(?:redirect|넘겨주기|리다이렉트)(?=\s|$)/iy;
   const tag = /<(\/?)(code|pre|nowiki|syntaxhighlight|source|script|style|math|textarea|kbd|samp|tt)(?=[\s/>])/ig;
   const syntax = /(?:'{2,}|__|~~|--|\^\^|,,|[|=*>\r\n\]]+|&(?:#\d+|#x[\da-f]+|[a-z]+);)/iy;
+  const quotes = new Map([['"', '"'], ["'", "'"], ["“", "”"], ["‘", "’"], ["「", "」"], ["『", "』"]]);
 
   function delimited(i, open, close) {
     let depth = 1;
@@ -81,6 +83,16 @@ export function mapPlainText(source, transform) {
     if (text.startsWith("{{{", i)) return delimited(i, "{{{", "}}}");
     if (text.startsWith("{{", i)) return delimited(i, "{{", "}}");
     if (brackets) return i;
+    // Preserve quoted examples without suppressing unrelated text in the
+    // same paragraph. Two or more apostrophes are wiki emphasis markers.
+    if (quotes.has(c) && !(c === "'" && (text[i + 1] === "'" || /[a-z]/i.test(text[i - 1] || "")))) {
+      const close = quotes.get(c);
+      for (i++; i < n && text[i] !== "\n" && text[i] !== "\r"; i++) {
+        if (text[i] === close) return i + 1;
+        if (text[i] === "\\") i++;
+      }
+      return Math.min(i, n);
+    }
     if (c === "@") return delimited(i, "@", "@");
     if (c === "#") {
       directive.lastIndex = i;
@@ -90,7 +102,9 @@ export function mapPlainText(source, transform) {
       }
     }
     address.lastIndex = i;
-    return address.test(text) ? address.lastIndex : i;
+    if (address.test(text)) return address.lastIndex;
+    bareUrl.lastIndex = i;
+    return bareUrl.test(text) ? bareUrl.lastIndex : i;
   }
 
   function prose(start, end) {

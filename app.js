@@ -1,4 +1,5 @@
 import { FRONT_PAGE, wikiShortcuts } from "./worker/src/front-page.js";
+import { applySpellingChanges, inspectSpelling } from "./worker/src/spelling-bot.js";
 import hljs from "highlight.js";
 window.hljs = hljs;
 // This bundle URL now invalidates the former preview-footnote-root-scope-v2 module cache key.
@@ -106,13 +107,14 @@ function setAonIconLabel(element,iconName,label){
 }
 function setEditRequestAction(element){
  if(!element)return;
- setAonIconLabel(element,"file-pen-line","편집요청");
+ setAonIconLabel(element,"request-edit","편집 요청");
  element.classList.add("edit-request-button");
 }
 function applyDocumentActionIcons(){
  const controls=[
   ["page-protection","shield-lock","편집 보호"],
   ["official-document","badge-check",currentOfficial?"공식 문서 해제":"공식 문서 지정"],
+  ["new-edit-request","request-edit","편집 요청"],
   ["edit-requests","clipboard-list","편집 요청 관리"],
   ["discussion-tab","messages-square","토론"],
   ["history-tab","history","역사"],
@@ -178,10 +180,11 @@ function canDeleteDocument(title) {
     (currentProtection.level !== "admin" || isWikiAdmin) && currentCanEdit !== false);
 }
 function syncDocumentEditControls(){
+ $("new-edit-request").hidden=true;
  if (currentRevisionId && !$("document-view").hidden) {
   for (const id of ["delete-page", "upload", "page-protection", "official-document"]) $(id).hidden = true;
   $("edit").onclick = () => editLatestDocument(currentTitle, $("edit"), $("message"));
-  setAonIconLabel($("edit"), historyDeleted || historyCanEdit ? "pencil-line" : "file-pen-line",
+  setAonIconLabel($("edit"), historyDeleted || historyCanEdit ? "pencil-line" : "request-edit",
     historyDeleted || historyCanEdit ? "편집" : "편집 요청");
   return;
  }
@@ -198,6 +201,7 @@ function syncDocumentEditControls(){
  else canEdit=true;
  applyDocumentActionIcons();
  if(hasDocument){
+  $("new-edit-request").hidden=!canEdit;
   const element=$("edit");
   element.hidden=false;
   if(canEdit){setAonIconLabel(element,"pencil-line","편집");element.classList.remove("edit-request-button");element.onclick=()=>editPage(currentTitle,currentContent);}
@@ -469,6 +473,13 @@ function readRoute(){
     return;
   }
   if (hash === "#/files") { openFileManager(false); return; }
+  if (hash.startsWith("#/new-edit-request?")) {
+    const params = new URLSearchParams(hash.split("?")[1]);
+    const title = params.get("title");
+    if (title) editPage(title, "", {request:true, routed:true, redirected:params.has("redirected")});
+    else showHome(true);
+    return;
+  }
   if (hash === "#/edit-requests") { loadEditRequests(false); return; }
   if(hash.startsWith("#/special/")){
    const [type, query] = hash.slice("#/special/".length).split("?");
@@ -1982,6 +1993,8 @@ function appendTopic(list, topic, requests) {
     const link = addText(main, "a", "편집 요청 #" + topic.id);
     link.href = "#/discussion-request/" + topic.id;
     link.className = "discussion-topic-link";
+    main.append(" ");
+    requestDelta(main, topic.delta);
   } else {
     const link = discussionLink(main, topic);
     link.title = "발제자 " + topic.author + " · 답글 " + Number(topic.reply_count || 0).toLocaleString("ko-KR") + "개";
@@ -1995,43 +2008,230 @@ function appendTopic(list, topic, requests) {
   }
   const author = row.insertCell();
   author.className = "activity-author";
-  talkAuthorLink(author, requests ? topic.requester : topic.last_author || topic.author, topic.last_is_admin);
-  appendActivityTime(row, requests ? topic.reviewed_at || topic.created_at : topic.last_post_at, true);
+  if (requests) requestActor(author, topic.requester);
+  else talkAuthorLink(author, topic.last_author || topic.author, topic.last_is_admin);
+  appendActivityTime(row, requests ? topic.reviewed_at || topic.edited_at || topic.created_at : topic.last_post_at, true);
 }
 function requestIndexLink(list, item) {
   const row = document.createElement("li");
   const link = addText(row, "a", "편집 요청 #" + item.id);
   link.href = "#/discussion-request/" + item.id;
+  row.append(" ");
+  requestDelta(row, item.delta);
   addText(row, "time", " · " + discussionDate(item.created_at)).dateTime = item.created_at;
   list.append(row);
 }
-async function loadTalkRequest(id) {
+function requestDelta(host, value) {
+  if (!Number.isInteger(value)) return;
+  const label = addText(host, "span", (value > 0 ? "+" : "") + value.toLocaleString("ko-KR"));
+  label.className = "request-delta";
+  label.dataset.sign = value > 0 ? "plus" : value < 0 ? "minus" : "zero";
+}
+function requestActor(host, name) {
+  if (!name || name === "비로그인 사용자") return addText(host, "span", name || "비공개");
+  return talkAuthorLink(host, name);
+}
+function requestHeaders(id) {
+  const key = sessionStorage.getItem("aonwiki-request-" + id);
+  return key ? {"X-AonWiki-Request-Key": key} : {};
+}
+function requestDialog(title, label, setup, confirmAction) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "request-dialog";
+  dialog.setAttribute("aria-label", title);
+  const head = addText(dialog, "header", "");
+  addText(head, "h2", title);
+  const cross = addText(head, "button", "");
+  cross.type = "button";
+  cross.setAttribute("aria-label", "닫기");
+  cross.append(createAonUiIcon("x"));
+  const body = addText(dialog, "div", "");
+  body.className = "request-dialog-body";
+  setup(body);
+  const error = addText(body, "p", "");
+  error.setAttribute("role", "alert");
+  const footer = addText(dialog, "footer", "");
+  const ok = addText(footer, "button", label);
+  ok.className = "request-confirm";
+  const cancel = addText(footer, "button", title === "편집" ? "닫기" : "취소");
+  cancel.className = "request-dismiss";
+  ok.type = cancel.type = "button";
+  cancel.onclick = cross.onclick = () => dialog.close();
+  ok.onclick = async () => {
+    ok.disabled = true;
+    try {
+      await confirmAction(body);
+      dialog.close();
+    } catch (err) {
+      error.textContent = err.message;
+      ok.disabled = false;
+    }
+  };
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function renderRequestTabs(article, item) {
+  const tabs = addText(article, "div", "");
+  tabs.className = "request-tabs";
+  const compare = addText(tabs, "button", "비교");
+  const preview = addText(tabs, "button", "미리보기");
+  compare.type = preview.type = "button";
+  const diff = addText(article, "div", "");
+  diff.className = "request-diff";
+  const content = addText(article, "div", "");
+  content.className = "request-preview wiki-content namumark-content-host";
+  content.hidden = true;
+  const label = "편집 요청 #" + item.id;
+  if (item.base_content == null) {
+    addText(diff, "p", "기준 판을 찾을 수 없어 요청 원문을 표시합니다.");
+    addText(diff, "pre", item.proposed_content).className = "talk-raw";
+  } else {
+    renderSourceDiff(diff, item.base_content, item.proposed_content, item.base ? revisionLabel(item.base) : "기준 판", label);
+    const heading = diff.querySelector(".revision-diff-heading strong");
+    if (heading) heading.textContent = label;
+  }
+  function show(showPreview) {
+    compare.setAttribute("aria-pressed", String(!showPreview));
+    preview.setAttribute("aria-pressed", String(showPreview));
+    diff.hidden = showPreview;
+    content.hidden = !showPreview;
+  }
+  compare.onclick = () => show(false);
+  let loaded = false;
+  preview.onclick = async () => {
+    show(true);
+    if (loaded || content.getAttribute("aria-busy") === "true") return;
+    content.textContent = "미리보기를 불러오는 중…";
+    try {
+      await renderNamuMarkup(item.proposed_content, content, item.page_title, null, () => content.isConnected);
+      loaded = true;
+    } catch (error) { content.textContent = error.message; }
+  };
+  show(false);
+}
+function renderRequestActions(article, item) {
+  const {id, status, version, page_title: title} = item;
+  const block = addText(article, "section", "");
+  block.className = "request-action-block";
+  addText(block, "h3", {pending: "이 편집 요청을...", accepted: "편집 요청이 승인되었습니다.", rejected: "편집 요청이 닫혔습니다."}[status]);
+  const note = addText(block, "div", "");
+  note.className = "request-note";
+  const actions = addText(block, "div", "");
+  actions.className = "request-actions";
+  const message = addText(block, "p", "");
+  message.setAttribute("role", "status");
+  message.className = "request-status";
+  if (status === "pending") {
+    note.append(discussionDate(item.edited_at || item.created_at) + "에 마지막으로 수정됨");
+    if (item.stale) message.textContent = "이 편집 요청은 최신 판과 충돌합니다. 요청자가 최신 판과 비교한 뒤 수정해야 합니다.";
+  } else {
+    note.append(discussionDate(item.reviewed_at) + "에 ");
+    requestActor(note, item.reviewed_by);
+    if (status === "accepted") {
+      actions.remove();
+      const rev = item.accepted;
+      if (!rev) { note.append("가 편집 요청을 승인했습니다."); return; }
+      note.append("가 " + revisionLabel(rev) + " ");
+      const links = addText(note, "span", "(");
+      links.className = "history-action";
+      const link = (text, options) => {
+        addText(links, "a", text).href = historyRoute(title, {to:rev.id, ...options});
+      };
+      link("보기", {display:"render"});
+      links.append(" | ");
+      link("RAW", {display:"source"});
+      if (item.base) {
+        links.append(" | ");
+        link("비교", {from:item.base.id, display:"source"});
+      }
+      links.append(")");
+      note.append("으로 승인함.");
+      return;
+    }
+    note.append("가 편집 요청을 닫았습니다.", document.createElement("br"), "사유: " + (item.close_reason || "없음"));
+  }
+  function control(action, label, allowed, hint, disabledHint) {
+    const button = addText(actions, "button", label);
+    button.type = "button";
+    button.dataset.action = action;
+    button.disabled = !allowed;
+    button.title = allowed ? hint : disabledHint;
+    button.onclick = () => {
+      if (action === "edit") return editPage(title, item.proposed_content, {request:true, proposal:item});
+      const prompts = {accept:"편집 요청 승인", reject:"편집 요청 닫기", reopen:"편집 요청 다시 열기"};
+      requestDialog(prompts[action], label, body => {
+        if (action === "reject") {
+          addText(body, "label", "사유").htmlFor = "request-reason";
+          const input = addText(body, "input", "");
+          input.id = "request-reason";
+          input.maxLength = 500;
+          input.placeholder = "닫는 사유를 입력하세요.";
+        } else addText(body, "p", action === "accept" ? "이 편집 요청을 문서에 반영할까요?" : "이 편집 요청을 다시 열까요?");
+      }, async body => {
+        if (!article.contains(block)) return;
+        const data = await api("/api/edit-request", {method:"PATCH", headers:requestHeaders(id),
+          body:JSON.stringify({id, action, version, reason:body.querySelector("input")?.value})});
+        if (action === "accept") invalidateNamuDatabaseCache();
+        if (block.isConnected) await loadTalkRequest(id, data.spellingBot ? spellingMessage(data.spellingBot) : "");
+      });
+    };
+  }
+  if (status === "pending") {
+    control("accept", "Accept", item.canAccept, "이 편집 요청을 문서에 적용합니다.", item.stale ? "요청자가 충돌을 해결해야 합니다." : "관리자만 승인할 수 있습니다.");
+    control("reject", "Close", item.canClose, "이 편집 요청을 닫습니다.", "요청자와 관리자만 닫을 수 있습니다.");
+    control("edit", "Edit", item.canEdit, "이 편집 요청을 수정합니다.", "요청자 본인만 수정할 수 있습니다.");
+  } else control("reopen", "Reopen", item.canReopen, "이 편집 요청을 다시 엽니다.", "이 편집 요청을 다시 열 권한이 없습니다.");
+  renderRequestTabs(article, item);
+}
+async function loadTalkRequest(id, confirmation = "") {
   if (!Number.isSafeInteger(id) || id < 1) return loadDiscussionList(false);
   const requestId = prepareDiscussionView("#/discussion-request/" + id, false);
   const article = $("discussion-view");
-  article.dataset.talk = "page";
+  article.dataset.talk = "request";
   const loading = makeDiscussionNotice(article, "편집 요청을 불러오는 중…");
   try {
-    const data = await api("/api/discussion-requests?id=" + id);
+    const data = await api("/api/discussion-requests?id=" + id, {headers:requestHeaders(id)});
     if (requestId !== pageNavigationSequence) return;
     const item = data.requests[0];
     if (!item) throw new Error("편집 요청을 찾을 수 없습니다.");
-    const title = item.page_title + " (편집 요청 #" + id + ")";
+    const title = item.page_title + " (편집 요청)";
     document.title = title + " - AonWiki";
     article.setAttribute("aria-label", title);
-    article.replaceChildren(discussionHeading(item.page_title, title, "편집 요청 #" + id));
-    addText(article, "h2", requestLabels[item.status]);
-    addText(article, "p", "요청 일시 · " + discussionDate(item.created_at));
-    if (item.reviewed_at) addText(article, "p", "처리 일시 · " + discussionDate(item.reviewed_at));
-    if (data.isAdmin) {
-      addText(article, "p", item.requester + (item.summary ? " · " + item.summary : ""));
-      if (item.status === "pending") addText(article, "a", "[편집 요청 관리]").href = "#/edit-requests";
-      addText(article, "pre", item.proposed_content).className = "talk-raw";
-    } else addText(article, "p", "요청자와 제안 내용은 관리자만 확인할 수 있습니다.");
-    addText(article, "a", "[토론 목록 보기]").href = discussionListUrl({pageTitle:item.page_title});
+    const head = discussionHeading(item.page_title, title, "편집 요청");
+    head.querySelector(".discussion-page-actions")?.remove();
+    article.replaceChildren(head);
+    const byline = addText(article, "h2", "");
+    byline.className = "request-byline";
+    requestActor(byline, item.requester);
+    byline.append((item.requester ? "가 " : " · ") + discussionDate(item.created_at) + "에 요청");
+    const field = (name, text) => {
+      const row = addText(article, "div", "");
+      row.className = "request-field";
+      addText(row, "strong", name);
+      row.append(" " + text);
+      return row;
+    };
+    if (typeof item.proposed_content !== "string") {
+      field("기준 판", "비공개");
+      field("편집 요약", "비공개");
+      const block = addText(article, "section", "");
+      block.className = "request-action-block";
+      addText(block, "h3", {pending:"검토 중인 편집 요청입니다.", accepted:"편집 요청이 승인되었습니다.", rejected:"편집 요청이 닫혔습니다."}[item.status]);
+      if (item.reviewed_at) addText(block, "div", discussionDate(item.reviewed_at) + "에 처리됨").className = "request-note";
+      addText(block, "div", "이 요청의 원문과 요약은 비공개입니다.").className = "request-note";
+      addText(article, "a", "[토론 목록 보기]").href = discussionListUrl({pageTitle:item.page_title});
+      return;
+    }
+    const base = field("기준 판", item.base ? revisionLabel(item.base) : discussionDate(item.base_updated_at));
+    base.append(" ");
+    requestDelta(base, item.delta);
+    field("편집 요약", item.summary || "");
+    renderRequestActions(article, item);
+    if (confirmation) article.querySelector(".request-status").textContent = confirmation;
   } catch (error) {
-    if (loading.isConnected) loading.textContent = error.message;
-  }
+    if (requestId === pageNavigationSequence) makeDiscussionNotice(article, error.message);
+  } finally { loading.remove(); }
 }
 function talkIndex(parent) {
   const list = document.createElement("ul");
@@ -3616,49 +3816,8 @@ function openRecordView(title, route, push, documentName = "") {
 function openEditRequests() {
   if (isWikiAdmin) return loadEditRequests(true);
 }
-async function loadEditRequests(push, confirmation = "") {
- const {body, status, requestId} = openRecordView("편집 요청 관리", "#/edit-requests", push);
- try{
-  const data=await api("/api/edit-requests");
-  if(requestId !== pageNavigationSequence)return;
-  const requests=data.requests||[];
-  if(!requests.length){const empty=addText(body,"p","현재 대기 중인 편집 요청이 없습니다.");empty.className="dialog-empty-state";}
-  else{
-   const list=document.createElement("div");list.className="edit-request-list";
-   requests.forEach(item=>{
-    const card=document.createElement("article");card.className="edit-request-card";
-    addText(card,"h3","#"+item.id+" · "+item.page_title);
-    const meta=addText(card,"p",(item.requester||"알 수 없음")+" · "+new Date(item.created_at).toLocaleString("ko-KR"));meta.className="edit-request-meta";
-    if(item.summary){const summary=addText(card,"p",item.summary);summary.className="edit-request-summary";}
-    const details=document.createElement("details");details.className="edit-request-source";
-    addText(details,"summary","제안한 전체 문서 원문 보기");
-    const pre=addText(details,"pre",item.proposed_content||"");details.append(pre);card.append(details);
-    const actions=document.createElement("div");actions.className="edit-request-actions";
-    const reject=document.createElement("button");reject.type="button";reject.className="is-reject";setAonIconLabel(reject,"x","반려");
-    const accept=document.createElement("button");accept.type="button";accept.className="is-accept";setAonIconLabel(accept,"check","승인 및 반영");
-    reject.addEventListener("click",async()=>{
-     reject.disabled=true;accept.disabled=true;status.textContent="요청을 반려하는 중입니다…";
-     try{await api("/api/edit-request",{method:"PATCH",body:JSON.stringify({id:item.id,action:"reject"})});if(body.isConnected && requestId === pageNavigationSequence) await loadEditRequests(false, "편집 요청 #" + item.id + "을 반려했습니다.");}
-     catch(error){status.textContent=error.message;reject.disabled=false;accept.disabled=false}
-    });
-    accept.addEventListener("click",async()=>{
-     if(!confirm("이 편집 요청의 원문을 문서에 반영할까요?"))return;
-     reject.disabled=true;accept.disabled=true;status.textContent="요청을 승인하고 문서에 반영하는 중입니다…";
-     try{
-      const result=await api("/api/edit-request",{method:"PATCH",body:JSON.stringify({id:item.id,action:"accept"})});
-      invalidateNamuDatabaseCache();
-      if (body.isConnected && requestId === pageNavigationSequence) {
-        const note = result.spellingBot ? " " + spellingMessage(result.spellingBot) : "";
-        await loadEditRequests(false, result.title + " 편집 요청 #" + item.id + "을 승인했습니다." + note);
-      }
-     }catch(error){status.textContent=error.message;reject.disabled=false;accept.disabled=false}
-    });
-    actions.append(reject,accept);card.append(actions);list.append(card);
-   });
-   body.append(list);
-  }
-  status.textContent=confirmation || (requests.length ? "대기 중인 요청 " + requests.length + "건" : "");
- }catch(error){body.replaceChildren();status.textContent=error.message}
+function loadEditRequests(push) {
+  return loadDiscussionList(push, "", {status:"pending"});
 }
 $("edit-requests").addEventListener("click", openEditRequests);
 // Account pages temporarily cover the current workspace. Keep the live editor and
@@ -4074,10 +4233,14 @@ function syncEditorIdentity() {
   $("editor-move-action").title = isHome ? "대문은 이동할 수 없습니다." :
     editorRequestMode ? "편집 요청으로 문서를 이동할 수 없습니다." : anonymousEditing ? "로그인 후 이동할 수 있습니다." : "문서 이동";
   editorMenu.hidden = editorIsNew;
-  $("editor-request-notice").hidden = !editorRequestMode;
-  $("editor-request-reason").textContent = isHome || currentProtection.level === "admin"
-    ? "관리자만 직접 편집할 수 있습니다. 제출한 내용은 관리자가 검토합니다."
-    : "편집 요청을 제출하면 관리자가 내용을 검토합니다.";
+  const stale = editorProposal && editorProposal.base_updated_at !== editorBaseUpdatedAt;
+  $("editor-request-notice").hidden = !editorRequestMode || (!requestRedirected && !stale);
+  $("editor-request-notice").querySelector("strong").nextSibling.textContent = stale
+    ? " 이 편집 요청의 기준 판이 변경되었습니다." : " 이 문서를 직접 편집할 권한이 없어 편집 요청으로 이동했습니다.";
+  const reason = $("editor-request-reason");
+  reason.replaceChildren();
+  if (stale) reason.textContent = "비교 탭에서 최신 판의 변경 내용을 확인한 뒤 요청을 수정해 주세요.";
+  else if (requestRedirected) appendAclNotice(reason, editorOriginalTitle);
   $("editor-ip-warning").hidden = !anonymousEditing;
   $("editor-login-note").hidden = anonymousEditing;
   $("editor-ip-warning").textContent = editorRequestMode
@@ -4090,7 +4253,7 @@ function syncEditorIdentity() {
 function syncEditorSaveButton() {
   const accepted = $("editor-public-ack").checked;
   $("editor-save").disabled = !accepted || editorSavePending;
-  const label = editorRequestMode ? "편집 요청 제출" : editorIsNew ? "문서 등록" : "저장";
+  const label = editorIsNew ? "문서 등록" : "저장";
   const pendingLabel = editorRequestMode ? "요청 제출 중…" : "저장 중…";
   setAonIconLabel($("editor-save"), editorSavePending ? "clock" : "check", editorSavePending ? pendingLabel : label);
   $("editor-save-note").hidden = accepted;
@@ -4101,16 +4264,50 @@ $("editor-public-ack").addEventListener("change", () => {
   syncEditorSaveButton();
   if ($("editor-status").textContent === EDITOR_CONSENT_REQUIRED) $("editor-status").textContent = "";
 });
-async function startEditRequest(){if(!currentTitle)return;await editPage(currentTitle,currentContent,{request:true});}
+let editorProposal = null;
+let editorBaseUpdatedAt = "";
+let requestRedirected = false;
+function appendAclNotice(parent, title) {
+  const adminOnly = title === FRONT_PAGE || title === "대문" || currentProtection.level === "admin";
+  const requirement = adminOnly ? "관리자" : "로그인한 회원";
+  parent.append("편집 권한이 부족합니다. " + requirement + "만 직접 편집할 수 있습니다. 해당 문서의 ");
+  const link = addText(parent, "a", "ACL 탭");
+  link.href = "#request-acl";
+  link.setAttribute("aria-expanded", "false");
+  parent.append("을 확인하시기 바랍니다.");
+  const details = addText(parent, "span", "");
+  details.className = "request-acl";
+  details.hidden = true;
+  details.append(document.createElement("br"), "문서 편집 · " + requirement, document.createElement("br"), "편집 요청 · 차단되지 않은 사용자");
+  if (currentProtection.reason) details.append(document.createElement("br"), "보호 사유 · " + currentProtection.reason);
+  link.onclick = event => {
+    event.preventDefault();
+    details.hidden = !details.hidden;
+    link.setAttribute("aria-expanded", String(!details.hidden));
+  };
+}
+function startEditRequest(title = currentTitle) {
+  if (!title) return;
+  requestDialog("편집", "편집 요청", body => appendAclNotice(addText(body,"p",""), title),
+    () => editPage(title, currentContent, {request:true, redirected:true}));
+}
+$("new-edit-request").onclick = () => editPage(currentTitle, currentContent, {request:true});
+
 async function editPage(title = currentTitle, content = currentContent, options = {}) {
   editorRequestMode=Boolean(options.request);
+  editorProposal = options.proposal || null;
+  editorBaseUpdatedAt = "";
+  requestRedirected = Boolean(options.redirected);
+  const navigationId = ++pageNavigationSequence;
   editorOriginalTitle = String(title || "");
   let revisionId = null;
   // Refresh the source even when arriving from server-rendered or deferred markup.
   if (editorOriginalTitle) {
     try {
       const latest = await api("/api/page?title=" + encodeURIComponent(editorOriginalTitle) + "&revision=1");
+      if (navigationId !== pageNavigationSequence) return;
       if (latest.page && typeof latest.page.content === "string") {
+        editorBaseUpdatedAt = latest.page.updated_at || "";
         revisionId = latest.page.revisionId;
         content = latest.page.content;
         currentContent = latest.page.content;
@@ -4123,10 +4320,30 @@ async function editPage(title = currentTitle, content = currentContent, options 
       console.warn("편집 원문 새로 불러오기 실패:", error);
     }
   }
+  if (navigationId !== pageNavigationSequence) return;
+  if (editorRequestMode && !editorBaseUpdatedAt) {
+    alert("편집 요청의 기준 판을 불러오지 못했습니다. 대상 문서를 다시 확인해 주세요.");
+    if (options.routed) { history.replaceState(null, "", routeFor(editorOriginalTitle)); loadPage(editorOriginalTitle, false); }
+    return;
+  }
   editorReturnTitle = String(currentTitle || editorOriginalTitle || "");
   editorIsNew = !editorOriginalTitle;
   const anonymousEditing = !loggedInName && !isWikiAdmin;
   if(anonymousEditing&&!currentVisitorIp){try{const identity=await api("/api/me");currentVisitorIp=String(identity.ip||"")}catch{}}
+  if (navigationId !== pageNavigationSequence) return;
+  if (editorRequestMode && !options.routed && !editorProposal) {
+    const params = new URLSearchParams({title:editorOriginalTitle});
+    if (requestRedirected) params.set("redirected", "1");
+    history.pushState(null, "", "#/new-edit-request?" + params);
+  }
+  $("editor-view").toggleAttribute("data-request", editorRequestMode);
+  $("editor-move-action").querySelector("[data-aon-icon]").dataset.aonIcon = editorRequestMode ? "request-move" : "share";
+  $("request-sharing").hidden = !editorRequestMode;
+  $("request-publish").checked = Boolean(editorProposal?.published);
+  $("request-publish").disabled = Boolean(editorProposal);
+  $("request-sharing").querySelector("span").textContent = editorProposal
+    ? (editorProposal.published ? "공개 요청입니다. 수정한 내용도 공개됩니다." : "승인 전에는 요청자와 관리자만 내용을 볼 수 있습니다.")
+    : "승인 전에도 요청 내용과 요약, 계정명을 공개합니다. 비로그인 IP는 관리자만 볼 수 있습니다.";
   document.title = (editorIsNew ? "새 문서 작성" : editorOriginalTitle + (editorRequestMode ? " 편집 요청" : " (편집)")) + " - AonWiki";
   $("search-view").hidden = true;
   $("document-view").hidden = true;
@@ -4136,7 +4353,16 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("home").classList.remove("active");
   $("new").classList.add("active");
   if (editorIsNew) $("editor-heading").textContent = "새 문서 작성";
-  else $("editor-heading").replaceChildren(workspaceDocumentLink(editorOriginalTitle));
+  else {
+    const link = workspaceDocumentLink(editorOriginalTitle);
+    const colon = editorOriginalTitle.indexOf(":");
+    if (editorRequestMode && colon > 0) {
+      link.replaceChildren();
+      addText(link, "span", editorOriginalTitle.slice(0, colon)).className = "request-namespace";
+      link.append(editorOriginalTitle.slice(colon));
+    }
+    $("editor-heading").replaceChildren(link);
+  }
   $("editor-breadcrumb").textContent = editorRequestMode ? "(편집 요청)" : revisionId ? "(r" + revisionId + " 편집)" : "(편집)";
   $("editor-breadcrumb").hidden = editorIsNew;
   $("editor-publish-title").textContent = editorRequestMode ? "편집 요청" : editorIsNew ? "문서 등록" : "변경 사항 저장";
@@ -4154,10 +4380,11 @@ async function editPage(title = currentTitle, content = currentContent, options 
   syncEditorIdentity();
   // Keep the fetched revision as the comparison baseline, even when a draft is restored.
   editorOriginalSource = String(content || "").replace(/\r\n?/g, "\n");
-  let editorText = editorOriginalSource;
+  let editorText = editorProposal?.proposed_content ?? editorOriginalSource;
   try {
     const draft = JSON.parse(sessionStorage.getItem("aonwiki-draft") || "null");
     const draftHasChanges = draft && draft.originalTitle === editorOriginalTitle &&
+      Boolean(draft.request) === editorRequestMode && (draft.proposalId || 0) === (editorProposal?.id || 0) &&
       ((typeof draft.content === "string" && draft.content !== editorText) ||
        (typeof draft.title === "string" && draft.title !== $("editor-title").value));
     if (draftHasChanges && confirm("저장되지 않은 편집 초안이 있습니다. 복구할까요?")) {
@@ -4167,10 +4394,11 @@ async function editPage(title = currentTitle, content = currentContent, options 
   } catch {}
   if (options.appendMarkup) editorText += (editorText ? "\n\n" : "") + options.appendMarkup;
   $("editor-content").value = editorText;
+  $("editor-spelling-result")?.remove();
   resetEditorHighlightState();
   updateEditorHighlight({immediate:true});
   $("editor-counter").textContent = editorText.length.toLocaleString("ko-KR") + " / 200,000자";
-  $("editor-summary").value = "";
+  $("editor-summary").value = editorProposal?.summary || "";
   $("editor-status").textContent = "";
   $("editor-preview").replaceChildren();
   $("editor-comparison").replaceChildren();
@@ -4193,6 +4421,10 @@ function cancelEditor(event) {
   if (editorDraftTimer) clearTimeout(editorDraftTimer);
   sessionStorage.removeItem("aonwiki-draft");
   document.body.classList.remove("editor-active");
+  if (editorProposal) {
+    loadTalkRequest(editorProposal.id);
+    return;
+  }
   const destination = editorReturnTitle || editorOriginalTitle;
   editorReturnTitle = "";
   if (destination) {
@@ -4380,13 +4612,29 @@ $("editor-form").onsubmit = async event => {
   editorSavePending = true;
   syncEditorSaveButton();
   try {
-    if(editorRequestMode){
-      const requestResult=await api("/api/edit-request",{method:"POST",body:JSON.stringify({title:editorOriginalTitle,content,summary,consent:true})});
+    if (editorRequestMode) {
+      if (!editorBaseUpdatedAt) { status.textContent = "문서의 기준 판을 확인할 수 없습니다. 다시 열어 주세요."; return; }
+      if (content === editorOriginalSource) { status.textContent = "변경된 내용이 없습니다."; return; }
+      if (editorProposal && editorProposal.base_updated_at !== editorBaseUpdatedAt &&
+          !confirm("기준 판이 변경되었습니다. 최신 판과 비교하고 변경 내용을 모두 확인했습니까?")) {
+        setEditorMode("compare");
+        return;
+      }
+      const editing = editorProposal;
+      const requestId = pageNavigationSequence;
+      const requestResult = await api("/api/edit-request", {
+        method: editing ? "PATCH" : "POST", headers: editing ? requestHeaders(editing.id) : {},
+        body:JSON.stringify({title:editorOriginalTitle, content, summary, consent:true,
+          baseUpdatedAt:editorBaseUpdatedAt, publish:$("request-publish").checked,
+          ...(editing ? {id:editing.id, version:editing.version, action:"edit"} : {})})
+      });
+      if (requestResult.key) sessionStorage.setItem("aonwiki-request-" + requestResult.id, requestResult.key);
+      if (pageNavigationSequence !== requestId || $("editor-view").hidden) return;
       clearTimeout(editorDraftTimer);
-      sessionStorage.removeItem("aonwiki-draft");document.body.classList.remove("editor-active");
-      history.replaceState(null,"",routeFor(editorOriginalTitle));
-      await loadPage(editorOriginalTitle,false);
-      $("message").textContent="편집 요청 #"+requestResult.id+"을 제출했습니다. 관리자가 검토한 뒤 반영합니다.";
+      sessionStorage.removeItem("aonwiki-draft");
+      document.body.classList.remove("editor-active");
+      history.replaceState(null,"","#/discussion-request/" + requestResult.id);
+      await loadTalkRequest(requestResult.id);
       return;
     }
     const saved = await api("/api/page", {
@@ -4413,6 +4661,7 @@ $("editor-form").onsubmit = async event => {
 function saveEditorDraft() {
   sessionStorage.setItem("aonwiki-draft", JSON.stringify({
     originalTitle: editorOriginalTitle,
+    request: editorRequestMode, proposalId: editorProposal?.id || 0,
     title: $("editor-title").value,
     content: $("editor-content").value
   }));
@@ -4432,6 +4681,7 @@ $("editor-title").addEventListener("input", () => {
   if (!$("editor-preview-pane").hidden) scheduleServerEditorPreview();
 });
 $("editor-content").addEventListener("input", () => {
+  $("editor-spelling-result")?.remove();
   const content=$("editor-content").value;
   // A file upload can finish while the comparison is visible.
   if (!$("editor-compare-pane").hidden) setEditorMode("write", { render: false });
@@ -4444,89 +4694,125 @@ $("editor-content").addEventListener("input", () => {
 
 function runEditorCorrectionBot() {
   const field = $("editor-content");
-  if (!field) return;
+  if (!field || field.readOnly || field.disabled || editorSavePending) return;
+  const source = field.value;
+  const {selectionStart, selectionEnd, selectionDirection} = field;
+  const requestId = pageNavigationSequence;
+  const {changes, hasText} = inspectSpelling(source);
+  const selected = changes.map(change => !change.review);
+  const dialog = $("dialog"), save = $("save");
+  const current = () => requestId === pageNavigationSequence && !$("editor-view").hidden &&
+    !editorSavePending && !field.readOnly && !field.disabled;
 
-  const rules = [
-    [/안되요/gu, "안 돼요"], [/됬/gu, "됐"], [/되요/gu, "돼요"],
-    [/어떻해/gu, "어떻게"], [/몇일/gu, "며칠"], [/왠만/gu, "웬만"],
-    [/웬지/gu, "왠지"], [/금새/gu, "금세"], [/희안/gu, "희한"],
-    [/어의없/gu, "어이없"], [/역활/gu, "역할"], [/일부로/gu, "일부러"],
-    [/오랫만/gu, "오랜만"], [/구지/gu, "굳이"], [/설레임/gu, "설렘"],
-    [/아니예요/gu, "아니에요"], [/아니였/gu, "아니었"], [/뭐에요/gu, "뭐예요"],
-    [/할께요/gu, "할게요"], [/갈께요/gu, "갈게요"], [/볼께요/gu, "볼게요"],
-    [/할께/gu, "할게"], [/갈께/gu, "갈게"], [/뵈요/gu, "봬요"], [/않되/gu, "안 되"],
-    [/할수있/gu, "할 수 있"], [/할수없/gu, "할 수 없"],
-    [/될수있/gu, "될 수 있"], [/될수없/gu, "될 수 없"],
-    [/수있습니다/gu, "수 있습니다"], [/수없습니다/gu, "수 없습니다"],
-    [/수있는/gu, "수 있는"], [/수없는/gu, "수 없는"],
-    [/할거에요/gu, "할 거예요"], [/갈거에요/gu, "갈 거예요"], [/될거에요/gu, "될 거예요"]
-  ];
+  function replaceDraft(content, start, end) {
+    const pane = $("editor-code-pane");
+    const scroll = pane.scrollTop;
+    field.setRangeText(content, 0, field.value.length, "end");
+    field.setSelectionRange(start, end, selectionDirection);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus({preventScroll: true});
+    pane.scrollTop = scroll;
+  }
 
-  const protectedPattern = /\{\{\{[\s\S]*?\}\}\}|https?:\/\/[^\s<>\]]+|\[\[[^\]\n]*\]\]|\[[^\]\n]*\]|\x60[^\x60\n]*\x60/gi;
-  const protectedTokens = [];
-  const protect = value => String(value).replace(protectedPattern, token => {
-    const index = protectedTokens.push(token) - 1;
-    return "\uE000" + index + "\uE001";
-  });
-  const restore = value => String(value).replace(/\uE000(\d+)\uE001/g, (match, index) =>
-    protectedTokens[Number(index)] ?? match
-  );
-
-  const changes = [];
-  let insideCodeBlock = false;
-  const correctedLines = field.value.split("\n").map((line, lineIndex) => {
-    if (insideCodeBlock) {
-      if (/^\s*\}\}\}\s*$/.test(line)) insideCodeBlock = false;
-      return line;
+  function apply() {
+    const chosen = changes.filter((change, i) => selected[i]);
+    if (!chosen.length) return dialog.close();
+    if (!current() || field.value !== source) {
+      throw new Error("검사한 뒤 본문이 변경되었습니다. 창을 닫고 다시 검사해 주세요.");
     }
-    if (/^\s*\{\{\{/.test(line)) {
-      if (!/\}\}\}\s*$/.test(line)) insideCodeBlock = true;
-      return line;
-    }
+    const result = applySpellingChanges(source, chosen, selectionStart, selectionEnd);
+    if (!result) throw new Error("교정 후 문서가 200,000자를 넘습니다. 일부 항목을 해제해 주세요.");
+    dialog.close();
+    replaceDraft(result.content, result.start, result.end);
+    const report = document.createElement("div");
+    report.id = "editor-spelling-result";
+    report.setAttribute("role", "status");
+    report.append(createAonUiIcon("check"), chosen.length.toLocaleString("ko-KR") + "곳을 편집기에 반영했습니다.");
+    const revert = addText(report, "button", "되돌리기");
+    revert.type = "button";
+    revert.prepend(createAonUiIcon("rotate-ccw"));
+    revert.onclick = () => {
+      if (!current() || field.value !== result.content) return;
+      replaceDraft(source, selectionStart, selectionEnd);
+    };
+    $("editor-autocorrect").closest(".editor-counterbar").after(report);
+  }
 
-    let result = protect(line);
-    for (const [pattern, replacement] of rules) {
-      const matches = result.match(pattern) || [];
-      if (!matches.length) continue;
-      for (const before of matches) changes.push({ line: lineIndex + 1, before, after: replacement });
-      result = result.replace(pattern, replacement);
-    }
-    return restore(result);
-  });
-
+  showDialog("맞춤법과 띄어쓰기", [], apply, "닫기");
+  $("dialog-title").prepend(createAonUiIcon("spell-check"), " ");
+  const body = $("dialog-body");
+  const panel = document.createElement("div");
+  panel.id = "editor-spelling-review";
+  body.append(panel);
   if (!changes.length) {
-    $("editor-status").textContent = "교정 BOT: 보호 영역을 제외한 본문에서 등록된 명확한 오타를 찾지 못했습니다.";
+    const message = !source.trim() ? "본문을 입력한 뒤 다시 검사해 주세요." :
+      hasText ? "검사한 본문에서 교정할 표현을 찾지 못했습니다." : "검사할 한국어 본문이 없습니다.";
+    addText(panel, "strong", message);
+    if (source.trim()) addText(panel, "p", "자주 틀리는 표현과 띄어쓰기를 검사합니다. 문단 제목, 인용문, 링크와 코드는 그대로 둡니다.").className = "dialog-help";
     return;
   }
 
-  const unique = [];
-  const seen = new Set();
-  for (const change of changes) {
-    const key = change.line + "\u0000" + change.before + "\u0000" + change.after;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(change);
+  const summary = document.createElement("div");
+  summary.className = "spelling-summary";
+  panel.append(summary);
+  addText(summary, "strong", "교정 후보 " + changes.length.toLocaleString("ko-KR") + "곳");
+  const toggle = addText(summary, "button", "");
+  toggle.type = "button";
+  toggle.className = "button";
+  const list = document.createElement("div");
+  panel.append(list);
+  const more = addText(panel, "button", "더 보기");
+  more.type = "button";
+  more.className = "button";
+  more.prepend(createAonUiIcon("chevron-down"));
+  addText(panel, "p", (changes.some(change => change.review) ? "‘문맥 확인’ 항목은 뜻에 맞을 때만 선택하세요. " : "") +
+    "선택한 항목은 초안에 반영됩니다. 저장하면 봇이 수정한 줄의 명확한 오류를 다시 확인합니다.").className = "dialog-help";
+
+  let shown = 0, count = selected.filter(Boolean).length;
+  function update() {
+    const all = count === changes.length;
+    setAonIconLabel(toggle, all ? "x" : "check", all ? "전체 해제" : "전체 선택");
+    setAonIconLabel(save, count ? "check" : "x", count ? count.toLocaleString("ko-KR") + "곳 적용" : "닫기");
   }
-  const preview = unique.slice(0, 8)
-    .map(change => change.line + "행: " + change.before + " → " + change.after)
-    .join("\n");
-  const omitted = unique.length > 8 ? "\n외 " + (unique.length - 8) + "개 유형" : "";
-
-  if (!window.confirm(
-    "교정 후보 " + changes.length + "건을 찾았습니다.\n\n" +
-    preview + omitted +
-    "\n\nURL, 내부·외부 링크, 인라인 코드와 {{{ }}} 영역은 보존합니다.\n교정 결과를 편집기에 적용할까요?"
-  )) return;
-
-  const selectionStart = field.selectionStart;
-  const selectionEnd = field.selectionEnd;
-  field.value = correctedLines.join("\n");
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  field.setSelectionRange(Math.min(selectionStart, field.value.length), Math.min(selectionEnd, field.value.length));
-  $("editor-status").textContent = "교정 BOT: " + changes.length + "건을 수정했습니다. 저장 전 미리보기에서 확인하세요.";
-  focusAonWikiEditor();
+  function showMore() {
+    const end = Math.min(shown + 40, changes.length);
+    for (; shown < end; shown++) {
+      const index = shown, {start, before, after, line, review} = changes[index];
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = selected[index];
+      input.onchange = () => {
+        selected[index] = input.checked;
+        count += input.checked ? 1 : -1;
+        update();
+      };
+      label.append(input);
+      const text = document.createElement("span");
+      label.append(text);
+      addText(text, "small", line + "행" + (review ? " · 문맥 확인" : ""));
+      // Include adjacent syllables so a changed stem or space reads naturally.
+      const left = source.slice(Math.max(0, start - 8), start).match(/[가-힣]+$/)?.[0] || "";
+      const right = source.slice(start + before.length, start + before.length + 8).match(/^[가-힣]+/)?.[0] || "";
+      addText(text, "del", left + before + right);
+      text.append(" ", createAonUiIcon("arrow-right"), " ");
+      addText(text, "ins", left + after + right);
+      list.append(label);
+    }
+    more.hidden = shown === changes.length;
+  }
+  toggle.onclick = () => {
+    const checked = count !== changes.length;
+    selected.fill(checked);
+    count = checked ? changes.length : 0;
+    for (const input of list.querySelectorAll("input")) input.checked = checked;
+    update();
+  };
+  more.onclick = showMore;
+  showMore();
+  update();
 }
-$("editor-autocorrect")?.addEventListener("click",runEditorCorrectionBot);
+$("editor-autocorrect")?.addEventListener("click", runEditorCorrectionBot);
 
 function escapeHighlightText(value) {
   return String(value).replace(/[&<>"']/g, char => ({
@@ -5908,7 +6194,8 @@ async function editLatestDocument(title, button, status) {
     const {page} = await api("/api/page?title=" + encodeURIComponent(title));
     if (requestId !== pageNavigationSequence) return;
     if (!page) return editPage("", "", {initialTitle: title});
-    await editPage(title, page.content, {request: page.canEdit === false});
+    if (page.canEdit === false) startEditRequest(title);
+    else await editPage(title, page.content);
   } catch (error) {
     if (requestId === pageNavigationSequence) status.textContent = error.message;
   } finally { button.disabled = false; }
@@ -6134,7 +6421,8 @@ function appendRevisionDetails(info, item, title, preview = false) {
   }
   const request = /^편집 요청 #(\d+) 승인:\s*(.*)$/.exec(item.summary || "");
   if (request) {
-    const tag = addText(info, "em", "(편집 요청)");
+    const tag = addText(info, "a", "(편집 요청)");
+    tag.href = "#/discussion-request/" + request[1];
     tag.title = "편집 요청 #" + request[1];
     tag.className = "history-action";
   }

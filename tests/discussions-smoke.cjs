@@ -32,6 +32,15 @@ db.exec(`
     (5,1,'네 번째','담당자','2026-01-04','2026-01-05',0),
     (6,1,'최신 댓글','위키 관리자','2026-01-06','',0),
     (9,1,'삭제된 내용','일반회원','2026-01-07','',1);
+  CREATE TABLE edit_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL, requester TEXT NOT NULL,
+    proposed_content TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', base_updated_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+    created_at TEXT NOT NULL, reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at TEXT NOT NULL DEFAULT ''
+  );
+  INSERT INTO edit_requests VALUES
+    (2,'다른 문서','작성자','비공개 본문','비공개 사유','2026-01-01','accepted','2026-01-03','담당자','2026-01-04'),
+    (3,'연습장','작성자','비공개 본문','비공개 사유','2026-01-01','rejected','2026-01-02','담당자','2026-01-03');
 `);
 
 function prepare(sql, values = []) {
@@ -153,21 +162,26 @@ async function test() {
   assert.deepEqual(await filtered("paused"), []);
   await api("discussion?id=" + own.id, {}, "GET", undefined, 404);
 
-  // The public feed has an explicit five-column contract, even on single-item
-  // reads, or when a non-admin requests additional fields.
+  await testEditRequests(api, {admin, writer, moderator, reader});
+  console.log("Discussion migration, moderation, previews, request privacy, lifecycle and conflicts passed.");
+}
+
+async function testEditRequests(api, {admin, writer, moderator, reader}) {
+  // Legacy and default-private proposals retain the five-column public contract.
   await api("page/protection", admin, "PUT", {title: "연습장", level: "admin"});
   const proposal = {title: "연습장", content: "비공개 본문", summary: "비공개 사유", consent: true};
-  const {id} = await api("edit-request", {}, "POST", proposal, 201);
-  db.exec(`INSERT INTO edit_requests (id,page_title,requester,proposed_content,summary,base_updated_at,status,created_at,reviewed_by,reviewed_at)
-    VALUES (2,'다른 문서','작성자','비공개 본문','비공개 사유','2026-01-01','accepted','2026-01-03','담당자','2026-01-04'),
-           (3,'연습장','작성자','비공개 본문','비공개 사유','2026-01-01','rejected','2026-01-02','담당자','2026-01-03')`);
+  const {id, key} = await api("edit-request", {}, "POST", proposal, 201);
   const feed = "discussion-requests?";
+  const requestDetail = async (id, actor = {}) => (await api(feed + "id=" + id, actor)).requests[0];
+  const patch = (actor, id, action, fields = {}, status = 200) =>
+    api("edit-request", actor, "PATCH", {id, action, ...fields}, status);
+  const privateFields = ["created_at", "id", "page_title", "reviewed_at", "status"];
   for (const actor of [{}, writer, reader]) {
     const data = await api(feed + "include=content&isAdmin=1", actor);
     assert.equal(data.isAdmin, false);
     assert.equal(data.total, 3);
     for (const row of data.requests) {
-      assert.deepEqual(Object.keys(row).sort(), ["created_at", "id", "page_title", "reviewed_at", "status"]);
+      assert.deepEqual(Object.keys(row).sort(), privateFields);
     }
     const byId = await api(feed + "id=" + id, actor);
     assert.deepEqual(byId.requests, [data.requests[0]]);
@@ -191,10 +205,148 @@ async function test() {
   assert.equal(privateFeed.requests[0].requester, "IP 192.0.2.123");
   assert.equal(privateFeed.requests[0].proposed_content, proposal.content);
   assert.equal((await api("edit-requests", admin)).requests[0].summary, proposal.summary);
+  assert.deepEqual(Object.keys(await requestDetail(3, writer)).sort(), privateFields);
+  assert.equal((await requestDetail(3, moderator)).published, false);
+  await patch(writer, 3, "reopen", {}, 403);
+  const ownerKey = value => ({"X-AonWiki-Request-Key": value});
+  assert.ok(key);
+  const ownedPrivate = await requestDetail(id, ownerKey(key));
+  assert.equal(ownedPrivate.published, false);
+  assert.equal(ownedPrivate.canEdit, true);
+  assert.equal(ownedPrivate.proposed_content, proposal.content);
+  assert.doesNotMatch(JSON.stringify([ownedPrivate, privateFeed]), /owner_hash|"key"/);
+  assert.ok(!JSON.stringify([ownedPrivate, privateFeed]).includes(key));
   await api("edit-request", moderator, "PATCH", {id, action: "reject"});
   assert.deepEqual(await requestIds("status=pending"), []);
   assert.equal((await api(feed + "id=" + id)).requests[0].status, "rejected");
-  console.log("Discussion migration, moderation, previews and public request privacy passed.");
+
+  // Sharing requires a Boolean opt-in on creation, never an incidental edit flag.
+  const personal = await api("edit-request", writer, "POST", {...proposal, publish: "false"}, 201);
+  await patch(writer, personal.id, "edit", {...proposal, content: "비공개 수정", publish: true});
+  assert.equal((await requestDetail(personal.id, writer)).proposed_content, "비공개 수정");
+  assert.deepEqual(Object.keys(await requestDetail(personal.id, reader)).sort(), privateFields);
+  await patch(writer, personal.id, "reject");
+
+  // Interleave another page so the history numbers cannot be mistaken for row IDs.
+  db.exec(`
+    INSERT INTO revisions (title, content, created_at) VALUES
+      ('연습장','초안','2025-12-01'), ('다른 문서','별개','2025-12-01'),
+      ('연습장','원문','2026-01-01'), ('다른 문서','별개 수정','2026-01-01');
+  `);
+  const publish = {title: "연습장", content: "원문 추가", summary: "공개 제안", consent: true, publish: true};
+  const signed = await api("edit-request", writer, "POST", publish, 201);
+  assert.equal(signed.key, null);
+  const guest = await api("edit-request", {}, "POST", publish, 201);
+  assert.ok(guest.key && guest.key !== key);
+  const guestOwner = ownerKey(guest.key);
+  assert.deepEqual(Object.keys(await requestDetail(id, guestOwner)).sort(), privateFields);
+  const pending = await api(feed + "status=pending&include=content");
+  assert.equal(pending.total, 2);
+  for (const row of pending.requests) {
+    assert.equal(row.requester, row.id === signed.id ? "작성자" : "비로그인 사용자");
+    assert.equal(row.delta, 3);
+    assert.deepEqual(Object.keys(row).sort(), [...privateFields, "requester", "delta", "edited_at"].sort());
+  }
+  const viewer = await requestDetail(guest.id);
+  assert.equal(viewer.published, true);
+  assert.equal(viewer.requester, "비로그인 사용자");
+  assert.equal(viewer.base_content, "원문");
+  assert.equal(viewer.proposed_content, publish.content);
+  assert.equal(viewer.summary, publish.summary);
+  for (const field of ["canEdit", "canClose", "canAccept", "canReopen"]) {
+    assert.equal(viewer[field], false, field);
+  }
+  const owner = await requestDetail(guest.id, {...guestOwner, "CF-Connecting-IP": "192.0.2.55"});
+  assert.equal(owner.canEdit, true);
+  assert.equal(owner.canClose, true);
+  assert.equal(owner.canAccept, false);
+  assert.equal((await requestDetail(guest.id, ownerKey(key))).canEdit, false);
+  const visible = JSON.stringify([pending, viewer, owner]);
+  assert.doesNotMatch(visible, /owner_hash|"key"|192\.0\.2\./);
+  assert.ok(!visible.includes(guest.key));
+  const edits = {content: "원문 수정본", summary: "요약 수정", consent: true, version: 1};
+  for (const actor of [{}, ownerKey(key), writer, moderator]) {
+    await patch(actor, guest.id, "edit", edits, 403);
+  }
+  await patch(guestOwner, guest.id, "accept", {}, 403);
+  await patch(guestOwner, guest.id, "edit", edits);
+  assert.equal((await requestDetail(guest.id)).version, 2);
+  await patch(guestOwner, guest.id, "reject", {reason: "재검토", version: 2});
+  const closed = await requestDetail(guest.id, guestOwner);
+  assert.equal(closed.status, "rejected");
+  assert.equal(closed.reviewed_by, "비로그인 사용자");
+  assert.equal(closed.close_reason, "재검토");
+  assert.equal(closed.canReopen, true);
+  await patch({}, guest.id, "reopen", {}, 403);
+  await patch(guestOwner, guest.id, "reopen", {version: 3});
+  const reopened = await requestDetail(guest.id);
+  assert.equal(reopened.status, "pending");
+  assert.deepEqual([reopened.reviewed_by, reopened.reviewed_at, reopened.close_reason], ["", "", ""]);
+  await patch(moderator, guest.id, "reject", {reason: "관리자 검토", version: 4});
+  assert.equal((await requestDetail(guest.id, guestOwner)).canReopen, false);
+  await patch(guestOwner, guest.id, "reopen", {}, 403);
+  await patch(moderator, guest.id, "reopen", {version: 5});
+
+  const authored = await requestDetail(signed.id, writer);
+  assert.equal(authored.canEdit, true);
+  assert.equal(authored.canClose, true);
+  assert.equal(authored.canAccept, false);
+  assert.deepEqual(authored.base, {id: 3, rev_no: 2});
+  assert.equal(authored.accepted, null);
+  for (const actor of [reader, guestOwner]) {
+    await patch(actor, signed.id, "edit", edits, 403);
+    await patch(actor, signed.id, "reject", {}, 403);
+    await patch(actor, signed.id, "accept", {}, 403);
+  }
+  await patch(writer, signed.id, "accept", {}, 403);
+  await patch(writer, signed.id, "edit", {...edits, consent: false}, 400);
+  await patch(writer, signed.id, "edit", edits);
+  await patch(writer, signed.id, "edit", edits, 409);
+  await patch(moderator, signed.id, "accept", {version: 1}, 409);
+  const revised = await requestDetail(signed.id, moderator);
+  assert.equal(revised.canAccept, true);
+  assert.equal(revised.canEdit, false);
+  assert.equal(revised.version, 2);
+  assert.ok(revised.edited_at);
+  assert.equal(revised.proposed_content, edits.content);
+  assert.equal(revised.summary, edits.summary);
+  assert.equal(revised.delta, 4);
+  const approved = await patch(moderator, signed.id, "accept", {version: revised.version});
+  const result = await requestDetail(signed.id);
+  assert.equal(result.status, "accepted");
+  assert.equal(result.reviewed_by, "담당자");
+  assert.equal(result.reviewed_at, approved.updated_at);
+  assert.deepEqual(result.base, authored.base);
+  assert.deepEqual(result.accepted, {id: 5, rev_no: 3});
+  const history = async () => (await api("history?title=연습장&include=content")).revisions;
+  const saved = await history();
+  assert.equal(saved[0].id, result.accepted.id);
+  assert.equal(saved[0].content, edits.content);
+  assert.equal(saved[0].previous_id, result.base.id);
+  assert.equal(saved[1].content, result.base_content);
+  await patch(moderator, signed.id, "accept", {}, 404);
+
+  // A different proposal still points at the old page even with its latest version.
+  const stale = await requestDetail(guest.id, moderator);
+  assert.equal(stale.stale, true);
+  assert.equal(stale.canAccept, false);
+  assert.equal(stale.base_content, "원문");
+  await patch(moderator, guest.id, "accept", {version: stale.version}, 409);
+  await patch(guestOwner, guest.id, "edit", {...edits, version: stale.version}, 409);
+  await api("edit-request", writer, "POST", {...publish, baseUpdatedAt: stale.base_updated_at}, 409);
+  await patch(guestOwner, guest.id, "edit", {...publish, version: stale.version, baseUpdatedAt: approved.updated_at});
+  const current = await requestDetail(guest.id, moderator);
+  assert.equal(current.stale, false);
+  assert.deepEqual(current.base, result.accepted);
+  assert.equal(current.base_content, edits.content);
+  // Simulate a revision of the proposal after review but before the approval batch.
+  beforeBatch = () => db.prepare("UPDATE edit_requests SET version = version + 1 WHERE id = ?").run(guest.id);
+  await patch(moderator, guest.id, "accept", {version: current.version}, 409);
+  const concurrent = await requestDetail(guest.id);
+  assert.equal(concurrent.version, current.version + 1);
+  assert.equal(concurrent.status, "pending");
+  assert.deepEqual(await history(), saved);
+  assert.equal(db.prepare("SELECT content FROM pages WHERE title = '연습장'").get().content, edits.content);
 }
 
 test().catch(error => { console.error(String(error)); process.exitCode = 1; }).finally(() => db.close());

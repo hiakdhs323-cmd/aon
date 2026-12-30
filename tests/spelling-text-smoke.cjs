@@ -9,6 +9,8 @@ const assert = require("node:assert/strict");
     "[include(틀:됬다,\n인자=[[됬다|표시]],다음=됬다)]", "[* 각주\n[[됬다]] [br] 됬다]",
     "@됬다=됬다@", "{{틀|됬다={{됬다}}}}",
     "https://example.com/됬다?x=됬다", "WWW.example.org/됬다", "됬다@example.org",
+    "example.co.kr/됬다?x=됬다", "example.org:5000/문서/됬다",
+    '"됬다"', "'됬다'", "“됬다”", "「됬다」", "‘됬다’", "『됬다』",
     "\x60됬다\x60", "\x60\x60\x60js\n됬다()\n\x60\x60\x60", "~~~js\n됬다\n~~~",
     '<code title="됬다 >">됬다 <code>됬다</code> 됬다</code>',
     '<syntaxhighlight lang="js">\n됬다\n</syntaxhighlight>', "<PRE>됬다</PRE>",

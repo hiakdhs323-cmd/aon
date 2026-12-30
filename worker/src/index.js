@@ -36,7 +36,7 @@ function getCors(request, env) {
     ...(trustedOrigin ? { "Access-Control-Allow-Origin": trustedOrigin } : {}),
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type,X-AonWiki-Admin-Token,X-Admin-Bootstrap-Secret,X-AonWiki-Request",
+    "Access-Control-Allow-Headers": "Content-Type,X-AonWiki-Admin-Token,X-Admin-Bootstrap-Secret,X-AonWiki-Request,X-AonWiki-Request-Key",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -509,8 +509,64 @@ async function ensureEditRequestSchema(env) {
     await env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS edit_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, page_title TEXT NOT NULL, requester TEXT NOT NULL, proposed_content TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', base_updated_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')), created_at TEXT NOT NULL, reviewed_by TEXT NOT NULL DEFAULT '', reviewed_at TEXT NOT NULL DEFAULT '')"
     ).run();
+    // Existing requests stay private. Only the submitter of a new request can opt in.
+    const extra = {
+      base_content: "TEXT", delta: "INTEGER", published: "INTEGER NOT NULL DEFAULT 0",
+      owner_hash: "TEXT NOT NULL DEFAULT ''", edited_at: "TEXT NOT NULL DEFAULT ''",
+      close_reason: "TEXT NOT NULL DEFAULT ''", version: "INTEGER NOT NULL DEFAULT 1"
+    };
+    const columns = await env.DB.prepare("PRAGMA table_info(edit_requests)").all();
+    for (const [column, type] of Object.entries(extra)) {
+      if (columns.results.some(row => row.name === column)) continue;
+      try {
+        await env.DB.prepare(`ALTER TABLE edit_requests ADD COLUMN ${column} ${type}`).run();
+      } catch (error) {
+        if (!/duplicate column name/i.test(error.message)) throw error;
+      }
+    }
     editRequestSchemaReady = true;
   }
+}
+
+async function ownsEditRequest(request, user, row) {
+  if (!row.owner_hash) return false;
+  if (row.owner_hash === "account") return user?.username === row.requester;
+  const key = request.headers.get("X-AonWiki-Request-Key");
+  return Boolean(key && key.length === 36 && constantTimeEqual(await sha256(key), row.owner_hash));
+}
+
+function publicRequestName(name) {
+  return name?.startsWith("IP ") ? "비로그인 사용자" : name;
+}
+
+async function describeEditRequest(env, request, user, row, detail) {
+  const {id, page_title, created_at, reviewed_at, status} = row;
+  const result = {id, page_title, created_at, reviewed_at, status};
+  const owner = detail && await ownsEditRequest(request, user, row);
+  if (!user?.isAdmin && !owner && !row.published) return result;
+  const name = value => user?.isAdmin ? value : publicRequestName(value);
+  Object.assign(result, {requester: name(row.requester), delta: row.delta, edited_at: row.edited_at});
+  if (!detail) return result;
+  await ensureRevisionSchema(env);
+  // Match by timestamp within this page, using the same page-local numbers as history.
+  const revision = stamp => env.DB.prepare(`SELECT id, content,
+    (SELECT COUNT(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no
+    FROM revisions r WHERE title = ? AND created_at = ? AND is_deleted = 0 ORDER BY id DESC LIMIT 1`)
+    .bind(page_title, stamp).first();
+  const [page, base, accepted] = await Promise.all([
+    env.DB.prepare("SELECT content, updated_at FROM pages WHERE title = ?").bind(page_title).first(),
+    revision(row.base_updated_at), status === "accepted" ? revision(reviewed_at) : null
+  ]);
+  const stale = !page || page.updated_at !== row.base_updated_at;
+  const baseContent = row.base_content ?? base?.content ?? (stale ? null : page.content);
+  const info = rev => rev ? {id: rev.id, rev_no: rev.rev_no} : null;
+  const canManage = Boolean(user?.isAdmin || owner);
+  return {...result, reviewed_by: name(row.reviewed_by), summary: row.summary, proposed_content: row.proposed_content,
+    base_updated_at: row.base_updated_at, base_content: baseContent, close_reason: row.close_reason,
+    delta: baseContent == null ? null : row.proposed_content.length - baseContent.length,
+    base: info(base), accepted: info(accepted), published: !!row.published, stale, version: row.version,
+    canAccept: Boolean(user?.isAdmin && !stale), canEdit: owner, canClose: canManage,
+    canReopen: Boolean(user?.isAdmin || (owner && row.requester === row.reviewed_by))};
 }
 
 function cleanImageName(value, contentType) {
@@ -2604,20 +2660,20 @@ export default {
         if (pageTitle) { conditions.push("page_title = ?"); values.push(pageTitle); }
         if (status !== "all") { conditions.push("status = ?"); values.push(status); }
         const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
-        const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC" : "created_at DESC, id DESC";
-        const isAdmin = Boolean((await currentUser(request, env))?.isAdmin);
+        const order = params.get("sort") === "oldest" ? "created_at ASC, id ASC"
+          : "COALESCE(NULLIF(reviewed_at,''), NULLIF(edited_at,''), created_at) DESC, id DESC";
+        const detail = params.has("id");
+        const user = await currentUser(request, env);
         await ensureEditRequestSchema(env);
-        // Public requests must never select proposals, summaries or identities,
-        // even when filtering for a single request or supplying extra parameters.
-        const fields = "id, page_title, created_at, reviewed_at, status" +
-          (isAdmin ? ", requester" : "") +
-          (isAdmin && params.has("id") ? ", proposed_content, summary, base_updated_at" : "");
+        const fields = "id, page_title, created_at, reviewed_at, status, published, edited_at, delta, requester" +
+          (detail ? ", proposed_content, summary, base_updated_at, base_content, owner_hash, reviewed_by, close_reason, version" : "");
         const [items, count] = await Promise.all([
           env.DB.prepare(`SELECT ${fields} FROM edit_requests${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
             .bind(...values, limit, offset).all(),
           env.DB.prepare("SELECT COUNT(*) AS total FROM edit_requests" + where).bind(...values).first()
         ]);
-        return response({ requests: items.results, total: count.total, limit, offset, pageTitle, status, isAdmin }, 200, cors);
+        const requests = await Promise.all(items.results.map(row => describeEditRequest(env, request, user, row, detail)));
+        return response({requests, total: count.total, limit, offset, pageTitle, status, isAdmin: Boolean(user?.isAdmin)}, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "POST") {
         const authenticatedUser = contributor;
@@ -3328,16 +3384,27 @@ export default {
         if (!title) return response({ error: "편집 요청 대상 문서를 지정하세요." }, 400, cors);
         if (content.length > 200000) return response({ error: "제안 문서는 200,000자 이하로 작성해 주세요." }, 413, cors);
         if (!content.trim()) return response({ error: "제안할 문서 내용을 입력하세요." }, 400, cors);
-        const page = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE title = ?").bind(title).first();
+        const page = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ?").bind(title).first();
         if (!page) return response({ error: "편집 요청 대상 문서를 찾을 수 없습니다." }, 404, cors);
-        const permission = await checkPageEditPermission(env, user, title);
-        if (!permission) return response({ error: "이 문서는 직접 편집할 수 있습니다. 편집 화면을 새로고침하세요." }, 409, cors);
+        // A request is also allowed on an editable document. Publishing it still requires review.
+        if (body.baseUpdatedAt && body.baseUpdatedAt !== page.updated_at) {
+          return response({ error: "작성하는 동안 문서가 변경되었습니다. 최신 판을 확인해 주세요." }, 409, cors);
+        }
+        if (page.content === content) return response({error: "변경된 내용이 없습니다."}, 400, cors);
         await ensureEditRequestSchema(env);
         const now = new Date().toISOString();
-        const result = await env.DB.prepare(
-          "INSERT INTO edit_requests (page_title, requester, proposed_content, summary, base_updated_at, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)"
-        ).bind(title, user.username, content, summary, page.updated_at, now).run();
-        return response({ ok: true, id: Number(result.meta?.last_row_id || 0), title, created_at: now }, 201, cors);
+        // A shared IP address is not proof of ownership. Send a per-request secret only once.
+        const key = user.isAnonymous ? crypto.randomUUID() : null;
+        const ownerHash = key ? await sha256(key) : "account";
+        const result = await env.DB.prepare(`INSERT INTO edit_requests
+          (page_title, requester, proposed_content, summary, base_updated_at, status, created_at,
+           base_content, delta, owner_hash, published)
+          SELECT title, ?, ?, ?, updated_at, 'pending', ?, content, ?, ?, ? FROM pages
+          WHERE title = ? AND updated_at = ?`)
+          .bind(user.username, content, summary, now, content.length - page.content.length, ownerHash,
+            Number(body.publish === true), title, page.updated_at).run();
+        if (!result.meta.changes) return response({error: "문서가 변경되었습니다. 최신 판을 확인해 주세요."}, 409, cors);
+        return response({ok: true, id: Number(result.meta.last_row_id), title, created_at: now, key}, 201, cors);
       }
       if (url.pathname === "/api/edit-requests" && request.method === "GET") {
         const user = await currentUser(request, env);
@@ -3351,24 +3418,60 @@ export default {
       }
       if (url.pathname === "/api/edit-request" && request.method === "PATCH") {
         const user = contributor;
-        if (!user?.isAdmin) return response({ error: "편집 요청을 처리하려면 위키 관리자 권한이 필요합니다." }, 403, cors);
         await ensureEditRequestSchema(env);
         const body = await readJsonBody(request);
         const id = Number(body.id);
         const action = String(body.action || "");
-        if (!Number.isSafeInteger(id) || id < 1 || !["accept", "reject"].includes(action)) {
+        if (!Number.isSafeInteger(id) || id < 1 || !["accept", "reject", "reopen", "edit"].includes(action)) {
           return response({ error: "올바른 편집 요청 처리 값이 아닙니다." }, 400, cors);
         }
-        const editRequest = await env.DB.prepare(
-          "SELECT id, page_title, requester, proposed_content, summary, base_updated_at, status FROM edit_requests WHERE id = ?"
-        ).bind(id).first();
-        if (!editRequest || editRequest.status !== "pending") return response({ error: "대기 중인 편집 요청을 찾을 수 없습니다." }, 404, cors);
+        const editRequest = await env.DB.prepare("SELECT * FROM edit_requests WHERE id = ?").bind(id).first();
+        const owner = editRequest && await ownsEditRequest(request, user, editRequest);
+        if ((!user?.isAdmin && !owner) || (action === "accept" && !user?.isAdmin) ||
+            (action === "edit" && !owner) ||
+            (action === "reopen" && !user?.isAdmin && editRequest.reviewed_by !== editRequest.requester)) {
+          return response({error: "이 편집 요청을 처리할 권한이 없습니다."}, 403, cors);
+        }
+        if (!editRequest || editRequest.status !== (action === "reopen" ? "rejected" : "pending")) {
+          return response({ error: "처리할 수 있는 편집 요청을 찾을 수 없습니다." }, 404, cors);
+        }
         const now = new Date().toISOString();
+        const conflict = () => response({error: "편집 요청이 변경되었습니다. 새로고침한 뒤 다시 확인해 주세요."}, 409, cors);
+        const version = editRequest.version;
+        if (body.version != null && body.version !== version) return conflict();
         if (action === "reject") {
-          const rejected = await env.DB.prepare("UPDATE edit_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'")
-            .bind(user.username, now, id).run();
-          if (!rejected.meta.changes) return response({ error: "이미 처리된 편집 요청입니다." }, 409, cors);
+          const reason = String(body.reason || "").trim().slice(0, 500);
+          const rejected = await env.DB.prepare(`UPDATE edit_requests SET status = 'rejected', reviewed_by = ?,
+            reviewed_at = ?, close_reason = ?, version = version + 1 WHERE id = ? AND status = 'pending' AND version = ?`)
+            .bind(user?.isAdmin ? user.username : editRequest.requester, now, reason, id, version).run();
+          if (!rejected.meta.changes) return conflict();
           return response({ ok: true, id, status: "rejected" }, 200, cors);
+        }
+        if (action === "reopen") {
+          const reopened = await env.DB.prepare(`UPDATE edit_requests SET status = 'pending', reviewed_by = '',
+            reviewed_at = '', close_reason = '', version = version + 1 WHERE id = ? AND status = 'rejected' AND version = ?`)
+            .bind(id, version).run();
+          if (!reopened.meta.changes) return conflict();
+          return response({ok: true, id, status: "pending"}, 200, cors);
+        }
+        if (action === "edit") {
+          if (body.consent !== true) return response({error: "기여 조건에 동의해 주세요."}, 400, cors);
+          const content = String(body.content || "");
+          const summary = String(body.summary || "").trim().slice(0, 200);
+          if (!content.trim() || content.length > 200000) {
+            return response({error: "기준 판과 다른 내용을 1~200,000자로 입력해 주세요."}, 400, cors);
+          }
+          const page = await env.DB.prepare("SELECT content, updated_at FROM pages WHERE title = ?").bind(editRequest.page_title).first();
+          if (!page || page.updated_at !== (body.baseUpdatedAt || editRequest.base_updated_at)) return conflict();
+          if (content === page.content) return response({error: "변경된 내용이 없습니다."}, 400, cors);
+          const updated = await env.DB.prepare(`UPDATE edit_requests SET proposed_content = ?, summary = ?,
+            edited_at = ?, delta = ?, base_content = ?, base_updated_at = ?, version = version + 1
+            WHERE id = ? AND status = 'pending' AND version = ?
+              AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`)
+            .bind(content, summary, now, content.length - page.content.length, page.content, page.updated_at, id,
+              version, editRequest.page_title, page.updated_at).run();
+          if (!updated.meta.changes) return conflict();
+          return response({ok: true, id, status: "pending"}, 200, cors);
         }
         const page = await env.DB.prepare("SELECT title, updated_at FROM pages WHERE title = ?").bind(editRequest.page_title).first();
         if (!page) return response({ error: "요청 대상 문서가 삭제되어 승인할 수 없습니다." }, 404, cors);
@@ -3378,10 +3481,10 @@ export default {
         await ensureRevisionSchema(env);
         const { saved, updated_at, spellingBot } = await saveWithSpelling(env.DB, [
           env.DB.prepare(`UPDATE pages SET content = ?, updated_at = ? WHERE title = ? AND updated_at = ?
-            AND EXISTS (SELECT 1 FROM edit_requests WHERE id = ? AND status = 'pending')`)
-            .bind(editRequest.proposed_content, now, page.title, page.updated_at, id),
+            AND EXISTS (SELECT 1 FROM edit_requests WHERE id = ? AND status = 'pending' AND version = ?)`)
+            .bind(editRequest.proposed_content, now, page.title, page.updated_at, id, version),
           recordPageChange(env.DB, page.title, now, user.username, "편집 요청 #" + id + " 승인: " + String(editRequest.summary || "").slice(0, 150)),
-          env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ? WHERE id = ?
+          env.DB.prepare(`UPDATE edit_requests SET status = 'accepted', reviewed_by = ?, reviewed_at = ?, version = version + 1 WHERE id = ?
             AND status = 'pending' AND changes() = 1 AND EXISTS (SELECT 1 FROM pages WHERE title = ? AND updated_at = ?)`)
             .bind(user.username, now, id, page.title, now)
         ], 1, page.title, editRequest.proposed_content, now, page.title);

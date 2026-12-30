@@ -31,6 +31,7 @@ const iconMap = {
   "refresh-cw": "faRotate", ellipsis: "faEllipsis", check: "faCheck", "table-of-contents": "faListOl",
   "user-plus": "faUserPlus", "user-minus": "faUserMinus", star: "faStar", unlock: "faLockOpen", save: "faFloppyDisk",
   "talk-return": { path: "M8 1 0 9l8 8 2.1-2.1L5.7 10.5H16a4.5 4.5 0 0 1 0 9H4v3h12a7.5 7.5 0 0 0 0-15H5.7l4.4-4.4Z" },
+  "request-edit": "faUserPen", "request-move": "faCircleRight",
   "talk-open": "faDoorOpen", "talk-closed": "faDoorClosed",
   "talk-paused": "faPause", "talk-menu": "faEllipsisVertical", "talk-reply": "faReply",
   "talk-file": "faFileLines", "talk-list": "faList", "talk-resume": "faPlay",
