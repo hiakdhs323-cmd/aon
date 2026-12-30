@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아온위키</title>
+<p><a href="/">아온위키 대문으로 이동</a></p>
+<script>
+// GitHub Pages serves this file on a direct visit to a client-side article URL.
+// Keep navigation on this origin, even when the title contains slash characters.
+if (location.pathname.startsWith('/w/')) {
+  const title = location.pathname.slice(3) ||
+    encodeURIComponent(new URLSearchParams(location.search).get('title') || '');
+  const route = location.hash.startsWith('#/') ? location.hash : '#/w/' + title + location.hash;
+  location.replace('/' + route);
+}
+</script>
+</html>
