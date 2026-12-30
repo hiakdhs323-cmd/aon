@@ -2221,8 +2221,8 @@ function addIncludeLinkTargets(calls, templates, targets) {
     const template = templates.get(name);
     if (!template) continue;
     if (!patterns.has(name)) {
-      const links = template.data.includes("@") ? collectWikiLinkTargets(template.data) : [];
-      patterns.set(name, links.filter((target) => /@[^@\n]+@/.test(target)));
+      const links2 = template.data.includes("@") ? collectWikiLinkTargets(template.data) : [];
+      patterns.set(name, links2.filter((target) => /@[^@\n]+@/.test(target)));
     }
     const links = patterns.get(name);
     if (!links.length) continue;
