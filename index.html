@@ -1378,6 +1378,31 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view :is(#editor-content,#editor-highlight) {
   padding: 0 var(--code-padding) 0 calc(var(--gutter) + var(--code-padding)) !important;
   word-break: normal !important;
+  font-kerning: none !important;
+  font-variant-ligatures: none !important;
+  text-align: start !important;
+  text-indent: 0 !important;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+}
+/* Token styling must not alter character advances or soft wraps. */
+#editor-view #editor-highlight-code, #editor-view #editor-highlight-code * {
+  font: inherit !important;
+  font-kerning: inherit !important;
+  font-variant-ligatures: inherit !important;
+  white-space: inherit !important;
+  overflow-wrap: inherit !important;
+  word-break: inherit !important;
+}
+#editor-view #editor-highlight-code .mk-bold-text { text-shadow: .35px 0 currentColor; }
+#editor-view #editor-highlight-code .mk-italic-text { text-decoration: underline dotted !important; }
+#editor-view #editor-code-wrap { overflow-anchor: none; }
+#editor-view #editor-content { cursor: text; }
+/* Use the actual IME text and its native composition underline while typing. */
+#editor-view .editor-code-wrap.is-composing #editor-highlight .editor-source-line { visibility: hidden; }
+#editor-view .editor-code-wrap.is-composing #editor-content {
+  color: var(--ui-ink) !important;
+  -webkit-text-fill-color: currentColor !important;
 }
 #editor-view #editor-highlight, #editor-view .raw-mode #editor-content {
   background: transparent !important;
@@ -1601,5 +1626,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261231-pages-account-v6"></script>
+<script type="module" src="app.bundle.js?v=20261231-pages-cursor-v7"></script>
 </body></html>

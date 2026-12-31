@@ -5413,8 +5413,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
       (editorRequestMode ? "승인할 때" : "저장할 때") + " 수정한 줄에서 명확한 오류를 찾으면 봇이 원문과 교정판을 따로 남깁니다.");
   }
   $("editor-spelling-result")?.remove();
-  resetEditorHighlightState();
-  updateEditorHighlight({immediate:true});
+  // setEditorMode below paints the complete source once the editor is visible.
   $("editor-counter").textContent = editorText.length.toLocaleString("ko-KR") + " / 200,000자";
   $("editor-summary").value = editorProposal?.summary || "";
   $("editor-status").textContent = "";
@@ -5577,9 +5576,15 @@ $("editor-tab-raw").onclick = () => setEditorMode("raw", { render: false });
 $("editor-tab-preview").onclick = () => setEditorMode("preview");
 $("editor-tab-compare").onclick = () => setEditorMode("compare");
 $("editor-preview-refresh").onclick = () => renderEditorPreview();
-$("editor-content").addEventListener("keydown", event => {
+const sourceInput = $("editor-content");
+let composingSource = false;
+sourceInput.addEventListener("compositionstart", () => {
+  composingSource = true;
+  sourceInput.closest(".editor-code-wrap").classList.add("is-composing");
+});
+sourceInput.addEventListener("keydown", event => {
   const field = event.currentTarget;
-  if (event.isComposing) return;
+  if (event.isComposing || event.keyCode === 229 || composingSource) return;
   if ($("editor-workspace").dataset.mode === "write" && handleNamuSquareBracketKeydown(field,event)) return;
   if (event.key === "Escape") {
     event.preventDefault();
@@ -6136,35 +6141,65 @@ function findNamuColorSourceOffset(source,color,fromIndex=0) {
  return sourceText.indexOf(sourceColor,offset);
 }
 
-function renderEditorHighlightLines(value) {
-  const source = String(value ?? "");
-  const lines = source.split("\n");
-  let insideCode = false;
+// Only a fence changes how subsequent lines are parsed.
+function editorFence(line) {
+  const opening = line.match(/^\s*\{\{\{#!([a-z0-9_-]+)/i);
+  if (opening) return ["syntax", "html", "style", "latex"].includes(opening[1].toLowerCase());
+  if (/^\s*\{\{\{\s*$/.test(line)) return true;
+  if (/^\s*\}\}\}\s*$/.test(line)) return false;
+  return null;
+}
+
+function renderEditorHighlightLines(value, start=0, end, insideCode=false) {
+  const lines = Array.isArray(value) ? value : String(value ?? "").split("\n");
   let output = "";
-
-  for (let index = 0; index < lines.length; index++) {
+  for (let index = start; index < (end ?? lines.length); index++) {
     const line = lines[index];
-    const opening = line.match(/^\s*\{\{\{#!([a-z0-9_-]+)/i);
-    let rendered;
-
-    if (opening) {
-      rendered = highlightNamuLine(line, false);
-      insideCode = ["syntax", "html", "style", "latex"].includes(opening[1].toLowerCase());
-    } else if (/^\s*\{\{\{\s*$/.test(line)) {
-      insideCode = true;
-      rendered = '<span class="mk-code-fence">' + escapeHighlightText(line) + '</span>';
-    } else if (/^\s*\}\}\}\s*$/.test(line)) {
-      insideCode = false;
-      rendered = highlightNamuLine(line, false);
-    } else {
-      rendered = highlightNamuLine(line, insideCode);
-    }
+    const fence = editorFence(line);
+    const rendered = fence && line.trim() === "{{{"
+      ? '<span class="mk-code-fence">' + escapeHighlightText(line) + '</span>'
+      : highlightNamuLine(line, fence === null && insideCode);
+    insideCode = fence ?? insideCode;
 
     // A source line owns its number. CSS wraps it as a unit, including headings
     // and empty lines, so a resize cannot detach the gutter from the text.
     output += '<span class="editor-source-line" data-line="' + (index + 1) + '">' + rendered + '</span>';
   }
   return output;
+}
+
+function patchEditorLines(code, previous, value) {
+  const before = previous.split("\n"), after = value.split("\n");
+  if (code.childElementCount !== before.length) {
+    code.innerHTML = renderEditorHighlightLines(value);
+    return;
+  }
+  let start = 0, oldEnd = before.length, end = after.length;
+  while (start < oldEnd && start < end && before[start] === after[start]) start++;
+  while (oldEnd > start && end > start && before[oldEnd-1] === after[end-1]) {
+    oldEnd--; end--;
+  }
+  // The closest preceding fence defines the input state for each slice.
+  function stateAt(lines, boundary) {
+    for (let i = boundary - 1; i >= 0; i--) {
+      const state = editorFence(lines[i]);
+      if (state !== null) return state;
+    }
+    return false;
+  }
+  if (stateAt(before, oldEnd) !== stateAt(after, end)) {
+    while (end < after.length && editorFence(after[end]) === null) { end++; oldEnd++; }
+  }
+  const html = renderEditorHighlightLines(after, start, end, stateAt(after, start));
+  const range = document.createRange();
+  range.setStart(code, start);
+  range.setEnd(code, oldEnd);
+  range.deleteContents();
+  if (html) range.insertNode(range.createContextualFragment(html));
+  if (before.length !== after.length) {
+    let number = end;
+    for (let row=code.children[end]; row; row=row.nextElementSibling) row.dataset.line = String(++number);
+  }
 }
 
 function handleNamuSquareBracketKeydown(field,event) {
@@ -6454,22 +6489,27 @@ function resetEditorHighlightState() {
 function updateEditorHighlight({immediate=false}={}) {
   const field = $("editor-content"), code = $("editor-highlight-code"), pre = $("editor-highlight");
   if (!field || !code || !pre) return;
-  bindNamuInlineColorPickers(code,field);
+  const swatches = bindNamuInlineColorPickers(code,field);
   const paint = () => {
     // The browser scrolls the textarea to the caret before the highlighted
     // lines grow. Keep that offset in the outer pane when the field resizes.
     const overflow = !immediate && document.activeElement === field ? field.scrollTop : 0;
     const value = field.value;
-    code.innerHTML = renderEditorHighlightLines(value);
+    if (editorHighlightSource === null) code.innerHTML = renderEditorHighlightLines(value);
+    else patchEditorLines(code, editorHighlightSource, value);
     markEditorLine();
     editorHighlightSource = value;
-    pre.dataset.sourceText = value;
     const wrap = field.closest(".editor-code-wrap");
     if (wrap) {
-      wrap.style.setProperty("--digits", String(Math.max(2, String(code.childElementCount).length)));
+      const digits = String(Math.max(2, String(code.childElementCount).length));
+      if (wrap.style.getPropertyValue("--digits") !== digits) wrap.style.setProperty("--digits", digits);
       wrap.classList.add("highlight-active");
+      if (!composingSource) wrap.classList.remove("is-composing");
     }
-    bindNamuInlineColorPickers(code,field)();
+    if (immediate || $("editor-tools").open) swatches();
+    // Scrolling belongs to the outer pane. The native caret must never
+    // retain an independent scroll offset after a paste or a line wrap.
+    if (field.scrollTop || field.scrollLeft) field.scrollTo(0, 0);
     if (overflow > 0) $("editor-code-pane").scrollTop += overflow;
   };
   if (!immediate) {
@@ -6484,7 +6524,14 @@ function updateEditorHighlight({immediate=false}={}) {
   resetEditorHighlightState();
   paint();
 }
-$("editor-content").addEventListener("compositionend", updateEditorHighlight);
+function finishEditorComposition() {
+  if (!composingSource) return;
+  composingSource = false;
+  if (sourceInput.value === editorHighlightSource) sourceInput.closest(".editor-code-wrap").classList.remove("is-composing");
+  else updateEditorHighlight();
+}
+sourceInput.addEventListener("compositionend", finishEditorComposition);
+sourceInput.addEventListener("blur", finishEditorComposition);
 
 function insertEditorMarkup(kind){
  const field=$("editor-content");

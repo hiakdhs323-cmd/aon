@@ -90,6 +90,23 @@ assert.match(css, /body\.editor-active #editor-highlight\s*\{[^}]*position:relat
 assert.match(css, /body\.editor-active #editor-content\s*\{[^}]*position:absolute!important;[\s\S]*?inset:0!important;[\s\S]*?height:100%!important/s, "the textarea must overlay the complete intrinsic-height source");
 assert.match(css, /body\.editor-active #editor-highlight code,\s*body\.editor-active #editor-highlight code \*\s*\{[^}]*font:inherit!important;[^}]*font-weight:400!important;[^}]*font-style:normal!important;[^}]*line-height:inherit!important;/s, "all syntax tokens must inherit the input's exact font and line metrics");
 const editorCss = fs.readFileSync("next-editor/editor.css", "utf8");
+// Legacy emphasis rules have an ID and two classes. A lower-specificity reset
+// passes a text-only test but still lets bold glyphs wrap earlier on screen.
+const tokenRule = editorCss.match(/#editor-view #editor-highlight-code \*\s*\{([^}]+)\}/)?.[1] || "";
+for (const metric of ["font","font-kerning","font-variant-ligatures","white-space","overflow-wrap","word-break"]) {
+  assert.ok(tokenRule.includes(metric + ": inherit !important"), metric + " must match the input in every token");
+}
+assert.match(editorCss, /\.is-composing #editor-content\s*\{[^}]*-webkit-text-fill-color:\s*currentColor\s*!important/,
+  "the actual IME input must remain visible during composition");
+assert.match(app, /sourceInput\.addEventListener\("compositionend", finishEditorComposition\)/);
+assert.match(app, /field\.scrollTo\(0, 0\)/, "only the surrounding pane should keep a scroll offset");
+for (const marker of ["\x27\x27\x27", "\x27\x27", "~~", "__", "^^", ",,"]) {
+  const body = "한글과 English 12345 ".repeat(20);
+  for (const closer of ["",marker]) {
+    const sample = marker + body + closer;
+    assert.equal(h.renderEditorHighlightLines(sample).replace(/<[^>]*>/g,"").replace(/&#(?:39|x27);/gi,"'"),sample);
+  }
+}
 assert.match(editorCss, /#editor-view #editor-highlight \.mk-heading-line\s*\{[^}]*min-height:\s*0;/,
   "a nested heading must not grow taller than the textarea line");
 assert.match(editorCss, /#editor-view #editor-highlight \.mk-script-text\s*\{[^}]*display:\s*inline\s*!important;/,
