@@ -9,6 +9,15 @@ window.hljs = hljs;
 const $=id=>document.getElementById(id);
 
 const NAME_SETTING="aonwiki-username";
+// Remember only names explicitly added in this tab. Every switch requires a fresh login.
+const ACCOUNT_NAMES = "aonwiki-account-choices";
+function accountChoices() {
+  try {
+    const choices = JSON.parse(sessionStorage.getItem(ACCOUNT_NAMES) || "[]");
+    return Array.isArray(choices) ? choices.filter(v => typeof v === "string" && v.length <= 40).slice(0, 8) : [];
+  } catch { return []; }
+}
+const identityChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("aonwiki-identity") : null;
 // Retire the old server override and credentials left by the settings form.
 try {
   sessionStorage.removeItem("aonwiki-key");
@@ -251,10 +260,13 @@ function syncDocumentEditControls(){
  const requestButton=$("edit-requests");if(requestButton)requestButton.hidden=!isWikiAdmin;
  for (const control of document.querySelectorAll("#discussion-view .discussion-admin-control")) control.hidden = !isWikiAdmin;
 }
+let identityRequest = 0;
 async function refreshIdentity(){
+ const requestId = ++identityRequest;
  const previousUser = loggedInName, previousRole = currentRole;
  try{
   const me=await api("/api/me");
+  if (requestId !== identityRequest) return;
   currentVisitorIp=me.authenticated?"":String(me.ip||"");
   isWikiAdmin=Boolean(me.isAdmin);
   $("admin-roles").hidden = !me.canManageAdmins;
@@ -263,8 +275,12 @@ async function refreshIdentity(){
   contributionBlocked = me.blocked === true;
   loggedInName=me.authenticated?(me.username||""):"";
   if(loggedInName)sessionStorage.setItem(NAME_SETTING,loggedInName);
-  else if(identityResolved)sessionStorage.removeItem(NAME_SETTING);
+  else {
+    sessionStorage.removeItem(NAME_SETTING);
+    sessionStorage.removeItem(ACCOUNT_NAMES);
+  }
  }catch{
+  if (requestId !== identityRequest) return;
   // Keep the browser session identity on transient API/network failures.
   // Clearing it here caused the edit button to disappear after refresh.
   isWikiAdmin=false;
@@ -275,7 +291,14 @@ async function refreshIdentity(){
  }
  if (previousUser !== loggedInName || previousRole !== currentRole) {
   invalidateNamuDatabaseCache();
-  if(identityResolved) { currentCanEdit = null; documentRights = {}; }
+  if(identityResolved) {
+   currentCanEdit = null;
+   documentRights = {};
+   if (previousUser !== loggedInName && !$("editor-view").hidden) {
+     $("editor-public-ack").checked = false;
+     syncEditorSaveButton();
+   }
+  }
  }
  syncAccountButton();
   setAonIconLabel($("labs"),"file-code","엔진 정보");
@@ -529,6 +552,12 @@ function syncAccountButton() {
   const label = loggedInName ? loggedInName + " 계정 메뉴" : "계정 메뉴";
   toggle.title = label;
   toggle.setAttribute("aria-label", label);
+  const member = Boolean(loggedInName);
+  $("wiki-header").classList.toggle("member-signed-in", member);
+  for (const id of ["my-profile", "my-document", "my-saved", "account-add", "notification-toggle", "account-avatar"]) {
+    $(id).toggleAttribute("hidden", !member);
+  }
+  $("saved-pages").hidden = member;
   const role = $("role-label");
   role.textContent = !loggedInName ? "비회원" : isWikiAdmin ? "위키 관리자" : "회원";
   role.hidden = false;
@@ -4473,6 +4502,7 @@ $("edit-requests").addEventListener("click", openEditRequests);
 // discussion forms mounted so returning never reconstructs or loses a draft.
 let memberReturn = null;
 const memberTitles = {
+  profile: "내 정보", notifications: "알림", add: "계정 추가",
   saved: "내 문서함", login: "로그인", signup: "회원가입", password: "비밀번호 변경", admins: "관리자 권한", info: "엔진 정보"
 };
 function clearMemberView() {
@@ -4654,7 +4684,66 @@ async function showSavedPages(form, status) {
   }
 }
 
+function showMyProfile(form) {
+  const details = document.createElement("dl");
+  details.className = "member-profile";
+  for (const [key, value] of [["아이디", loggedInName], ["권한", isWikiAdmin ? "위키 관리자" : "회원"]]) {
+    addText(details, "dt", key);
+    addText(details, "dd", value);
+  }
+  addText(details, "dt", "사용자 문서");
+  addText(details, "dd", "").append(workspaceDocumentLink("사용자:" + loggedInName));
+  form.append(details);
+  if (!$("change-password").hidden) {
+    const password = addText(form, "button", "비밀번호 변경");
+    password.type = "button";
+    password.onclick = () => openMemberPage("password");
+  }
+}
+
+async function showMemberNotifications(form, status) {
+  const account = loggedInName;
+  addText(form, "h2", "내 문서함 변경 소식");
+  status.textContent = "알림을 불러오는 중…";
+  form.append(status);
+  try {
+    const {items} = await api("/api/stars");
+    if (!form.isConnected || loggedInName !== account) return;
+    const changed = items.filter(item => Date.parse(item.updatedAt) > Date.parse(item.starredAt));
+    status.remove();
+    if (!changed.length) {
+      addText(form, "p", items.length ? "문서함에 담은 뒤 변경된 문서가 없습니다." : "문서 제목 옆 별표를 누르면 이곳에서 변경 소식을 볼 수 있습니다.");
+    } else {
+      const list = addText(form, "ul", "");
+      list.className = "saved-page-list member-updates";
+      for (const item of changed) {
+        const row = addText(list, "li", "");
+        row.append(workspaceDocumentLink(item.title), item.deleted ? " 문서가 삭제되었습니다." : " 문서가 수정되었습니다.");
+        addText(row, "time", discussionDate(item.updatedAt)).dateTime = item.updatedAt;
+      }
+    }
+    const saved = addText(form, "button", "내 문서함");
+    saved.type = "button";
+    saved.onclick = () => openMemberPage("saved");
+  } catch (error) {
+    if (!form.isConnected || loggedInName !== account) return;
+    status.textContent = error.message;
+    const retry = addText(form, "button", "다시 시도");
+    retry.type = "button";
+    retry.onclick = () => openMemberPage("notifications", false);
+  }
+}
+
 function openMemberPage(mode, push = true, username = "", message = "") {
+  if (["profile", "notifications", "add"].includes(mode)) {
+    if (!identityResolved) {
+      const target = location.href;
+      return initialIdentity.then(() => {
+        if (identityResolved && location.href === target) openMemberPage(mode, push, username, message);
+      });
+    }
+    if (!loggedInName) mode = "login";
+  }
   if (!Object.hasOwn(memberTitles, mode)) mode = "login";
   if (mode === "password" && !loggedInName && identityResolved) mode = "login";
   const view = $("member-view");
@@ -4709,8 +4798,18 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     });
   }
   let save, label, focus;
-  if (mode === "login" || mode === "signup") {
+  if (mode === "profile" || mode === "notifications") {
+    if (mode === "profile") showMyProfile(form);
+    else showMemberNotifications(form, status);
+    heading.focus({preventScroll:true});
+    return;
+  }
+  if (mode === "login" || mode === "signup" || mode === "add") {
     const signup = mode === "signup";
+    const adding = mode === "add";
+    if (adding) {
+      addText(form, "p", "다른 계정으로 로그인하면 이 브라우저의 계정이 바뀝니다. 이 탭에서 아이디를 다시 선택할 수 있으며 전환할 때마다 비밀번호를 확인합니다.");
+    }
     const name = memberField(form, "auth-username", "아이디", {
       name: "username", autocomplete: "username", value: username, min: signup ? 2 : 0, limit: signup ? 20 : 40,
       help: signup ? "한글, 영문, 숫자, 밑줄(_), 붙임표(-)를 사용해 2~20자로 입력하세요." : ""
@@ -4719,6 +4818,20 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       type: "password", name: "password", autocomplete: signup ? "new-password" : "current-password", visibilityControl: !signup,
       min: signup ? 8 : 0, limit: signup ? 200 : 0, help: signup ? "8~200자로 입력하세요." : ""
     });
+    if (adding) {
+      const choices = document.createElement("div");
+      choices.id = "remembered-accounts";
+      for (const other of accountChoices().filter(value => value !== loggedInName)) {
+        const choose = addText(choices, "button", other);
+        choose.type = "button";
+        choose.onclick = () => {
+          name.value = other;
+          password.value = "";
+          password.focus();
+        };
+      }
+      form.insertBefore(choices, form.querySelector(".member-field"));
+    }
     const confirm = signup && memberField(form, "auth-confirm", "비밀번호 확인", {
       type: "password", autocomplete: "new-password", min: 8, limit: 200
     });
@@ -4739,10 +4852,14 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     }
     focus = name.value ? password : heading;
     label = title;
-    switchLink(signup ? "login" : "signup");
+    switchLink(signup ? (loggedInName ? "add" : "login") : "signup");
     save = async () => {
       const username = name.value.trim();
       if (!username) { name.focus(); throw Error("아이디를 입력하세요."); }
+      if (adding && username === loggedInName) {
+        name.focus();
+        throw Error("이미 로그인한 계정입니다. 다른 아이디를 입력하세요.");
+      }
       if (signup && confirm.value !== password.value) {
         confirm.focus();
         throw Error("비밀번호가 서로 일치하지 않습니다.");
@@ -4751,12 +4868,19 @@ function openMemberPage(mode, push = true, username = "", message = "") {
         method: "POST", body: JSON.stringify({username, password: password.value})
       });
       if (signup) {
-        if (form.isConnected) openMemberPage("login", true, username, data.message || "회원가입이 완료되었습니다. 로그인해 주세요.");
+        if (form.isConnected) openMemberPage(loggedInName ? "add" : "login", true, username, data.message || "회원가입이 완료되었습니다. 로그인해 주세요.");
         return;
       }
+      const previous = loggedInName;
       sessionStorage.setItem(NAME_SETTING, data.username);
-      loggedInName = data.username;
+      password.value = "";
       await refreshIdentity();
+      if (!loggedInName || loggedInName !== data.username) throw Error("로그인 상태를 확인할 수 없습니다. 쿠키 설정을 확인해 주세요.");
+      if (adding && previous) {
+        const names = [...new Set([loggedInName, previous, ...accountChoices()])].slice(0, 8);
+        sessionStorage.setItem(ACCOUNT_NAMES, JSON.stringify(names));
+      }
+      identityChannel?.postMessage("changed");
       if (!form.isConnected) return;
       if (memberReturn.openSaved) {
         memberReturn.refresh = true;
@@ -4814,7 +4938,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
   }
   const submit = addText(actions, "button", label);
   submit.id = "member-submit";
-  setAonIconLabel(submit, ({login: "log-in", signup: "user-plus", password: "lock-keyhole"})[mode] || "save", label);
+  setAonIconLabel(submit, ({login: "log-in", add: "user-plus", signup: "user-plus", password: "lock-keyhole"})[mode] || "save", label);
   submit.type = "submit";
   form.append(status, actions);
   form.addEventListener("submit", async event => {
@@ -4843,10 +4967,17 @@ $("login").onclick = async () => {
   try { await api("/api/logout", {method: "POST"}); }
   catch (error) { alert(error.message); return; }
   sessionStorage.removeItem(NAME_SETTING);
+  sessionStorage.removeItem(ACCOUNT_NAMES);
+  invalidateNamuDatabaseCache();
   loggedInName = "";
   isWikiAdmin = false;
   currentRole = "anonymous";
+  if (!$("editor-view").hidden) {
+    $("editor-public-ack").checked = false;
+    syncEditorSaveButton();
+  }
   await refreshIdentity();
+  identityChannel?.postMessage("changed");
   if (memberReturn) {
     memberReturn.refresh = true;
     returnFromMember();
@@ -4854,7 +4985,27 @@ $("login").onclick = async () => {
   else readRoute();
 };
 $("change-password").onclick = () => openMemberPage("password");
-$("saved-pages").onclick = () => openMemberPage("saved");
+$("my-profile").onclick = () => openMemberPage("profile");
+$("my-document").onclick = () => { if (loggedInName) openPage("사용자:" + loggedInName); };
+$("my-saved").onclick = $("saved-pages").onclick = () => openMemberPage("saved");
+$("account-add").onclick = () => openMemberPage("add");
+$("notification-toggle").onclick = () => {
+  closeHeaderMenu();
+  openMemberPage("notifications");
+};
+// Cookies are shared between tabs. Notify peers without sending account data.
+identityChannel?.addEventListener("message", async () => {
+  const before = loggedInName;
+  await refreshIdentity();
+  if (before === loggedInName) return;
+  closeHeaderMenu();
+  if (memberReturn) {
+    memberReturn.refresh = true;
+    returnFromMember();
+  } else if (!document.body.dataset.workspace && currentTitle) {
+    loadPage(currentTitle, false, "", currentRevisionId);
+  }
+});
 $("admin-roles").onclick = () => openMemberPage("admins");
 $("labs").onclick = () => openMemberPage("info");
 async function showAdminRoles(form, status) {

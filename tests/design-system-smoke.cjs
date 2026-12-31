@@ -25,6 +25,12 @@ const preferences = html.match(/<dialog id="account-preferences"[^>]*>([\s\S]*?)
 assert.ok(!siteHeader.includes('id="settings"'));
 const accountMenu = siteHeader.split('<div id="account-menu"')[1].split("</nav>")[0];
 assert.deepEqual([...accountMenu.matchAll(/<button id="([^"]+)"/g)].map(match => match[1]),
+  ["account-preferences-open", "my-profile", "my-document", "my-saved", "my-contributions", "account-add", "login"]);
+for (const id of ["my-profile", "my-document", "my-saved", "account-add", "notification-toggle", "account-avatar"]) {
+  assert.match(siteHeader, new RegExp('id="' + id + '"[^>]* hidden>'), "hide member controls before authentication");
+  assert.equal(html.split('id="' + id + '"').length, 2);
+}
+assert.deepEqual([...accountMenu.matchAll(/<button id="([^"]+)"(?![^>]* hidden)[^>]*>/g)].map(match => match[1]),
   ["account-preferences-open", "my-contributions", "login"]);
 for (const id of ["home", "recent-changes", "search", "query", "random-page", "search-submit", "search-go", "login", "account-preferences-open", "my-contributions"]) {
   assert.ok(siteHeader.includes('id="' + id + '"'), "missing header control " + id);

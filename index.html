@@ -73,6 +73,56 @@ body[data-ssr-page] #wiki-intro, body:not([data-ssr-page]) #wiki-intro ~ :is(#wi
 }
 #wiki-header #account-menu button[role=menuitem] + button[role=menuitem] { border-top: 1px solid var(--nav-line); }
 #wiki-header #account-menu button[role=menuitem] .aon-ui-icon { height: 16px; width: 16px; }
+/* Authenticated header. Keep the guest controls and the search row at their original widths. */
+#wiki-header.member-signed-in .topbar-inner { grid-template-columns: max-content minmax(0,1fr) 291px 100px; }
+#wiki-header.member-signed-in .header-actions { justify-content: space-between; }
+#wiki-header.member-signed-in #account-toggle, #wiki-header #notification-toggle {
+  display: inline-grid; place-items: center; width: 38px; height: 38px; min-width: 0;
+  padding: 0; border: 0; color: #fff; border-radius: 4px; background: none;
+  box-shadow: none; cursor: pointer; position: relative;
+}
+#wiki-header.member-signed-in #account-toggle > .aon-ui-icon { display: none; }
+#wiki-header #account-avatar { display: block; width: 100%; height: auto; border-radius: 3px; }
+#wiki-header #notification-toggle:is(:hover,:focus-visible) { background: var(--nav-hover); }
+#wiki-header #notification-toggle:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+#wiki-header.member-signed-in #account-menu {
+  width: min(230px, 100vw - 20px) !important; margin-top: 3px;
+  --nav-surface: light-dark(white, #000); --nav-ink: light-dark(#111, #fff);
+  --nav-line: light-dark(#ddd, #555);
+}
+#wiki-header.member-signed-in #account-menu #account-name { font-weight: 600; }
+#wiki-header.member-signed-in #account-menu button[role=menuitem] {
+  min-height: 45px; padding: 10px 13px; border-top: 0 !important; gap: 6px;
+}
+#wiki-header.member-signed-in #account-menu :is(#account-preferences-open,#my-contributions) {
+  min-height: 50px; border-bottom: 1px solid var(--nav-line);
+}
+#wiki-header.member-signed-in #account-menu #my-contributions { border-top: 1px solid var(--nav-line) !important; }
+#wiki-header.member-signed-in #account-menu :is(#my-profile,#account-add) { margin-top: 3px; }
+#wiki-header.member-signed-in #account-menu :is(#my-saved,#login) { margin-bottom: 3px; }
+@media (max-width: 1150px) {
+  #wiki-header.member-signed-in .topbar-inner { grid-template-columns: max-content minmax(0,1fr) 90px; }
+}
+@media (max-width: 830px) {
+  #wiki-header.member-signed-in .topbar-inner { grid-template-columns: max-content minmax(0,1fr) 80px; }
+  #wiki-header.member-signed-in #account-avatar { width: 32px; }
+}
+@media (max-width: 370px) {
+  #wiki-header.member-signed-in .top-nav-link { width: 33px; }
+  #wiki-header.member-signed-in #special-menu-toggle { width: 39px; gap: 4px; }
+}
+#wiki-header.member-signed-in #login .aon-ui-icon {
+  --aon-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1H3Q1 1 1 3v18q0 2 2 2h9v-2.6H3.6V3.6H12ZM8 10.6h10l-4-4 2-2 7.4 7.4-7.4 7.4-2-2 4-4H8Z'/%3E%3C/svg%3E");
+}
+html[data-theme] body[data-workspace=member] #member-view[data-page=add] .member-form {
+  width: min(100%,448px); margin: 24px auto; font-size: .875rem; line-height: 1.55; word-break: keep-all;
+}
+#member-view .member-profile { max-width: 540px; overflow-wrap: anywhere; }
+#member-view .member-profile dd { margin: 0; }
+#member-view #remembered-accounts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 16px; }
+#member-view #remembered-accounts:empty { display: none; }
+#member-view .member-updates time { display: block; color: var(--wiki-muted); font-size: .85rem; }
+#member-view[data-page=add] .member-actions { flex-wrap: wrap; gap: 6px 12px; }
 #account-preferences {
   width: min(380px, 100vw - 28px); padding: 16px 18px 20px; border-radius: 6px;
   color: var(--wiki-ink); background: var(--wiki-panel); font: 400 .9375rem/1.5 var(--wiki-font);
@@ -607,7 +657,7 @@ body[data-workspace=directory] #article {
 }
 #member-view {
   & .member-form { display: block; margin: 22px 0 0; padding: 0; background: none; box-shadow: none; border: 0; }
-  &:is([data-page=login],[data-page=signup],[data-page=password]) .member-form {
+  &:is([data-page=login],[data-page=signup],[data-page=add],[data-page=password]) .member-form {
     margin: 32px auto 24px; width: min(100%, 410px);
   }
   & .member-form h2 { margin: 20px 0 12px; padding: 0; border: 0; font: 650 1.15rem/1.5 var(--ui-font); }
@@ -661,7 +711,7 @@ body[data-workspace=directory] #article {
     & .discussion-post-header time { font-size: .75rem; }
     & .discussion-body { padding: 10px !important; }
   }
-  #member-view:is([data-page=login],[data-page=signup],[data-page=password]) .member-form { margin-block: 20px 0; }
+  #member-view:is([data-page=login],[data-page=signup],[data-page=add],[data-page=password]) .member-form { margin-block: 20px 0; }
 }
 @media (max-width: 640px) {
   :is(body[data-workspace=directory] #document-view .article, #discussion-view, #member-view) {
@@ -923,14 +973,25 @@ body[data-workspace=directory] #article {
       <button id="search-go" type="button" aria-label="문서로 이동" title="문서로 이동"><span class="aon-ui-icon" data-aon-icon="nav-go" aria-hidden="true"></span></button>
     </form>
     <nav class="header-actions" aria-label="계정 메뉴">
+      <button id="notification-toggle" type="button" aria-label="알림" title="알림" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M12 1a2 2 0 0 0-2 2v.35C6.7 4.2 5 6.9 5 10v5l-2 3v1h18v-1l-2-3v-5c0-3.1-1.7-5.8-5-6.65V3a2 2 0 0 0-2-2Zm-2.6 20a2.7 2.7 0 0 0 5.2 0Z"/></svg>
+      </button>
       <button id="account-toggle" type="button" aria-label="계정 메뉴" title="계정 메뉴" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">
         <span class="aon-ui-icon" data-aon-icon="nav-person" aria-hidden="true"></span>
+        <svg id="account-avatar" viewBox="0 0 10 10" width="38" height="38" shape-rendering="crispEdges" aria-hidden="true" hidden>
+          <path fill="#60107a" d="M0 0h10v10H0z"/>
+          <path fill="#c6af87" fill-rule="evenodd" d="M2 1h1v1H2zM7 1h1v1H7zM3 2h4v3h2v5H8V8H7v2H3V8H2v2H1V5h2zM4 3v1h2V3zM2 6v1h1V6zM7 6v1h1V6zM4 5v1h2V5zM3 7v1h1V7zM6 7v1h1V7z"/>
+        </svg>
       </button>
       <div id="account-menu" aria-busy="true" hidden>
         <div class="account-info"><span id="role-label" hidden></span><strong id="account-name" dir="auto">계정 확인 중…</strong></div>
         <div role="menu" aria-label="계정 메뉴">
-          <button id="account-preferences-open" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="account-preferences"><span class="aon-ui-icon" data-aon-icon="settings" aria-hidden="true"></span>설정</button>
+          <button id="account-preferences-open" type="button" role="menuitem" aria-haspopup="dialog" aria-controls="account-preferences"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.6 2.8 2.1 1.3 2.8-.8 2.1 3.6-2 2v2.3l2 2-2.1 3.6-2.8-.8-2.1 1.2L14 22h-4l-.6-2.8L7.3 18l-2.8.8-2.1-3.6 2-2v-2.3l-2-2 2.1-3.6 2.8.8 2.1-1.3Z"/><circle cx="12" cy="12" r="3.5"/></svg>설정</button>
+          <button id="my-profile" type="button" role="menuitem" hidden><span class="aon-ui-icon" data-aon-icon="info" aria-hidden="true"></span>내 정보</button>
+          <button id="my-document" type="button" role="menuitem" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M1 10 12 1l11 9v14H1zm3 1.4V20c4.5-4.5 11.5-4.5 16 0v-8.6l-8-6.6Z"/><circle cx="12" cy="12" r="3"/></svg>내 사용자 문서</button>
+          <button id="my-saved" type="button" role="menuitem" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path fill-rule="evenodd" d="M3 1h9a1 1 0 0 1 1 1v13H3a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1Zm1 1v12h8V2h-1v6L9 6 7 8V2Z"/></svg>내 문서함</button>
           <button id="my-contributions" type="button" role="menuitem" disabled><span class="aon-ui-icon" data-aon-icon="file-text" aria-hidden="true"></span>내 기여 목록</button>
+          <button id="account-add" type="button" role="menuitem" hidden><span class="aon-ui-icon" data-aon-icon="nav-entry" aria-hidden="true"></span>계정 추가</button>
           <button id="login" role="menuitem" type="button" disabled>확인 중…</button>
         </div>
       </div>
@@ -1475,5 +1536,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261231-pages-namespace-v4"></script>
+<script type="module" src="app.bundle.js?v=20261231-pages-member-v5"></script>
 </body></html>
