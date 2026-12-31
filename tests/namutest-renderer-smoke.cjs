@@ -39,7 +39,14 @@ assert.ok(app.includes("loadPage(historyDocumentTitle, false, \"\", id)") && app
 assert.ok(app.includes('scrollToAnchor(anchor, host || $("article"))'), "scope section links to their own preview");
 assert.match(read("wrangler.toml"), /\[observability\][\s\S]*enabled = true/, "Worker observability must be enabled for server-side exception diagnostics");
 assert.match(html, /<meta name="google-site-verification" content="[^"]+"/, "existing Search Console ownership verification tag must be retained");
-assert.match(html, /<link rel="canonical" href="https:\/\/aon\.hiakdhs323\.workers\.dev\/">/, "homepage canonical URL must use the production Worker host");
+const pagesHost = read("CNAME").trim();
+const pagesRoot = new URL(JSON.parse(html.match(/id="aonwiki-website-jsonld">([\s\S]+?)<\/script>/)[1]).url);
+assert.equal(pagesRoot.hostname, pagesHost);
+const canonical = [...html.matchAll(/<link rel="canonical" href="([^"]+)">/g)];
+assert.equal(canonical.length, 1);
+assert.equal(new URL(canonical[0][1], pagesRoot).href, pagesRoot.href);
+assert.ok(html.includes('<meta property="og:url" content="' + pagesRoot.href + '">'));
+assert.ok(worker.includes('const canonicalUrl = new URL(request.url).origin + "/w/"'), "Worker pages must retain their own canonical URLs");
 assert.match(html, /<meta name="description" content="[^"]*아온 위키/, "homepage must expose a Korean search description");
 assert.match(html, /<meta property="og:description"/, "homepage must expose an Open Graph description for chat previews");
 assert.match(html, /"@type": "WebSite"/, "homepage must expose WebSite structured data for the AonWiki name");
@@ -50,7 +57,9 @@ assert.match(worker, /property="og:description"/, "document responses must publi
 assert.match(worker, /id="aonwiki-page-jsonld"/, "document responses must publish per-page structured data");
 assert.match(worker, /max-image-preview:large/, "indexable document responses must allow rich search snippets");
 assert.match(worker, /SELECT title, updated_at FROM pages ORDER BY title COLLATE NOCASE ASC LIMIT 5000/, "dynamic sitemap must continue enumerating all public wiki documents");
-assert.match(read("robots.txt"), /Sitemap: https:\/\/aon\.hiakdhs323\.workers\.dev\/sitemap\.xml/, "robots.txt must reference the canonical dynamic sitemap");
+assert.ok(read("robots.txt").includes("Sitemap: " + pagesRoot.href + "sitemap.xml"));
+assert.deepEqual([...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]), [pagesRoot.href]);
+assert.ok(worker.includes('Sitemap: " + origin + "/sitemap.xml'), "Worker must advertise its dynamic sitemap");
 
 
 const ssrBundleScriptPattern = /<script\b(?=[^>]*\bsrc=["'](?:\/aon)?\/?(?:app\.bundle\.js|app\.js)(?:\?[^"']*)?["'])[^>]*>\s*<\/script>/i;

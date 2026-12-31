@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="google-site-verification" content="XC70o4SpEu-g6fbl-xXCa1grgyoh2YvWFT2ekmdw0lU">
+<meta name="google-site-verification" content="3clm2m05EPxBInQnAJb7s3IsZeWhc-TWXrD6WwjWQfw">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#1764d6">
 <script src="theme.js?v=20261229-theme-v1"></script>
@@ -14,11 +15,11 @@
 <meta property="og:locale" content="ko_KR">
 <meta property="og:title" content="아온위키 (AonWiki) | 함께 만드는 지식 백과사전">
 <meta property="og:description" content="아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
-<meta property="og:url" content="https://aon.hiakdhs323.workers.dev/">
+<meta property="og:url" content="http://aonwiki.kro.kr/">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="아온위키 (AonWiki) | 함께 만드는 지식 백과사전">
 <meta name="twitter:description" content="아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.">
-<link rel="canonical" href="https://aon.hiakdhs323.workers.dev/">
+<link rel="canonical" href="/">
 <title>아온위키 (AonWiki) | 함께 만드는 지식 백과사전</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="aonwiki-mark.svg?v=20261229-book-v2">
 <link rel="apple-touch-icon" href="/favicon.png?v=20261229-book-v2">
@@ -30,6 +31,15 @@
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
 <link rel="stylesheet" href="design-system.css?v=20261230-mobile-v1">
 <style id="aonwiki-shell-styles">
+#wiki-intro { max-width: 36rem; margin: 12vh auto 0; padding: 24px; color: var(--wiki-text); line-height: 1.7; word-break: keep-all; }
+#wiki-intro h1 { margin: 12px 0; font-size: 2rem; line-height: 1.25; }
+#wiki-intro h1 span { color: var(--wiki-muted); font-size: 1.125rem; font-weight: 500; }
+#wiki-intro form { display: flex; gap: 8px; margin: 24px 0 16px; }
+#wiki-intro input[type="search"] { flex: 1; min-width: 0; padding: 12px; color: inherit; background: var(--wiki-panel); border: 1px solid var(--wiki-border); border-radius: 8px; font: inherit; }
+#wiki-intro button { padding: 0 20px; background: #1764d6; color: white; font: inherit; border: 0; border-radius: 8px; cursor: pointer; }
+#wiki-intro nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+#wiki-intro a { color: var(--wiki-link, #1764d6); text-decoration: underline; text-underline-offset: .22em; }
+body[data-ssr-page] #wiki-intro, body:not([data-ssr-page]) #wiki-intro ~ :is(#wiki-header, .layout) { display: none !important; }
 #wiki-header #theme-picker {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -624,7 +634,7 @@ body[data-workspace=directory] #article {
   "alternateName": ["아온위키", "아온 위키", "Aon Wiki"],
   "description": "아온위키(AonWiki, 아온 위키)는 다양한 주제의 문서를 검색하고, 나무마크 문법으로 직접 작성·편집하며 지식을 함께 정리하는 한국어 위키입니다. 최근 변경과 토론도 확인할 수 있습니다.",
   "inLanguage": "ko-KR",
-  "url": "https://aon.hiakdhs323.workers.dev/"
+  "url": "http://aonwiki.kro.kr/"
 }
 </script>
 <style id="aonwiki-search-styles">
@@ -809,6 +819,23 @@ body[data-workspace=directory] #article {
 </style>
 </head>
 <body>
+<!-- This public entry remains usable when the Pages origin cannot call the authenticated API. -->
+<section id="wiki-intro" aria-labelledby="intro-name">
+  <img src="aonwiki-mark.svg?v=20261229-book-v2" width="54" height="54" alt="">
+  <h1 id="intro-name">아온위키 <span>AonWiki</span></h1>
+  <p>아온위키는 누구나 문서를 읽고 함께 다듬는 한국어 위키입니다. 제목이나 본문으로 문서를 찾고, 새로 알게 된 내용을 더해 보세요.</p>
+  <form action="https://aon.hiakdhs323.workers.dev/Search" method="get" role="search">
+    <input type="hidden" name="target" value="title_content">
+    <input type="search" name="q" placeholder="문서 제목 또는 내용" aria-label="아온위키 문서 검색" maxlength="100" required>
+    <button type="submit">검색</button>
+  </form>
+  <nav aria-label="아온위키 바로가기">
+    <a id="intro-home" href="https://aon.hiakdhs323.workers.dev/w/%EC%95%84%EC%98%A8%EC%9C%84%ED%82%A4%3A%EB%8C%80%EB%AC%B8">아온위키 대문</a>
+    <a href="https://aon.hiakdhs323.workers.dev/w/%EC%95%84%EC%98%A8%EC%9C%84%ED%82%A4%3A%ED%8E%B8%EC%A7%91%EC%A7%80%EC%B9%A8">편집지침</a>
+    <a href="https://aon.hiakdhs323.workers.dev/w/%EC%95%84%EC%98%A8%EC%9C%84%ED%82%A4%3A%EB%AC%B8%EB%B2%95">문법 안내</a>
+    <a href="https://aon.hiakdhs323.workers.dev/w/%EC%95%84%EC%98%A8%EC%9C%84%ED%82%A4%3A%EC%97%B0%EC%8A%B5%EC%9E%A5">연습장</a>
+  </nav>
+</section>
 <header id="wiki-header" class="site-header">
   <div class="topbar-inner">
     <a id="home" class="brand" href="/" aria-label="아온위키 대문"><img class="brand-symbol" src="aonwiki-mark.svg?v=20261229-book-v2" alt=""><span class="brand-name">아온위키</span></a>
@@ -1386,5 +1413,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261230-recovery-v1"></script>
+<script type="module" src="app.bundle.js?v=20261231-pages-search-v1"></script>
 </body></html>

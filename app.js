@@ -15,6 +15,8 @@ try {
   localStorage.removeItem("aonwiki-api");
 } catch {}
 const DEFAULT_API_URL="https://aon.hiakdhs323.workers.dev";
+const publicEntry = location.origin === "http://aonwiki.kro.kr";
+if (!publicEntry) $("wiki-intro")?.remove();
 const apiBase=()=> ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? location.origin : DEFAULT_API_URL;
 const LICENSE_TITLE = "라이선스";
 function aonWikiMediaUrl(id,version=id){
@@ -578,7 +580,8 @@ function setWorkspace(name, currentNav = null) {
 }
 function showHome(push = true) {
   breadcrumbTrail = [];
-  if (!push) history.replaceState(null, "", routeFor(FRONT_PAGE));
+  // A direct /w/ request to GitHub Pages returns 404. Keep its home URL stable.
+  if (!push && location.hostname !== "aonwiki.kro.kr") history.replaceState(null, "", routeFor(FRONT_PAGE));
   return loadPage(FRONT_PAGE, push);
 }
 function openPage(title,anchor=""){title=String(title||"").trim();if(!title)return;if(title==="대문"){showHome(true);return}if(title===currentTitle&&!currentRevisionId&&!currentDiscussionView&&!document.body.dataset.workspace){if(anchor)scrollToAnchor(anchor);return}currentDiscussionView=false;loadPage(title,true,anchor)}
@@ -7958,8 +7961,15 @@ window.addEventListener("hashchange", event => {
   handledPopUrl = "";
   if (!handled) readRoute();
 });
-const initialIdentity = refreshIdentity().catch(()=>{}).finally(()=>syncDocumentEditControls());
-if(document.body.dataset.ssrPage==="true"){
+const initialIdentity = publicEntry ? Promise.resolve() : refreshIdentity().catch(()=>{}).finally(()=>syncDocumentEditControls());
+if (publicEntry) {
+  // The API accepts credentials from HTTPS only. Keep direct article links usable.
+  if (location.hash.startsWith("#/w/")) {
+    const link = $("intro-home");
+    link.href = DEFAULT_API_URL + location.hash.slice(1);
+    link.textContent = "요청한 문서 열기";
+  }
+} else if(document.body.dataset.ssrPage==="true"){
  if(initialSsrState?.exists){
   markArticleNamespace($("title"));
   syncReaderDetails(initialSsrState.updatedAt, initialSsrState);
@@ -7984,6 +7994,8 @@ if(document.body.dataset.ssrPage==="true"){
 }else{
  readRoute();
 }
-loadGlobalRail(false);
-startLivePageWatcher();
+if (!publicEntry) {
+  loadGlobalRail(false);
+  startLivePageWatcher();
+}
 
