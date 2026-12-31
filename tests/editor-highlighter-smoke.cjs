@@ -96,8 +96,12 @@ const tokenRule = editorCss.match(/#editor-view #editor-highlight-code \*\s*\{([
 for (const metric of ["font","font-kerning","font-variant-ligatures","white-space","overflow-wrap","word-break"]) {
   assert.ok(tokenRule.includes(metric + ": inherit !important"), metric + " must match the input in every token");
 }
-assert.match(editorCss, /\.is-composing #editor-content\s*\{[^}]*-webkit-text-fill-color:\s*currentColor\s*!important/,
-  "the actual IME input must remain visible during composition");
+assert.doesNotMatch(editorCss, /\.is-composing[^{]*\{[^}]*?(?:visibility:\s*hidden|-webkit-text-fill-color:\s*currentColor)/,
+  "IME must not replace the highlighted source with a plain-text copy");
+assert.match(editorCss, /\.is-composing:not\(\.raw-mode\) #editor-highlight\s*\{[^}]*z-index:\s*3\s*!important;[^}]*pointer-events:\s*none\s*!important;/,
+  "the live syntax must stay visible above native IME backgrounds without intercepting input");
+assert.match(app, /if \(event\.isComposing \|\| event\.keyCode === 229 \|\| composingSource\) return;/,
+  "shortcuts must not intercept the IME");
 assert.match(app, /sourceInput\.addEventListener\("compositionend", finishEditorComposition\)/);
 assert.match(app, /field\.scrollTo\(0, 0\)/, "only the surrounding pane should keep a scroll offset");
 for (const marker of ["\x27\x27\x27", "\x27\x27", "~~", "__", "^^", ",,"]) {

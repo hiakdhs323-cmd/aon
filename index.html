@@ -1398,11 +1398,11 @@ html[data-theme] body[data-workspace=editor] #editor-view:not([hidden]) {
 #editor-view #editor-highlight-code .mk-italic-text { text-decoration: underline dotted !important; }
 #editor-view #editor-code-wrap { overflow-anchor: none; }
 #editor-view #editor-content { cursor: text; }
-/* Use the actual IME text and its native composition underline while typing. */
-#editor-view .editor-code-wrap.is-composing #editor-highlight .editor-source-line { visibility: hidden; }
-#editor-view .editor-code-wrap.is-composing #editor-content {
-  color: var(--ui-ink) !important;
-  -webkit-text-fill-color: currentColor !important;
+/* Keep the same syntax and line grid throughout IME input. Paint glyphs
+   above any native composition background without intercepting taps. */
+#editor-view .editor-code-wrap.is-composing:not(.raw-mode) #editor-highlight {
+  z-index: 3 !important;
+  pointer-events: none !important;
 }
 #editor-view #editor-highlight, #editor-view .raw-mode #editor-content {
   background: transparent !important;
