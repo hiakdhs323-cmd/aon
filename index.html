@@ -117,8 +117,73 @@ body[data-ssr-page] #wiki-intro, body:not([data-ssr-page]) #wiki-intro ~ :is(#wi
 html[data-theme] body[data-workspace=member] #member-view[data-page=add] .member-form {
   width: min(100%,448px); margin: 24px auto; font-size: .875rem; line-height: 1.55; word-break: keep-all;
 }
-#member-view .member-profile { max-width: 540px; overflow-wrap: anywhere; }
-#member-view .member-profile dd { margin: 0; }
+/* Keep the account form on the same surface as the article and recent activity. */
+html[data-theme] body[data-workspace=member] #member-view[data-page=profile] {
+  --profile-link: light-dark(#1764c1, #9baeff);
+  & .member-form { width: 100%; margin: 28px 0 0; color: var(--wiki-ink); font-size: .9375rem; }
+  & #profile-layout { display: grid; grid-template-columns: 160px minmax(0,1fr); gap: 32px; }
+  & #profile-portrait { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  & #profile-layout #profile-picture { display: block; width: 160px; height: 160px; border: 0; border-radius: 8px; margin: 0 0 8px; padding: 0; overflow: hidden; background: none; }
+  & #profile-picture > * { display: block; width: 100%; height: 100%; }
+  & #profile-photo, & [hidden] { display: none !important; }
+  & #profile-portrait small { color: var(--wiki-muted); margin-top: 4px; font-size: .78rem; }
+  & .profile-row {
+    padding: 16px 0; border-bottom: 1px solid color-mix(in srgb, var(--wiki-ink) 7%,transparent);
+    line-height: 1.5; overflow-wrap: anywhere;
+    &:first-child { padding-top: 0; }
+    & > strong { display: inline-block; font-weight: 700; margin: 0 0 16px; }
+    & > strong:not(:has(+ .profile-link)) { display: block; }
+    & > small { display: inline-block; margin: 0 10px 0 0; color: var(--wiki-muted); }
+  }
+  & :is(#profile-layout, #profile-footer, #profile-dialog) :is(button,select) {
+    display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+    font: 500 .875rem/1.45 var(--ui-font); border: 1px solid var(--wiki-border); border-radius: 4px;
+    min-width: 64px; min-height: 34px; margin: 0 8px 0 0; padding: 5px 11px;
+    background: color-mix(in srgb, var(--wiki-panel) 85%, transparent); color: var(--wiki-ink); box-shadow: none;
+    cursor: pointer;
+    &:hover { background: color-mix(in srgb, var(--wiki-ink) 9%, transparent); }
+    &:disabled { opacity: .55; cursor: wait; }
+  }
+  & #profile-layout .profile-link {
+    display: inline; margin: 0; min-width: 0; min-height: 24px; padding: 0 2px;
+    background: none; border: 0; color: var(--profile-link); font-weight: 400;
+    &:hover { text-decoration: underline; }
+  }
+  & #profile-layout .profile-row .profile-link { margin-left: 24px; vertical-align: baseline; }
+  & #profile-layout select { display: block; background: var(--wiki-subtle); }
+  & #profile-footer, & #profile-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 32px; }
+  & #profile-footer #profile-save, & #profile-dialog .profile-primary { color: #fff; background: light-dark(#1266ac,#104f83); border: 0; margin: 0; }
+  & :is(#profile-layout, #profile-dialog) .profile-danger { color: white; background: #990f08; border: 0; }
+  & :is(#profile-save,.profile-danger,.profile-primary):hover { filter: brightness(1.2); }
+  & #profile-dialog {
+    color: var(--wiki-ink); background: var(--wiki-panel); border: 1px solid var(--wiki-border); border-radius: 8px;
+    width: min(438px, 100% - 28px); max-height: calc(100dvh - 40px); padding: 22px; margin: auto;
+    overflow: auto; box-shadow: 0 12px 48px #0004; font: 400 .9375rem/1.55 var(--ui-font);
+    &::backdrop { background: #0008; }
+    & > h2 { margin: 0; padding: 0; font-size: 1.25rem; border: 0; }
+    & > form { display: block; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+    & p { color: var(--wiki-muted); margin: 12px 0 18px; }
+    & #profile-error { margin: 12px 0 0; color: light-dark(#b31b12,#ff9e99); }
+    & #profile-error:empty { display: none; }
+    & pre { border: 1px solid var(--wiki-border); padding: 10px; font: .875rem/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+    & canvas { display: block; max-width: 100%; height: auto; margin-inline: auto; image-rendering: pixelated; }
+    & .member-field label { margin-bottom: 6px; }
+    & .member-field input { box-sizing: border-box; width: 100%; padding: 6px 10px; color: inherit; background: var(--wiki-subtle); border: 1px solid var(--wiki-border); border-radius: 4px; min-height: 38px; font-size: 1rem; }
+    & .member-secret input { padding-right: 40px; }
+    & .member-secret > button { position: absolute; right: 0; top: 0; height: 100%; min-width: 36px; width: 36px; padding: 0; margin: 0; background: none; border: 0; }
+    & #profile-actions { margin-top: 20px; }
+    & #profile-actions button { margin: 0; }
+  }
+  @media (max-width: 640px) {
+    & #profile-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    & #profile-layout #profile-picture { width: 120px; height: 120px; }
+    & #profile-layout .profile-link { min-height: 32px; }
+    & #profile-portrait small { margin: 0; }
+    & #profile-footer { margin-top: 20px; }
+    & .profile-row > strong { margin-bottom: 10px; }
+    & #profile-dialog { padding: 16px; }
+  }
+}
 #member-view #remembered-accounts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 16px; }
 #member-view #remembered-accounts:empty { display: none; }
 #member-view .member-updates time { display: block; color: var(--wiki-muted); font-size: .85rem; }
@@ -1536,5 +1601,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20261231-pages-member-v5"></script>
+<script type="module" src="app.bundle.js?v=20261231-pages-account-v6"></script>
 </body></html>

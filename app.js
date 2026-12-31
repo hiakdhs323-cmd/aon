@@ -1,4 +1,6 @@
+import { mountProfile, updateAvatar } from "./src/profile.js";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
+import { prepareTableColors } from "./worker/src/table-colors.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
 import { FRONT_PAGE, wikiShortcuts } from "./worker/src/front-page.js";
 import { applySpellingChanges, inspectSpelling } from "./worker/src/spelling-bot.js";
@@ -103,7 +105,7 @@ async function api(path,{background=false,...options}={}){
       throw new Error(data.error + " " + expiry);
     }
     const detail=[data.error,data.detail].filter(Boolean).join(" — ");
-    throw Object.assign(new Error(detail||("요청 실패 ("+res.status+")")), {status:res.status});
+    throw Object.assign(new Error(detail||("요청 실패 ("+res.status+")")), {status:res.status, otpRequired:data.otpRequired === true});
    }
    if(!readOnly && target.pathname!=="/api/render") railNextReadAt=0;
    return data;
@@ -274,6 +276,7 @@ async function refreshIdentity(){
   currentRole=me.role||"anonymous";
   contributionBlocked = me.blocked === true;
   loggedInName=me.authenticated?(me.username||""):"";
+  updateAvatar(loggedInName && me.avatar);
   if(loggedInName)sessionStorage.setItem(NAME_SETTING,loggedInName);
   else {
     sessionStorage.removeItem(NAME_SETTING);
@@ -1407,7 +1410,8 @@ async function renderClientParsedDocument(clientRender, target, docTitle, catego
   (result?.backlinks||[]).forEach(value=>{if(String(value||"").trim())backlinks.add(String(value).trim())});
   return result;
  };
- const result=consumeResult(renderer.renderWithMetadata(source,{options,callbacks}));
+ const prepared=prepareTableColors(source, callbacks);
+ const result=consumeResult(renderer.renderWithMetadata(prepared.source,{options,callbacks:prepared.callbacks}));
  html=result?.html||"";
  appendSanitizedServerHtml(target,html);
  rewriteClientNamuImageUrls(target, clientRender?.imageMap);
@@ -4684,21 +4688,32 @@ async function showSavedPages(form, status) {
   }
 }
 
-function showMyProfile(form) {
-  const details = document.createElement("dl");
-  details.className = "member-profile";
-  for (const [key, value] of [["아이디", loggedInName], ["권한", isWikiAdmin ? "위키 관리자" : "회원"]]) {
-    addText(details, "dt", key);
-    addText(details, "dd", value);
-  }
-  addText(details, "dt", "사용자 문서");
-  addText(details, "dd", "").append(workspaceDocumentLink("사용자:" + loggedInName));
-  form.append(details);
-  if (!$("change-password").hidden) {
-    const password = addText(form, "button", "비밀번호 변경");
-    password.type = "button";
-    password.onclick = () => openMemberPage("password");
-  }
+function showMyProfile(form, status) {
+  const account = loggedInName;
+  mountProfile(form, status, {
+    api, account, role: isWikiAdmin ? "위키 관리자" : "member",
+    field: memberField, decode: decodeImageFile, open: openMemberPage, apiOrigin: apiBase(),
+    retry: async () => { await refreshIdentity(); if (form.isConnected) openMemberPage("profile", false); },
+    refresh: async (action, name) => {
+      if (action === "rename") {
+        sessionStorage.setItem(NAME_SETTING, name);
+        sessionStorage.setItem(ACCOUNT_NAMES, JSON.stringify(accountChoices().map(n => n === account ? name : n)));
+      }
+      if (action === "delete") {
+        sessionStorage.removeItem(NAME_SETTING);
+        sessionStorage.removeItem(ACCOUNT_NAMES);
+        loggedInName = "";
+        updateAvatar("");
+      }
+      if (memberReturn) memberReturn.refresh = true;
+      identityChannel?.postMessage("changed");
+      if (action === "avatar") return;
+      await refreshIdentity();
+      if (!form.isConnected) return;
+      if (action === "delete") openMemberPage("login", true, "", "계정을 삭제했습니다.");
+      else openMemberPage("profile", true, "", "사용자 이름을 변경했습니다.");
+    }
+  });
 }
 
 async function showMemberNotifications(form, status) {
@@ -4797,9 +4812,10 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       openMemberPage(next, true, $("auth-username").value.trim());
     });
   }
-  let save, label, focus;
+  let save, label, focus, otp;
+  const passwordAccount = loggedInName;
   if (mode === "profile" || mode === "notifications") {
-    if (mode === "profile") showMyProfile(form);
+    if (mode === "profile") showMyProfile(form, status);
     else showMemberNotifications(form, status);
     heading.focus({preventScroll:true});
     return;
@@ -4826,6 +4842,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
         choose.type = "button";
         choose.onclick = () => {
           name.value = other;
+          name.dispatchEvent(new Event("input"));
           password.value = "";
           password.focus();
         };
@@ -4865,7 +4882,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
         throw Error("비밀번호가 서로 일치하지 않습니다.");
       }
       const data = await api(signup ? "/api/register" : "/api/login", {
-        method: "POST", body: JSON.stringify({username, password: password.value})
+        method: "POST", body: JSON.stringify({username, password: password.value, otp:otp?.value.trim()})
       });
       if (signup) {
         if (form.isConnected) openMemberPage(loggedInName ? "add" : "login", true, username, data.message || "회원가입이 완료되었습니다. 로그인해 주세요.");
@@ -4908,7 +4925,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     save = async () => {
       if (next.value !== confirm.value) { confirm.focus(); throw Error("새 비밀번호가 서로 일치하지 않습니다."); }
       const result = await api("/api/account/password", {
-        method: "POST", body: JSON.stringify({currentPassword: current.value, newPassword: next.value})
+        method: "POST", body: JSON.stringify({username:passwordAccount, currentPassword: current.value, newPassword: next.value, otp:otp?.value.trim()})
       });
       sessionStorage.setItem(NAME_SETTING, result.username);
       await refreshIdentity();
@@ -4954,6 +4971,23 @@ function openMemberPage(mode, push = true, username = "", message = "") {
         returnFromMember();
       }
     } catch (error) {
+      if (!form.isConnected) return;
+      if (error.otpRequired) {
+        if (!otp) {
+          otp = memberField(form, "auth-otp", "인증 앱 코드 또는 복구 코드", {
+            autocomplete:"one-time-code", limit:24,
+            help:"인증 앱의 새 6자리 코드 또는 사용하지 않은 복구 코드를 입력하세요."
+          });
+          form.insertBefore(otp.closest(".member-field"), status);
+          $("auth-username")?.addEventListener("input", () => {
+            otp?.closest(".member-field").remove();
+            otp = null;
+            status.textContent = "";
+          }, {once:true});
+        }
+        otp.value = "";
+        otp.focus();
+      }
       status.textContent = error.message;
     } finally {
       submit.disabled = false;

@@ -1,10 +1,14 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { extractNamuCategoryNames, isNamuRedirect } from "./category-source.js";
+import { prepareTableColors } from "./table-colors.js";
 import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
 import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
 import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
-import { activeBlock, blockHistory, changeBlock, publicReason } from "./blocks.js";
+import { activeBlock, blockHistory, changeBlock, publicReason, ensureBlocks } from "./blocks.js";
+import { ensureAccountSchema, readProfile, validateProfileChange, saveProfile,
+  validateRename, renameAccount, validateDeletion, deleteAccount } from "./account.js";
+import { securityStatus, checkOtp, handleSecurity, clearSecurity } from "./security.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
@@ -46,7 +50,7 @@ function getCors(request, env) {
     ...(trustedOrigin ? { "Access-Control-Allow-Origin": trustedOrigin } : {}),
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type,X-AonWiki-Admin-Token,X-Admin-Bootstrap-Secret,X-AonWiki-Request,X-AonWiki-Request-Key",
+    "Access-Control-Allow-Headers": "Content-Type,Authorization,X-AonWiki-Admin-Token,X-Admin-Bootstrap-Secret,X-AonWiki-Request,X-AonWiki-Request-Key",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -221,7 +225,7 @@ function makeSessionCookie(token, request) {
 function clearSessionCookie() {
   return SESSION_COOKIE_NAME + "=; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=0";
 }
-async function createUserSession(env, userId) {
+async function createUserSession(env, userId, username, expectedHash) {
   await ensureUserSchema(env);
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
@@ -230,8 +234,11 @@ async function createUserSession(env, userId) {
   const token = [...crypto.getRandomValues(new Uint8Array(32))]
     .map(byte => byte.toString(16).padStart(2, "0")).join("");
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ? OR absolute_expires_at <= ?").bind(now, now).run();
-  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(token), userId, idleExpiresAt, absoluteExpiresAt).run();
+  // A concurrent rename, password change or deletion invalidates a pending login.
+  const issued = await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at)
+    SELECT ?, id, ?, ? FROM users WHERE id = ? AND username = ? AND password_hash = ?`)
+    .bind(await sha256(token), idleExpiresAt, absoluteExpiresAt, userId, username, expectedHash).run();
+  if (!issued.meta.changes) throw Object.assign(new Error("계정이 변경되었습니다. 다시 로그인하세요."), {status:409});
   return { token, expiresAt: idleExpiresAt, absoluteExpiresAt };
 }
 async function refreshSessionIdleTimeout(request, env) {
@@ -804,6 +811,19 @@ function replaceNamuIncludesOutsideCode(source, replacer) {
   let output = "";
   let cursor = 0;
   while (cursor < text.length) {
+    if (text[cursor] === "\\") {
+      output += text.slice(cursor, cursor + 2);
+      cursor += 2;
+      continue;
+    }
+    if (text.startsWith("<!--", cursor) || ((cursor === 0 || text[cursor - 1] === "\n") && /^[ \t]*##/.test(text.slice(cursor)))) {
+      const close = text[cursor] === "<" ? "-->" : "\n";
+      const end = text.indexOf(close, cursor + 2);
+      if (end < 0) return output + text.slice(cursor);
+      output += text.slice(cursor, end + close.length);
+      cursor = end + close.length;
+      continue;
+    }
     if (text.startsWith("{{{", cursor) && !isNamuMarkupContainer(text, cursor)) {
       const close = text.indexOf("}}}", cursor + 3);
       if (close < 0) {
@@ -1475,11 +1495,9 @@ function tableContrast(a,b) {
   const x=tableLuminance(a),y=tableLuminance(b);
   return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);
 }
-function chooseTableTextColor(backgroundValue, foregroundValue, theme) {
+function chooseTableTextColor(backgroundValue, theme) {
   const canvas = theme === "dark" ? [26,29,32] : [255,255,255];
   const background = parseTableColorRgb(backgroundValue) || canvas;
-  const foreground = parseTableColorRgb(foregroundValue);
-  if (foreground && tableContrast(foreground,background) >= 4.5) return foregroundValue;
   const black=[0,0,0],white=[255,255,255];
   return tableContrast(black,background) >= tableContrast(white,background) ? "#000000" : "#ffffff";
 }
@@ -1506,6 +1524,9 @@ async function applyTableTextContrast(markup) {
         const fixed = properties["background-color"] || properties.background || "";
         if (fixed && !/^transparent$/i.test(fixed)) return resolveThemeTableColor(fixed, theme);
       } else if (key === "fg" && properties.color && !/^var\(/i.test(properties.color)) {
+        // A paired background alone may cause WASM to synthesize a dark
+        // foreground. The light currentcolor still inherits the row or table.
+        if (/^light-dark\(\s*currentcolor\s*,/i.test(properties.color)) continue;
         return resolveThemeTableColor(properties.color, theme);
       }
     }
@@ -1521,10 +1542,14 @@ async function applyTableTextContrast(markup) {
         const authoredDarkBg = getThemeValue(levels,"bg","dark");
         const lightBg = authoredLightBg || authoredDarkBg || "#ffffff";
         const darkBg = authoredDarkBg || authoredLightBg || "#1a1d20";
-        const lightFg = getThemeValue(levels,"fg","light");
-        const darkFg = getThemeValue(levels,"fg","dark");
-        const lightText = chooseTableTextColor(lightBg,lightFg,"light");
-        const darkText = chooseTableTextColor(darkBg,darkFg,"dark");
+        // A second color declaration overrides both explicit cell colors and
+        // inherited table/row colors. Keep WASM's theme pair intact instead.
+        if (getThemeValue(levels,"fg","light") || getThemeValue(levels,"fg","dark")) {
+          el.setAttribute("data-aonwiki-authored-fg", "1");
+          return;
+        }
+        const lightText = chooseTableTextColor(lightBg,"light");
+        const darkText = chooseTableTextColor(darkBg,"dark");
         const current = el.getAttribute("style") || "";
         // Preserve the existing CSS/theme background. Only choose a readable
         // foreground; a authored row/table fill must not be copied onto cells.
@@ -1534,8 +1559,7 @@ async function applyTableTextContrast(markup) {
           "--aonwiki-table-auto-fg-dark:" + darkText + ";" +
           "color:light-dark(var(--aonwiki-table-auto-fg-light,var(--wiki-text)),var(--aonwiki-table-auto-fg-dark,var(--wiki-text)));"
         );
-        if (lightFg || darkFg) el.setAttribute("data-aonwiki-authored-fg", "1");
-        else el.removeAttribute("data-aonwiki-authored-fg");
+        el.removeAttribute("data-aonwiki-authored-fg");
       }
     });
   return await rewriter.transform(new Response(String(markup || ""), {
@@ -1560,6 +1584,9 @@ async function expandAonIncludes(env, source) {
     // Leave named arguments intact for the renderer and its link callbacks.
     if (rawName.includes(",") && rawName.includes("=")) return match;
     if (!name || name.includes("=") || !rows.has(name)) return match;
+    // Keep parameter defaults and nested includes inside the parser's normal
+    // one-level callback boundary even on long, browser-rendered documents.
+    if (/@[^@\n]+@|\[include\(/i.test(rows.get(name))) return match;
     return "\n" + rows.get(name) + "\n";
   });
 }
@@ -1622,7 +1649,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
     if (color) colors[key] = color;
   }
   const sourceDigest = namuFileHash(sourceText + "\n" + JSON.stringify(colors));
-  const includeVersion = /\[include\(/i.test(sourceText) ? ":link-targets-v1" : "";
+  const includeVersion = /\[include\(|\|\|/i.test(sourceText) ? ":table-colors-v2" : "";
   const cacheKey = "namutest-main-v7-include-category-isolation:" + String(title) + ":" + sourceDigest + includeVersion;
   // This key omits transcluded sources. Never reuse old output after an ACL
   // change, or store per-viewer link lookups in a shared cache.
@@ -1693,7 +1720,8 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
         return Number(database.data.length) || 0;
       }
     };
-    const parsed = parse_with_callbacks_and_options(renderText, callbacks, options);
+    const prepared = prepareTableColors(renderText, callbacks);
+    const parsed = parse_with_callbacks_and_options(prepared.source, prepared.callbacks, options);
     let parsedHtml = "";
     let parsedMetadata = {};
     try {
@@ -2406,6 +2434,18 @@ async function ensurePagePollIndex(db) {
   indexedPages.add(db);
 }
 
+const accountActions = new Set(["profile", "rename", "delete", "otp/start", "otp/confirm",
+  "otp/disable", "token/issue", "token/revoke"].map(action => "/api/account/" + action));
+
+function requireOtp(cors) {
+  return response({error:"인증 앱 코드 또는 복구 코드를 입력해 주세요.", otpRequired:true}, 401, cors);
+}
+
+async function privateProfile(env, user) {
+  const [profile, security] = await Promise.all([readProfile(env.DB, user.id), securityStatus(env, user.id)]);
+  return {username:user.username, ...profile, ...security};
+}
+
 const contributionPaths = new Set([
   "/api/register", "/api/page", "/api/revision/restore",
   "/api/discussions", "/api/discussion", "/api/discussion/reply", "/api/discussion/post",
@@ -2426,10 +2466,10 @@ export default {
     }
     try {
       const passivePagePoll = url.pathname === "/api/pages" && url.searchParams.has("created_after");
-      if (!passivePagePoll && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
+      if (!passivePagePoll && url.pathname !== "/api/account/token/me" && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
       }
-      if (url.pathname.startsWith("/w/") || url.pathname === "/offline-index" || url.pathname === "/sitemap.xml" ||
+      if (url.pathname === "/api/account/rename" || url.pathname.startsWith("/w/") || url.pathname === "/offline-index" || url.pathname === "/sitemap.xml" ||
           /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(env, request, pageNamespace, () => currentUser(request, env),
           denied => aclTitles(env, denied));
@@ -2655,6 +2695,7 @@ export default {
           role: user?.role || "anonymous",
           isAdmin: Boolean(user?.isAdmin),
           blocked: Boolean(user && await activeBlock(request, env, user)),
+          avatar: (await readProfile(env.DB, user?.id)).avatar,
           ip: anonymous?.ip || null
         }, 200, cors);
       }
@@ -2780,12 +2821,79 @@ export default {
       if (url.pathname === "/api/health" && request.method === "GET") {
         return response({ ok: true, service: "AonWiki API" }, 200, cors);
       }
+      if (url.pathname === "/api/account/token/me" && request.method === "GET") {
+        await ensureUserSchema(env);
+        const result = await handleSecurity(request, env, null, {});
+        return response(result.data, result.status ?? 200, cors);
+      }
+      if (url.pathname === "/api/account/profile" && request.method === "GET") {
+        const user = await getSessionUser(request, env);
+        if (!user) return response({error:"회원 계정으로 로그인하세요."}, 401, cors);
+        return response(await privateProfile(env, user), 200, cors);
+      }
+      if (request.method === "POST" && accountActions.has(url.pathname)) {
+        const user = await getSessionUser(request, env, true);
+        if (!user) return response({error:"회원 계정으로 로그인하세요."}, 401, cors);
+        const action = url.pathname.slice("/api/account/".length);
+        const body = await readJsonBody(request, action === "profile" ? 140000 : 4096);
+        if (body.username !== user.username) return response({error:"로그인한 계정이 변경되었습니다. 다시 확인하세요."}, 409, cors);
+        const avatarOnly = action === "profile" && Object.hasOwn(body, "avatar") && !Object.hasOwn(body, "email");
+        if (await authRateLimited(request, env, avatarOnly ? "account-avatar" : "account-sensitive", 20, 15 * 60 * 1000) ||
+            (action === "otp/confirm" && await authRateLimited(request, env, "otp-confirm", 5, 15 * 60 * 1000))) {
+          return response({error:"요청이 너무 많습니다. 15분 뒤 다시 시도하세요."}, 429, cors);
+        }
+        let rename;
+        if (!avatarOnly) {
+          const password = typeof body.password === "string" ? body.password : "";
+          if (!password || password.length > 200 || !constantTimeEqual(
+            await passwordHash(password, user.salt, user.password_iterations || 100000), user.password_hash
+          )) return response({error:"현재 비밀번호가 올바르지 않습니다."}, 403, cors);
+          // Invalid inputs must not burn a recovery code or a TOTP time step.
+          if (action === "profile") validateProfileChange(body);
+          if (action === "delete") validateDeletion(user, body.confirmUsername);
+          if (action === "rename") {
+            if (env.acl.user?.id !== user.id) return response({error:"로그인 정보를 확인하세요."}, 401, cors);
+            await Promise.all([ensurePageProtectionSchema(env), ensurePageAliasSchema(env), ensurePageLinkColorsSchema(env),
+              ensureOfficialDocumentSchema(env), ensureDiscussionSchema(env), ensureEditRequestSchema(env),
+              ensureImageSchema(env), ensureRevisionSchema(env), ensureStars(env.DB), ensureBlocks(env)]);
+            rename = await validateRename(env, user, body.newUsername);
+          }
+          // Disable consumes its factor atomically with revoking other sessions.
+          if (action !== "otp/disable" && !await checkOtp(env, user.id, body.otp)) return requireOtp(cors);
+          const current = await getSessionUser(request, env);
+          if (!current || current.id !== user.id || current.username !== user.username) {
+            return response({error:"로그인 정보가 변경되었습니다. 다시 로그인하세요."}, 401, cors);
+          }
+        }
+        if (action === "profile") {
+          await saveProfile(env.DB, user, body);
+          return response({ok:true, ...await privateProfile(env, user)}, 200, cors);
+        }
+        if (action === "rename") {
+          const username = await renameAccount(env, user, rename);
+          invalidateNamuServerIndexes();
+          await clearPersistentNamuRenderCache(env);
+          const session = await createUserSession(env, user.id, username, user.password_hash);
+          return response({ok:true, username}, 200, {...cors, "Set-Cookie":makeSessionCookie(session.token, request)});
+        }
+        if (action === "delete") {
+          await Promise.all([ensureWikiAdminSchema(env), ensureStars(env.DB)]);
+          await deleteAccount(env.DB, user, await clearSecurity(env, user.id));
+          return response({ok:true}, 200, {...cors, "Set-Cookie":clearSessionCookie()});
+        }
+        const result = await handleSecurity(request, env,
+          {id:user.id, username:user.username, tokenHash:user.tokenHash}, body);
+        return response(result.data, result.status ?? 200, cors);
+      }
       if (url.pathname === "/api/account/password" && request.method === "POST") {
         if (await authRateLimited(request, env, "password-change", 5, 15 * 60 * 1000)) return response({ error: "비밀번호 변경 요청이 너무 많습니다. 15분 뒤 다시 시도하세요." }, 429, cors);
         const user = await getSessionUser(request, env, true);
         if (!user) return response({ error: "일반 계정으로 로그인한 뒤 비밀번호를 변경하세요." }, 401, cors);
 
         const body = await readJsonBody(request);
+        if (body.username !== undefined && body.username !== user.username) {
+          return response({error:"로그인한 계정이 변경되었습니다."}, 409, cors);
+        }
         const currentPassword = String(body.currentPassword || "");
         const newPassword = String(body.newPassword || "");
         if (newPassword.length < 8 || newPassword.length > 200) {
@@ -2799,13 +2907,19 @@ export default {
           return response({ error: "현재와 다른 비밀번호를 입력하세요." }, 400, cors);
         }
 
+        if (!await checkOtp(env, user.id, body.otp)) return requireOtp(cors);
         const newSalt = crypto.randomUUID();
         const newHash = await passwordHash(newPassword, newSalt);
-        await env.DB.prepare("UPDATE users SET salt = ?, password_hash = ?, password_iterations = ? WHERE id = ?")
-          .bind(newSalt, newHash, PASSWORD_HASH_ITERATIONS, user.id).run();
-        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id).run();
+        const [updated] = await env.DB.batch([
+          env.DB.prepare(`UPDATE users SET salt = ?, password_hash = ?, password_iterations = ?
+            WHERE id = ? AND password_hash = ? AND EXISTS (
+              SELECT 1 FROM sessions WHERE token_hash = ? AND user_id = users.id
+            )`).bind(newSalt, newHash, PASSWORD_HASH_ITERATIONS, user.id, user.password_hash, user.tokenHash),
+          env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND changes() = 1").bind(user.id)
+        ]);
+        if (!updated.meta.changes) return response({error:"로그인 정보가 변경되었습니다. 다시 로그인하세요."},409,cors);
 
-        const session = await createUserSession(env, user.id);
+        const session = await createUserSession(env, user.id, user.username, newHash);
         return response({
           ok: true, username: user.username, idle_timeout_seconds: SESSION_IDLE_TIMEOUT_MS / 1000,
           absolute_timeout_seconds: SESSION_ABSOLUTE_TIMEOUT_MS / 1000,
@@ -2820,11 +2934,16 @@ export default {
         const password = String(body.password || "");
         if (!/^[A-Za-z0-9가-힣_-]{2,20}$/.test(username)) return response({error:"아이디는 한글/영문/숫자/_/- 2~20자로 입력하세요."},400,cors);
         if (password.length < 8 || password.length > 200) return response({error:"비밀번호는 8~200자로 설정하세요."},400,cors);
-        const exists = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE").bind(username).first();
+        await ensureAccountSchema(env.DB);
+        const exists = await env.DB.prepare("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE UNION ALL SELECT 1 FROM retired_usernames WHERE username = ? LIMIT 1")
+          .bind(username, username).first();
         if (exists) return response({error:"이미 사용 중인 아이디입니다."},409,cors);
         const id = crypto.randomUUID(), salt = crypto.randomUUID(), now = new Date().toISOString();
         const hash = await passwordHash(password, salt);
-        await env.DB.prepare("INSERT INTO users (id,username,salt,password_hash,created_at,password_iterations) VALUES (?,?,?,?,?,?)").bind(id,username,salt,hash,now,PASSWORD_HASH_ITERATIONS).run();
+        const registered = await env.DB.prepare(`INSERT OR IGNORE INTO users (id,username,salt,password_hash,created_at,password_iterations)
+          SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM retired_usernames WHERE username = ?)`)
+          .bind(id,username,salt,hash,now,PASSWORD_HASH_ITERATIONS,username).run();
+        if (!registered.meta.changes) return response({error:"이미 사용 중인 아이디입니다."},409,cors);
         return response({ok:true,message:"가입 완료! 로그인해 주세요."},201,cors);
       }
       if (url.pathname === "/api/login" && request.method === "POST") {
@@ -2843,13 +2962,15 @@ export default {
           user.password_hash
         ));
         if (!passwordValid) return response({error:"아이디 또는 비밀번호가 올바르지 않습니다."},401,cors);
+        if (!await checkOtp(env, user.id, body.otp)) return requireOtp(cors);
         if (storedIterations < PASSWORD_HASH_ITERATIONS) {
           const upgradedSalt = crypto.randomUUID();
           const upgradedHash = await passwordHash(password, upgradedSalt, PASSWORD_HASH_ITERATIONS);
-          await env.DB.prepare("UPDATE users SET salt = ?, password_hash = ?, password_iterations = ? WHERE id = ?")
-            .bind(upgradedSalt, upgradedHash, PASSWORD_HASH_ITERATIONS, user.id).run();
+          await env.DB.prepare("UPDATE users SET salt = ?, password_hash = ?, password_iterations = ? WHERE id = ? AND password_hash = ?")
+            .bind(upgradedSalt, upgradedHash, PASSWORD_HASH_ITERATIONS, user.id, user.password_hash).run();
+          user.password_hash = upgradedHash;
         }
-        const session = await createUserSession(env, user.id);
+        const session = await createUserSession(env, user.id, user.username, user.password_hash);
         return response({
           ok: true, username: user.username, idle_timeout_seconds: SESSION_IDLE_TIMEOUT_MS / 1000,
           absolute_timeout_seconds: SESSION_ABSOLUTE_TIMEOUT_MS / 1000
