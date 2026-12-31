@@ -44,6 +44,39 @@ async function createFrontPageIfMissing(env) {
   ]);
 }
 
+// worker/src/category-source.js
+function isNamuRedirect(source) {
+  return /^\s*#(?:redirect|넘겨주기|리다이렉트)[ \t]+\S/i.test(source || "");
+}
+function extractNamuCategoryNames(source) {
+  const text = String(source || "");
+  const names = /* @__PURE__ */ new Set();
+  const tokens = /\\[\s\S]|\{\{\{|\}\}\}|^[ \t]*##|<!--|\[include\(|\)\]|\[\[(?:분류|category):([^[\]|#\r\n]+)(?:#[^[\]|\r\n]*)?(?:\|[^[\]\r\n]*)?\]\]/gim;
+  let depth = 0, includes = 0, match;
+  while (match = tokens.exec(text)) {
+    const token = match[0];
+    if (token === "{{{") {
+      const header = text.slice(tokens.lastIndex, tokens.lastIndex + 12);
+      if (depth || !/^(?:#!(?:wiki|folding|if)(?:\s|$)|#(?!\!)|[+-]\d|@#)/i.test(header)) depth++;
+    } else if (depth) {
+      if (token === "}}}") depth--;
+    } else if (token.toLowerCase() === "[include(") {
+      includes++;
+    } else if (includes) {
+      if (token === ")]") includes--;
+    } else if (token === "<!--" || token.endsWith("##")) {
+      const close = token === "<!--" ? "-->" : "\n";
+      const end = text.indexOf(close, tokens.lastIndex);
+      if (end < 0) break;
+      tokens.lastIndex = end + close.length;
+    } else if (match[1]) {
+      const name = match[1].trim().replace(/^(?:(?:분류|category):\s*)+/i, "");
+      if (name && !/[\x00-\x1f\x7f]/.test(name)) names.add(name);
+    }
+  }
+  return [...names];
+}
+
 // worker/src/d1-limit.js
 var day = 864e5;
 function isReadLimitError(error) {
@@ -872,8 +905,10 @@ function mapPlainText(source, transform) {
   const text = String(source ?? "");
   const n = text.length;
   const parts = [];
-  const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)[^\s<>{}\[\]|\x60"']+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
-  const bareUrl = /(?<![\p{L}\d_.-])(?:[\p{L}\d-]+\.)+[a-z]{2,}(?::\d+)?[/?#][^\s<>{}\[\]|\x60"']*/iuy;
+  const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)(?:[^\s<>{}\[\]|\x60"']|'(?!'))+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
+  const bareUrl = /(?<![\p{L}\d_.-])(?:(?:[\p{L}\d-]+\.)+[\p{L}]{2,}(?::\d+)?[/?#]|\/(?:w|image|files|media)\/)(?:[^\s<>{}\[\]|\x60"']|'(?!'))*/iuy;
+  const comparison = /(?<=\d[ \t]*)<=?[ \t]*(?=[+-]?\d)|(?<=[a-z\d)][ \t])<=?[ \t](?=[a-z\d(])/iy;
+  const mention = /(?<![\p{L}\d_.+%-])@[\p{L}\d_-]{1,20}(?=[ \t,.;:!?)\r\n]|$)/uy;
   const directive = /#(?:redirect|넘겨주기|리다이렉트)(?=\s|$)/iy;
   const tag = /<(\/?)(code|pre|nowiki|syntaxhighlight|source|script|style|math|textarea|kbd|samp|tt)(?=[\s/>])/ig;
   const syntax = /(?:'{2,}|__|~~|--|\^\^|,,|[|=*>\r\n\]]+|&(?:#\d+|#x[\da-f]+|[a-z]+);)/iy;
@@ -942,7 +977,10 @@ function mapPlainText(source, transform) {
   function protectedEnd(i) {
     const c = text[i];
     if (c === "\\") return Math.min(n, i + 2);
-    if (c === "<") return angle(i);
+    if (c === "<") {
+      comparison.lastIndex = i;
+      return comparison.test(text) ? comparison.lastIndex : angle(i);
+    }
     if (c === "`" || text.startsWith("~~~", i)) return fence(i);
     if (text.startsWith("{{{", i)) return delimited(i, "{{{", "}}}");
     if (text.startsWith("{{", i)) return delimited(i, "{{", "}}");
@@ -955,7 +993,18 @@ function mapPlainText(source, transform) {
       }
       return Math.min(i, n);
     }
-    if (c === "@") return delimited(i, "@", "@");
+    if (c === "@") {
+      mention.lastIndex = i;
+      if (mention.test(text)) {
+        const end = mention.lastIndex;
+        if (!i || /[\r\n]/.test(text[i - 1]) || /[ \t,.;:!?)]/.test(text[end] || "")) {
+          let j = end;
+          while (j < n && !/[@\r\n]/.test(text[j])) j++;
+          if (text[j] !== "@" || /\s/.test(text[j - 1]) && /[\p{L}\d_-]/u.test(text[j + 1] || "")) return end;
+        }
+      }
+      return delimited(i, "@", "@");
+    }
     if (c === "#") {
       directive.lastIndex = i;
       if (text.startsWith("##", i) || directive.test(text)) {
@@ -1086,14 +1135,15 @@ var rules = [
     "\uBA87\uB144": "\uBA87 \uB144",
     "\uBA87\uC2DC\uAC04": "\uBA87 \uC2DC\uAC04",
     "\uBA87\uAC1C\uC6D4": "\uBA87 \uAC1C\uC6D4",
-    "\uC5B4\uC81C\uBC24": "\uC5B4\uC82F\uBC24"
+    "\uC5B4\uC81C\uBC24": "\uC5B4\uC82F\uBC24",
+    "\uC124\uAC86\uC774": "\uC124\uAC70\uC9C0"
   }, wordStart, ""),
   words({ "\uD76C\uC548": "\uD76C\uD55C", "\uC660\uB9CC": "\uC6EC\uB9CC" }, wordStart, "(?=\uD558|\uD55C|\uD574|\uD588|\uD788|\uD568|\uD560)"),
   words({ "\uC660\uC77C": "\uC6EC\uC77C" }, wordStart, "(?=\uC774|\uC778|\uB85C|\uC77C|\uC785)"),
   words({ "\uC5B4\uB5BB\uD574": "\uC5B4\uB5A1\uD574" }, wordStart, "(?=\uC694?(?:$|[.!?\u2026]))"),
   words({ "\uC5B4\uB5BB\uD574": "\uC5B4\uB5BB\uAC8C" }, wordStart, "(?= (?:\uD558|\uD55C|\uD574|\uD560|\uB418|\uB41C|\uC4F0|\uC77D|\uB9CC\uB4E4|\uBCF4))"),
   words({ "\uC5B4\uB5BB\uAC8C": "\uC5B4\uB5BB\uAC8C " }, wordStart, "(?=[\uD558\uD574\uD560\uD588\uB418\uB41C\uB3FC\uB429])"),
-  words({ "\uD574\uC57C": "\uD574\uC57C " }, "", "(?=[\uB418\uB420\uB404\uB3FC\uB429\uD569\uD558\uD560\uD574])"),
+  words({ "\uD574\uC57C": "\uD574\uC57C " }, "", "(?=[\uB418\uB420\uB404\uB3FC\uB429\uD569\uD558\uD560\uD574\uD588]|\uD55C\uB2E4)"),
   words({ "\uC54A\uB418": "\uC548 \uB418", "\uC54A\uB3FC": "\uC548 \uB3FC", "\uC54A\uB42C": "\uC548 \uB410", "\uC54A\uB410": "\uC548 \uB410" }, wordStart, "(?=\uBA74|\uB294|\uB2E4|\uC9C0|\uC5B4|\uB098|\uACA0|\uACE0|\uC11C|\uC5C8|\uC2B5|\uB124|\uAC8C|\uB358)"),
   // In a prohibition "안" is an adverb. Leave lexical 안되다 alone elsewhere.
   [
@@ -1102,8 +1152,8 @@ var rules = [
   ],
   // Leave the following predicate in the stream for chains like 할수있는것.
   [
-    /(?:[할될갈볼줄쓸둘올알낼팔살쉴설놀]|됄|[가-힣]을|만날|걸릴|나올|배울|고를|만들|보낼|바꿀|나갈|지킬|느낄|끝낼|다룰|가질|도울|버릴)(?:수(?:도)? ?| 수(?:도)?)(?=[있없])/u,
-    (word) => word.replace(/^됄/, "\uB420").replace(/ ?수(도)? ?$/, " \uC218$1 ")
+    /(?:[할될갈볼줄쓸둘올알낼팔살쉴설놀]|됄|[가-힣]을|만날|걸릴|나올|배울|고를|만들|보낼|바꿀|나갈|지킬|느낄|끝낼|다룰|가질|도울|버릴|그럴|이럴|저럴|어쩔) ?수(?: ?(?:도|는|가|밖에))? ?(?=[있없])/u,
+    (word) => word.replace(/^됄/, "\uB420").replace(/ ?수 ?(도|는|가|밖에)? ?$/, " \uC218$1 ")
   ],
   [
     /(?:[할될갈볼줄쓸올알낼살]|됄|[가-힣]을|만날|나올|걸릴|만들) ?(?:거에요|꺼예요|꺼에요|거예요|거야|거죠|거다|겁니다|꺼야|꺼다|꺼죠|꺼라)(?![\p{L}\p{N}_])/u,
@@ -1128,7 +1178,7 @@ var rules = [
   [/(?<=[가-힣]) (?:입니다|입니까|이었다|이었습니다|이에요)(?![\p{L}\p{N}_])/u, (word) => word.trimStart()],
   // Future and conjectural endings. Require a stem and a known ending so names
   // and loanwords containing 겟 (e.g. 타겟) remain intact.
-  [/(?<=[가-힣])겟(?=습니다|습니까|어요|네요|는데|다(?:고|는|면|[.!?…]|$)|지(?:만|요|[.!?…]|$)|죠|구나|군요|어(?:[.!?…]|$))/u, () => "\uACA0"],
+  [/(?<=[가-힣])겟(?=습니다|습니까|어요|네요|는데|다(?:고|는|면|[^\p{L}\p{N}_]|$)|지(?:만|요|[^\p{L}\p{N}_]|$)|죠|구나|군요|어(?:[^\p{L}\p{N}_]|$))/u, () => "\uACA0"],
   words(
     {
       "\uD2C0\uB837": "\uD2C0\uB838",
@@ -1144,7 +1194,7 @@ var rules = [
       "\uBD23": "\uBD24"
     },
     "",
-    "(?=\uC2B5\uB2C8\uB2E4|\uC5B4\uC694|\uB2E4(?:[.!?]|$)|\uB294\uB370|\uB124\uC694|\uC5C8\uC5B4\uC694)"
+    "(?=\uC2B5\uB2C8\uB2E4|\uC5B4\uC694|\uB2E4" + wordEnd + "|\uB294\uB370|\uB124\uC694|\uC5C8\uC5B4\uC694)"
   ),
   words({
     "\uB40D\uB2C8\uB2E4": "\uB429\uB2C8\uB2E4",
@@ -1166,6 +1216,8 @@ var rules = [
     "\uC788\uC74D\uB2C8\uB2E4": "\uC788\uC2B5\uB2C8\uB2E4",
     "\uC5C6\uC74D\uB2C8\uB2E4": "\uC5C6\uC2B5\uB2C8\uB2E4",
     "\uD588\uC2B4\uB2C8\uB2E4": "\uD588\uC2B5\uB2C8\uB2E4",
+    "\uC788\uC2B4\uB2C8\uB2E4": "\uC788\uC2B5\uB2C8\uB2E4",
+    "\uC5C6\uC2B4\uB2C8\uB2E4": "\uC5C6\uC2B5\uB2C8\uB2E4",
     "\uD560\uB824\uACE0": "\uD558\uB824\uACE0",
     "\uAC08\uB824\uACE0": "\uAC00\uB824\uACE0",
     "\uBCFC\uB824\uACE0": "\uBCF4\uB824\uACE0",
@@ -1174,7 +1226,7 @@ var rules = [
   [/됬(?=$|[^\p{L}]|[다어습고지으던나네을는었길더냐잖겠듯기대음구소답군아])/u, () => "\uB410"],
   [/됀(?=$|[^\p{L}]|다|지|다고|건)|됄(?=$|[^\p{L}]|지|까|텐|거|때|수)/u, (word) => word === "\uB400" ? "\uB41C" : "\uB420"],
   [
-    /(?:할|갈|볼|줄|쓸|달|뵐|올|낼|드릴|먹을|읽을|만들|배울|보낼|있을|받을|찾을)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
+    /(?:할|갈|볼|줄|쓸|뵐|올|낼|드릴|먹을|읽을|만들|배울|보낼|있을|받을|찾을|지킬)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
     (word) => word.slice(0, -1) + "\uAC8C"
   ]
 ];
@@ -1216,12 +1268,17 @@ function matcher(list) {
 }
 var automatic = matcher(rules);
 var interactive = matcher(allRules);
-var mayNeedSpelling = new RegExp(automatic.source, "u");
+var mayNeedSpelling = /[가-힣]/;
 function keepLine(line) {
   return /^\s*(?:=|>|#)/.test(line) || /(?:잘못된 표기|틀린 표현|오탈자|오타 예시|잘못된 표현|틀린 표기|잘못된 맞춤법)/.test(line);
 }
 function inspect(source, previous, editor) {
-  const unchanged = previous == null ? null : new Set(previous.split(/\r?\n/));
+  const unchanged = /* @__PURE__ */ new Map();
+  if (previous != null) {
+    for (const raw of previous.split(/\r?\n/)) {
+      unchanged.set(raw, (unchanged.get(raw) || 0) + 1);
+    }
+  }
   const pattern = editor ? interactive : automatic;
   const changes = [];
   let line = 1, end = -1, skip = false, hasText = false;
@@ -1234,7 +1291,9 @@ function inspect(source, previous, editor) {
       end = source.indexOf("\n", start);
       if (end < 0) end = source.length;
       const raw = source.slice(begin, end).replace(/\r$/, "");
-      skip = unchanged?.has(raw) || keepLine(raw);
+      const remaining = unchanged.get(raw) || 0;
+      if (remaining) unchanged.set(raw, remaining - 1);
+      skip = remaining > 0 || keepLine(raw);
     }
     if (!skip && /[가-힣]/.test(text)) {
       hasText = true;
@@ -2606,7 +2665,7 @@ async function specialPages(request, env, params, cors) {
   const { results: pages } = await env.DB.prepare(
     "SELECT title, updated_at, " + projection + " FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000"
   ).bind(...visibility.values).all();
-  const redirect = (page2) => /^#(?:redirect|넘겨주기|리다이렉트)\s+/i.test(page2.prefix || page2.content?.trimStart() || "");
+  const redirect = (page2) => isNamuRedirect(page2.prefix || page2.content);
   const selected = pages.filter((page2) => page2.title !== "\uB300\uBB38" && matches2(page2.title));
   let items;
   if (graph) {
@@ -2651,7 +2710,7 @@ async function specialPages(request, env, params, cors) {
       items = selected.filter((page2) => pageNamespace(page2.title) === "\uBD84\uB958" === categories && !reachable.has(key2(page2.title)));
     }
   } else if (type === "uncategorized") {
-    items = selected.filter((page2) => !redirect(page2) && pageNamespace(page2.title) !== "\uBD84\uB958" && !/\[\[(?:분류|category):/i.test(page2.content));
+    items = selected.filter((page2) => !redirect(page2) && pageNamespace(page2.title) !== "\uBD84\uB958" && !extractNamuCategoryNames(page2.content).length);
   } else {
     items = selected.filter((page2) => !redirect(page2));
     if (type === "old") items.sort((a, b) => a.updated_at.localeCompare(b.updated_at));
@@ -3044,15 +3103,6 @@ function clearNamuPageResponseCache() {
 function invalidateNamuServerIndexes() {
   namuRenderCache.clear();
   clearNamuPageResponseCache();
-}
-function extractNamuCategoryNames(source) {
-  const categories = /* @__PURE__ */ new Set();
-  for (const match of String(source || "").matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/gi)) {
-    let name = String(match[1] || "").trim();
-    while (/^(?:분류|category):/i.test(name)) name = name.replace(/^(?:분류|category):/i, "").trim();
-    if (name) categories.add(name);
-  }
-  return [...categories];
 }
 function mergeNamuRenderMetadata(metadata, source) {
   const value = metadata && typeof metadata === "object" ? { ...metadata } : {};
@@ -4871,19 +4921,13 @@ var index_default = {
         const canReadCategory = await categoryReader(env);
         const result = await env.DB.prepare("SELECT title, content FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000").bind(...visibility.values).all();
         const categories = /* @__PURE__ */ new Map();
-        const normalizeCategoryName = (value) => {
-          let name = String(value || "").trim();
-          while (/^(?:\uBD84\uB958|category):/i.test(name)) name = name.replace(/^(?:\uBD84\uB958|category):/i, "").trim();
-          return name;
-        };
         for (const page of result.results || []) {
-          const content = String(page.content || "");
-          const isCategoryPage = /^(?:분류|category):/i.test(String(page.title || ""));
-          const matches2 = content.matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi);
-          for (const match of matches2) {
-            const name = normalizeCategoryName(match[1]);
-            if (!name || !canReadCategory(name)) continue;
+          const isCategoryPage = pageNamespace(page.title) === "\uBD84\uB958";
+          const seen = /* @__PURE__ */ new Set();
+          for (const name of extractNamuCategoryNames(page.content)) {
             const key2 = name.toLocaleLowerCase();
+            if (seen.has(key2) || !canReadCategory(name)) continue;
+            seen.add(key2);
             const item = categories.get(key2) || { name, count: 0, subcategoryCount: 0 };
             if (isCategoryPage) item.subcategoryCount++;
             else if (page.title !== "\uB300\uBB38") item.count++;
@@ -4901,37 +4945,31 @@ var index_default = {
         const visibility = await readableTitles(env);
         const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100));
         const offset = Math.min(1e6, Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0));
-        const markers = [
-          "[[\uBD84\uB958:" + name + "]]",
-          "[[\uBD84\uB958:" + name + "|",
-          "[[category:" + name + "]]",
-          "[[category:" + name + "|"
-        ];
-        const membershipSql = "(" + markers.map(() => "instr(lower(content), lower(?)) > 0").join(" OR ") + ") AND " + visibility.sql;
-        const membershipValues = [...markers, ...visibility.values];
-        const [categoryPage, subcategories, countRow, pages] = await Promise.all([
+        const [categoryPage, candidates] = await Promise.all([
           env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1").bind("\uBD84\uB958:" + name, "category:" + name).first(),
-          env.DB.prepare("SELECT title, updated_at FROM pages WHERE (" + membershipSql + ") AND (lower(title) LIKE '\uBD84\uB958:%' OR lower(title) LIKE 'category:%') ORDER BY title COLLATE NOCASE ASC LIMIT 1000").bind(...membershipValues).all(),
-          env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE (" + membershipSql + ") AND title <> '\uB300\uBB38' AND lower(title) NOT LIKE '\uBD84\uB958:%' AND lower(title) NOT LIKE 'category:%'").bind(...membershipValues).first(),
-          env.DB.prepare("SELECT title, updated_at FROM pages WHERE (" + membershipSql + ") AND title <> '\uB300\uBB38' AND lower(title) NOT LIKE '\uBD84\uB958:%' AND lower(title) NOT LIKE 'category:%' ORDER BY title COLLATE NOCASE ASC LIMIT ? OFFSET ?").bind(...membershipValues, limit, offset).all()
+          env.DB.prepare("SELECT title, updated_at, content FROM pages WHERE title <> '\uB300\uBB38' AND " + visibility.sql + " AND instr(lower(content), lower(?)) > 0 ORDER BY title COLLATE NOCASE ASC").bind(...visibility.values, name).all()
         ]);
         if (!canReadPage(env, categoryPage?.title)) return readDenied(cors);
         const source = String(categoryPage?.content || "");
-        const parentCategories = [...source.matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi)].map((match) => String(match[1] || "").trim()).filter((parent) => parent && canReadCategory(parent));
+        const parentCategories = extractNamuCategoryNames(source).filter(canReadCategory);
         const description = source.replace(/^\s*\[\[(?:분류|category):[^\]]+\]\]\s*$/gim, "").trim();
-        const childItems = (subcategories.results || []).map((page) => ({
-          title: page.title,
-          name: String(page.title || "").replace(/^(?:분류|category):/i, ""),
-          updated_at: page.updated_at
-        }));
+        const childItems = [], pages = [];
+        const key2 = name.toLocaleLowerCase();
+        let total = 0;
+        for (const { title, updated_at, content } of candidates.results || []) {
+          if (!extractNamuCategoryNames(content).some((category) => category.toLocaleLowerCase() === key2)) continue;
+          if (pageNamespace(title) === "\uBD84\uB958") {
+            if (childItems.length < 1e3) childItems.push({ title, name: title.slice(title.indexOf(":") + 1), updated_at });
+          } else if (total++ >= offset && pages.length < limit) pages.push({ title, updated_at });
+        }
         return response({
           name,
           description,
           categoryUpdatedAt: categoryPage?.updated_at || "",
-          parentCategories: [...new Set(parentCategories)],
+          parentCategories,
           subcategories: childItems,
-          pages: pages.results || [],
-          total: Number(countRow?.total || 0),
+          pages,
+          total,
           limit,
           offset
         }, 200, cors);

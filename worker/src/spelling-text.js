@@ -4,8 +4,11 @@ export function mapPlainText(source, transform) {
   const text = String(source ?? "");
   const n = text.length;
   const parts = [];
-  const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)[^\s<>{}\[\]|\x60"']+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
-  const bareUrl = /(?<![\p{L}\d_.-])(?:[\p{L}\d-]+\.)+[a-z]{2,}(?::\d+)?[/?#][^\s<>{}\[\]|\x60"']*/iuy;
+  // A single apostrophe is legal in a URL, but doubled ones mark wiki emphasis.
+  const address = /(?:[a-z][a-z\d+.-]{0,20}:\/\/|\/\/|www\.|mailto:)(?:[^\s<>{}\[\]|\x60"']|'(?!'))+|(?<![\p{L}\d_.+%-])[\p{L}\d_.+%-]+@(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/iuy;
+  const bareUrl = /(?<![\p{L}\d_.-])(?:(?:[\p{L}\d-]+\.)+[\p{L}]{2,}(?::\d+)?[/?#]|\/(?:w|image|files|media)\/)(?:[^\s<>{}\[\]|\x60"']|'(?!'))*/iuy;
+  const comparison = /(?<=\d[ \t]*)<=?[ \t]*(?=[+-]?\d)|(?<=[a-z\d)][ \t])<=?[ \t](?=[a-z\d(])/iy;
+  const mention = /(?<![\p{L}\d_.+%-])@[\p{L}\d_-]{1,20}(?=[ \t,.;:!?)\r\n]|$)/uy;
   const directive = /#(?:redirect|넘겨주기|리다이렉트)(?=\s|$)/iy;
   const tag = /<(\/?)(code|pre|nowiki|syntaxhighlight|source|script|style|math|textarea|kbd|samp|tt)(?=[\s/>])/ig;
   const syntax = /(?:'{2,}|__|~~|--|\^\^|,,|[|=*>\r\n\]]+|&(?:#\d+|#x[\da-f]+|[a-z]+);)/iy;
@@ -78,7 +81,10 @@ export function mapPlainText(source, transform) {
   function protectedEnd(i) {
     const c = text[i];
     if (c === "\\") return Math.min(n, i + 2);
-    if (c === "<") return angle(i);
+    if (c === "<") {
+      comparison.lastIndex = i;
+      return comparison.test(text) ? comparison.lastIndex : angle(i);
+    }
     if (c === "\x60" || text.startsWith("~~~", i)) return fence(i);
     if (text.startsWith("{{{", i)) return delimited(i, "{{{", "}}}");
     if (text.startsWith("{{", i)) return delimited(i, "{{", "}}");
@@ -93,7 +99,21 @@ export function mapPlainText(source, transform) {
       }
       return Math.min(i, n);
     }
-    if (c === "@") return delimited(i, "@", "@");
+    if (c === "@") {
+      mention.lastIndex = i;
+      if (mention.test(text)) {
+        const end = mention.lastIndex;
+        // Keep ambiguous unfinished inline parameters protected. A handle
+        // on its own line or followed by prose need not hide later lines.
+        if (!i || /[\r\n]/.test(text[i - 1]) || /[ \t,.;:!?)]/.test(text[end] || "")) {
+          // Only scan to the next @ or line break, even on long documents.
+          let j = end;
+          while (j < n && !/[@\r\n]/.test(text[j])) j++;
+          if (text[j] !== "@" || (/\s/.test(text[j - 1]) && /[\p{L}\d_-]/u.test(text[j + 1] || ""))) return end;
+        }
+      }
+      return delimited(i, "@", "@");
+    }
     if (c === "#") {
       directive.lastIndex = i;
       if (text.startsWith("##", i) || directive.test(text)) {

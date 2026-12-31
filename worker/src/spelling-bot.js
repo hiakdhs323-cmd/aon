@@ -42,21 +42,21 @@ const rules = [
     "어떻하": "어떡하", "어떻했": "어떡했", "아니였": "아니었",
     "어짜피": "어차피", "어느세": "어느새",
     "몇년": "몇 년", "몇시간": "몇 시간", "몇개월": "몇 개월",
-    "어제밤": "어젯밤"
+    "어제밤": "어젯밤", "설겆이": "설거지"
   }, wordStart, ""),
   words({"희안": "희한", "왠만": "웬만"}, wordStart, "(?=하|한|해|했|히|함|할)"),
   words({"왠일": "웬일"}, wordStart, "(?=이|인|로|일|입)"),
   words({"어떻해": "어떡해"}, wordStart, "(?=요?(?:$|[.!?…]))"),
   words({"어떻해": "어떻게"}, wordStart, "(?= (?:하|한|해|할|되|된|쓰|읽|만들|보))"),
   words({"어떻게": "어떻게 "}, wordStart, "(?=[하해할했되된돼됩])"),
-  words({"해야": "해야 "}, "", "(?=[되될됄돼됩합하할해])"),
+  words({"해야": "해야 "}, "", "(?=[되될됄돼됩합하할해했]|한다)"),
   words({"않되": "안 되", "않돼": "안 돼", "않됬": "안 됐", "않됐": "안 됐"}, wordStart, "(?=면|는|다|지|어|나|겠|고|서|었|습|네|게|던)"),
   // In a prohibition "안" is an adverb. Leave lexical 안되다 alone elsewhere.
   [/(?<=(?:면|서는) )안(?:돼요?|되요|됩니다|된다|되죠|되나요|되겠|될|되면|되는|되지|됨|됍니다)/u,
     word => "안 " + word.slice(1).replace("되요", "돼요").replace("됍", "됩")],
   // Leave the following predicate in the stream for chains like 할수있는것.
-  [/(?:[할될갈볼줄쓸둘올알낼팔살쉴설놀]|됄|[가-힣]을|만날|걸릴|나올|배울|고를|만들|보낼|바꿀|나갈|지킬|느낄|끝낼|다룰|가질|도울|버릴)(?:수(?:도)? ?| 수(?:도)?)(?=[있없])/u,
-    word => word.replace(/^됄/, "될").replace(/ ?수(도)? ?$/, " 수$1 ")],
+  [/(?:[할될갈볼줄쓸둘올알낼팔살쉴설놀]|됄|[가-힣]을|만날|걸릴|나올|배울|고를|만들|보낼|바꿀|나갈|지킬|느낄|끝낼|다룰|가질|도울|버릴|그럴|이럴|저럴|어쩔) ?수(?: ?(?:도|는|가|밖에))? ?(?=[있없])/u,
+    word => word.replace(/^됄/, "될").replace(/ ?수 ?(도|는|가|밖에)? ?$/, " 수$1 ")],
   [/(?:[할될갈볼줄쓸올알낼살]|됄|[가-힣]을|만날|나올|걸릴|만들) ?(?:거에요|꺼예요|꺼에요|거예요|거야|거죠|거다|겁니다|꺼야|꺼다|꺼죠|꺼라)(?![\p{L}\p{N}_])/u,
     word => word.replace(/^됄/, "될").replace(/ ?(?:거에요|꺼예요|꺼에요|거예요)$/, " 거예요")
       .replace(/ ?[꺼거](야|죠|다|라)$/, " 거$1").replace(/ ?겁니다$/, " 겁니다")],
@@ -71,21 +71,22 @@ const rules = [
   [/(?<=[가-힣]) (?:입니다|입니까|이었다|이었습니다|이에요)(?![\p{L}\p{N}_])/u, word => word.trimStart()],
   // Future and conjectural endings. Require a stem and a known ending so names
   // and loanwords containing 겟 (e.g. 타겟) remain intact.
-  [/(?<=[가-힣])겟(?=습니다|습니까|어요|네요|는데|다(?:고|는|면|[.!?…]|$)|지(?:만|요|[.!?…]|$)|죠|구나|군요|어(?:[.!?…]|$))/u, () => "겠"],
+  [/(?<=[가-힣])겟(?=습니다|습니까|어요|네요|는데|다(?:고|는|면|[^\p{L}\p{N}_]|$)|지(?:만|요|[^\p{L}\p{N}_]|$)|죠|구나|군요|어(?:[^\p{L}\p{N}_]|$))/u, () => "겠"],
   words({"틀렷": "틀렸", "그랫": "그랬", "햇": "했", "됫": "됐", "없엇": "없었", "있엇": "있었",
     "햇엇": "했었", "했엇": "했었", "갓": "갔", "왓": "왔", "봣": "봤"},
-    "", "(?=습니다|어요|다(?:[.!?]|$)|는데|네요|었어요)"),
+    "", "(?=습니다|어요|다" + wordEnd + "|는데|네요|었어요)"),
   words({
     "됍니다": "됩니다", "됨니다": "됩니다", "됍니까": "됩니까", "됬": "됐",
     "되요": "돼요", "뵈요": "봬요", "뵐께요": "뵐게요", "되서": "돼서",
     "돼나요": "되나요", "돼면": "되면", "돼는": "되는", "돼고": "되고", "됌": "됨",
     "했읍니다": "했습니다", "됐읍니다": "됐습니다", "됬읍니다": "됐습니다",
     "있읍니다": "있습니다", "없읍니다": "없습니다", "했슴니다": "했습니다",
+    "있슴니다": "있습니다", "없슴니다": "없습니다",
     "할려고": "하려고", "갈려고": "가려고", "볼려고": "보려고", "될려고": "되려고"
   }, "", wordEnd),
   [/됬(?=$|[^\p{L}]|[다어습고지으던나네을는었길더냐잖겠듯기대음구소답군아])/u, () => "됐"],
   [/됀(?=$|[^\p{L}]|다|지|다고|건)|됄(?=$|[^\p{L}]|지|까|텐|거|때|수)/u, word => word === "됀" ? "된" : "될"],
-  [/(?:할|갈|볼|줄|쓸|달|뵐|올|낼|드릴|먹을|읽을|만들|배울|보낼|있을|받을|찾을)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
+  [/(?:할|갈|볼|줄|쓸|뵐|올|낼|드릴|먹을|읽을|만들|배울|보낼|있을|받을|찾을|지킬)께(?=요?(?:$|[^\p{L}\p{N}_]))/u,
     word => word.slice(0,-1) + "게"]
 ];
 
@@ -113,7 +114,10 @@ function matcher(list) {
 }
 const automatic = matcher(rules);
 const interactive = matcher(allRules);
-export const mayNeedSpelling = new RegExp(automatic.source, "u");
+// The actual word boundaries are only known after removing wiki delimiters.
+// Testing the full correction regex against the raw document loses matches
+// before a newline, a table separator or the end of an emphasis span.
+export const mayNeedSpelling = /[가-힣]/;
 
 function keepLine(line) {
   return /^\s*(?:=|>|#)/.test(line) ||
@@ -123,7 +127,13 @@ function keepLine(line) {
 // The editor scans all prose, including unchanged lines. Server-side edits
 // operate on submitted lines only and never include contextual suggestions.
 function inspect(source, previous, editor) {
-  const unchanged = previous == null ? null : new Set(previous.split(/\r?\n/));
+  // Moving a line keeps it intact. Repeating it one more time is a new edit.
+  const unchanged = new Map();
+  if (previous != null) {
+    for (const raw of previous.split(/\r?\n/)) {
+      unchanged.set(raw, (unchanged.get(raw) || 0) + 1);
+    }
+  }
   const pattern = editor ? interactive : automatic;
   const changes = [];
   let line = 1, end = -1, skip = false, hasText = false;
@@ -137,7 +147,9 @@ function inspect(source, previous, editor) {
       end = source.indexOf("\n", start);
       if (end < 0) end = source.length;
       const raw = source.slice(begin, end).replace(/\r$/, "");
-      skip = unchanged?.has(raw) || keepLine(raw);
+      const remaining = unchanged.get(raw) || 0;
+      if (remaining) unchanged.set(raw, remaining - 1);
+      skip = remaining > 0 || keepLine(raw);
     }
     if (!skip && /[가-힣]/.test(text)) {
       hasText = true;

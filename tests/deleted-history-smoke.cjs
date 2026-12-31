@@ -380,5 +380,13 @@ async function testSpellingBot({ api, admin, writer, member }) {
   assert.equal(unrelated.spellingBot, null, "leave unchanged lines of restored source alone");
   const latest = await api("page?title=" + encodeURIComponent(newTitle));
   assert.equal(latest.page.content, appended);
+
+  // A misspelling at a markup boundary must work without a second typo
+  // elsewhere in the raw submission, both on PUT and on approval.
+  const boundary = await put("||틀렷다||\n안녕하세요", {createOnly:true}, admin);
+  await verifyPair(boundary, "||틀렷다||\n안녕하세요", "||틀렸다||\n안녕하세요", "위키 관리자", 2);
+  const request = await propose("금방 알겟다\n문서");
+  const reviewed = await review(request.id, "accept");
+  await verifyPair(reviewed, "금방 알겟다\n문서", "금방 알겠다\n문서", "위키 관리자", 4);
 }
 test().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => db.close());

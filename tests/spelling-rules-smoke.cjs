@@ -56,6 +56,32 @@ const assert = require("node:assert/strict");
   ]) assert.equal(correctSpelling(keep), null);
   assert.equal(correctSpelling("몇일", "몇일"), null);
   assert.equal(correctSpelling("몇일 전\n친구", "친구\n몇일 전"), null);
+  // The same prose must be checked at a line break and at each wiki boundary,
+  // even when there is no other match elsewhere to trigger a full scan.
+  for (const [source, expected] of [
+    ["틀렷다\n안녕하세요", "틀렸다\n안녕하세요"],
+    ["금방 알겟다\r\n나머지", "금방 알겠다\r\n나머지"],
+    ["'''틀렷다'''", "'''틀렸다'''"], ["||틀렷다||", "||틀렸다||"],
+    ["틀렷다[br]", "틀렸다[br]"], ["틀렷다[[문서]]", "틀렸다[[문서]]"],
+    ["맞겟다, 다음", "맞겠다, 다음"], ["틀렷다 그리고", "틀렸다 그리고"]
+  ]) {
+    verify(source, expected, 1);
+    const suggested = inspectSpelling(source).changes.filter(item => !item.review);
+    assert.equal(applySpellingChanges(source, suggested).content, expected);
+  }
+  // The pre-existing line must stay untouched even if it contains a typo.
+  assert.deepEqual(correctSpelling("몇일\n몇일", "몇일"), { content:"몇일\n며칠", count:1 });
+  assert.deepEqual(correctSpelling("앞\n몇일\n몇일\n몇일", "몇일\r\n앞\r\n몇일"),
+    { content:"앞\n몇일\n몇일\n며칠", count:1 });
+  verify("할수있슴니다. 갈수없슴니다.", "할 수 있습니다. 갈 수 없습니다.", 2);
+  verify("그럴수도 있다. 어쩔수없이 해야한다.", "그럴 수도 있다. 어쩔 수 없이 해야 한다.", 3);
+  verify("할수밖에 없다. 할수는 있다. 될수가 없어.", "할 수밖에 없다. 할 수는 있다. 될 수가 없어.", 3);
+  verify("할 수밖에없다. 바꿀수 도 있고 그럴수없어.", "할 수밖에 없다. 바꿀 수도 있고 그럴 수 없어.", 3);
+  verify("설겆이를 햇다. 웬만하면 지킬께요.", "설거지를 했다. 웬만하면 지킬게요.", 3);
+  for (const valid of ["지난달께 마쳤다. 이달께 문을 연다.", "어쩔 수 없이 해야 한다.",
+    "입구에 있는 수도관과 우물은 다르다.", "연습할수록 잘하게 됩니다.", "금방 알겠다는 뜻이다."]) {
+    assert.equal(correctSpelling(valid), null, valid);
+  }
   // Editor matches have original source offsets, even across nested markup,
   // emoji and multiline literals. Applying a subset leaves other matches intact.
   const source = "😊 몇일전\n{{{예제\n[[안되요]]}}}\n구지 할수있을거에요. [[몇일]]";

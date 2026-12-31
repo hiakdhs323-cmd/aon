@@ -1,4 +1,5 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
+import { extractNamuCategoryNames, isNamuRedirect } from "./category-source.js";
 import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
 import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
@@ -844,12 +845,7 @@ function collectIncludeTargets(source, calls) {
   return [...new Set(targets)];
 }
 function collectCategoryTargets(source) {
-  const targets=[];
-  for(const match of String(source||"").matchAll(/\[\[(?:분류|category):([^\]|]+)(?:\|[^\]]*)?\]\]/gi)){
-    const name=String(match[1]||"").trim();
-    if(name)targets.push(name);
-  }
-  return targets;
+  return extractNamuCategoryNames(source);
 }
 const wikiNamespaces = new Map([
   ["아온위키", ["아온위키", "AonWiki"]], ["틀", ["틀", "Template"]], ["분류", ["분류", "Category"]],
@@ -936,7 +932,7 @@ async function specialPages(request, env, params, cors) {
   const { results: pages } = await env.DB.prepare(
     "SELECT title, updated_at, " + projection + " FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000"
   ).bind(...visibility.values).all();
-  const redirect = page => /^#(?:redirect|넘겨주기|리다이렉트)\s+/i.test(page.prefix || page.content?.trimStart() || "");
+  const redirect = page => isNamuRedirect(page.prefix || page.content);
   const selected = pages.filter(page => page.title !== "대문" && matches(page.title));
   let items;
   if (graph) {
@@ -982,7 +978,8 @@ async function specialPages(request, env, params, cors) {
       items = selected.filter(page => (pageNamespace(page.title) === "분류") === categories && !reachable.has(key(page.title)));
     }
   } else if (type === "uncategorized") {
-    items = selected.filter(page => !redirect(page) && pageNamespace(page.title) !== "분류" && !/\[\[(?:분류|category):/i.test(page.content));
+    items = selected.filter(page => !redirect(page) && pageNamespace(page.title) !== "분류" &&
+      !extractNamuCategoryNames(page.content).length);
   } else {
     items = selected.filter(page => !redirect(page));
     if (type === "old") items.sort((a, b) => a.updated_at.localeCompare(b.updated_at));
@@ -1427,15 +1424,6 @@ function clearNamuPageResponseCache() {
 function invalidateNamuServerIndexes() {
   namuRenderCache.clear();
   clearNamuPageResponseCache();
-}
-function extractNamuCategoryNames(source) {
-  const categories = new Set();
-  for (const match of String(source || "").matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/gi)) {
-    let name = String(match[1] || "").trim();
-    while (/^(?:분류|category):/i.test(name)) name = name.replace(/^(?:분류|category):/i, "").trim();
-    if (name) categories.add(name);
-  }
-  return [...categories];
 }
 function mergeNamuRenderMetadata(metadata, source) {
   const value = metadata && typeof metadata === "object" ? { ...metadata } : {};
@@ -3437,19 +3425,13 @@ export default {
         const canReadCategory = await categoryReader(env);
         const result = await env.DB.prepare("SELECT title, content FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000").bind(...visibility.values).all();
         const categories = new Map();
-        const normalizeCategoryName = value => {
-          let name = String(value || "").trim();
-          while (/^(?:\uBD84\uB958|category):/i.test(name)) name = name.replace(/^(?:\uBD84\uB958|category):/i, "").trim();
-          return name;
-        };
         for (const page of (result.results || [])) {
-          const content = String(page.content || "");
-          const isCategoryPage = /^(?:분류|category):/i.test(String(page.title || ""));
-          const matches = content.matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi);
-          for (const match of matches) {
-            const name = normalizeCategoryName(match[1]);
-            if (!name || !canReadCategory(name)) continue;
+          const isCategoryPage = pageNamespace(page.title) === "분류";
+          const seen = new Set();
+          for (const name of extractNamuCategoryNames(page.content)) {
             const key = name.toLocaleLowerCase();
+            if (seen.has(key) || !canReadCategory(name)) continue;
+            seen.add(key);
             const item = categories.get(key) || { name, count: 0, subcategoryCount: 0 };
             if (isCategoryPage) item.subcategoryCount++;
             else if (page.title !== "대문") item.count++;
@@ -3467,43 +3449,36 @@ export default {
         const visibility = await readableTitles(env);
         const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100));
         const offset = Math.min(1000000, Math.max(0, Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0));
-        const markers = [
-          "[[분류:" + name + "]]",
-          "[[분류:" + name + "|",
-          "[[category:" + name + "]]",
-          "[[category:" + name + "|"
-        ];
-        const membershipSql = "(" + markers.map(() => "instr(lower(content), lower(?)) > 0").join(" OR ") + ") AND " + visibility.sql;
-        const membershipValues = [...markers, ...visibility.values];
-        const [categoryPage, subcategories, countRow, pages] = await Promise.all([
+        // Substring matching narrows the candidates, but literal examples and
+        // malformed markup must not affect membership, totals or pagination.
+        const [categoryPage, candidates] = await Promise.all([
           env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE title = ? COLLATE NOCASE OR title = ? COLLATE NOCASE LIMIT 1")
             .bind("분류:" + name, "category:" + name).first(),
-          env.DB.prepare("SELECT title, updated_at FROM pages WHERE (" + membershipSql + ") AND (lower(title) LIKE '분류:%' OR lower(title) LIKE 'category:%') ORDER BY title COLLATE NOCASE ASC LIMIT 1000")
-            .bind(...membershipValues).all(),
-          env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE (" + membershipSql + ") AND title <> '대문' AND lower(title) NOT LIKE '분류:%' AND lower(title) NOT LIKE 'category:%'")
-            .bind(...membershipValues).first(),
-          env.DB.prepare("SELECT title, updated_at FROM pages WHERE (" + membershipSql + ") AND title <> '대문' AND lower(title) NOT LIKE '분류:%' AND lower(title) NOT LIKE 'category:%' ORDER BY title COLLATE NOCASE ASC LIMIT ? OFFSET ?")
-            .bind(...membershipValues, limit, offset).all()
+          env.DB.prepare("SELECT title, updated_at, content FROM pages WHERE title <> '대문' AND " + visibility.sql +
+            " AND instr(lower(content), lower(?)) > 0 ORDER BY title COLLATE NOCASE ASC")
+            .bind(...visibility.values, name).all()
         ]);
         if (!canReadPage(env, categoryPage?.title)) return readDenied(cors);
         const source = String(categoryPage?.content || "");
-        const parentCategories = [...source.matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:\|[^\]]*)?\]\]/gi)]
-          .map(match => String(match[1] || "").trim())
-          .filter(parent => parent && canReadCategory(parent));
+        const parentCategories = extractNamuCategoryNames(source).filter(canReadCategory);
         const description = source.replace(/^\s*\[\[(?:분류|category):[^\]]+\]\]\s*$/gim, "").trim();
-        const childItems = (subcategories.results || []).map(page => ({
-          title: page.title,
-          name: String(page.title || "").replace(/^(?:분류|category):/i, ""),
-          updated_at: page.updated_at
-        }));
+        const childItems = [], pages = [];
+        const key = name.toLocaleLowerCase();
+        let total = 0;
+        for (const {title, updated_at, content} of candidates.results || []) {
+          if (!extractNamuCategoryNames(content).some(category => category.toLocaleLowerCase() === key)) continue;
+          if (pageNamespace(title) === "분류") {
+            if (childItems.length < 1000) childItems.push({title, name:title.slice(title.indexOf(":") + 1), updated_at});
+          } else if (total++ >= offset && pages.length < limit) pages.push({title, updated_at});
+        }
         return response({
           name,
           description,
           categoryUpdatedAt: categoryPage?.updated_at || "",
-          parentCategories: [...new Set(parentCategories)],
+          parentCategories,
           subcategories: childItems,
-          pages: pages.results || [],
-          total: Number(countRow?.total || 0),
+          pages,
+          total,
           limit,
           offset
         }, 200, cors);

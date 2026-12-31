@@ -1,3 +1,4 @@
+import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
 import { FRONT_PAGE, wikiShortcuts } from "./worker/src/front-page.js";
 import { applySpellingChanges, inspectSpelling } from "./worker/src/spelling-bot.js";
@@ -1322,16 +1323,6 @@ async function activateAonWikiInteractions(root) {
  } catch(error) {
   console.warn("AonWiki NamuMark interactions could not be initialized:", error);
  }
-}
-
-function extractClientNamuCategoryNames(source) {
- const categories=new Set();
- for(const match of String(source||"").matchAll(/\[\[(?:분류|category):([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/gi)){
-  let name=String(match[1]||"").trim();
-  while(/^(?:분류|category):/i.test(name))name=name.replace(/^(?:분류|category):/i,"").trim();
-  if(name)categories.add(name);
- }
- return [...categories];
 }
 
 async function renderClientParsedDocument(clientRender, target, docTitle, categorySource = null) {
@@ -3386,7 +3377,7 @@ const SPECIAL_PAGE_CONFIG = {
   missing: {title:"작성이 필요한 문서", description:"다른 문서에서 링크한 문서 중 아직 작성되지 않은 문서입니다.", filter:true},
   orphan: {title:"고립된 문서", filter:true},
   "orphan-categories": {title:"고립된 분류", description:"분류:분류에서 하위 분류를 따라갈 수 없는 분류입니다.", namespace:"분류"},
-  uncategorized: {title:"분류가 되지 않은 문서", description:"어느 분류에도 속하지 않은 문서입니다.", filter:true},
+  uncategorized: {title:"분류가 되지 않은 문서", description:"분류가 없는 문서입니다. 편집할 때 본문에 [[분류:분류명]]을 추가하면 이 목록에서 빠집니다.", filter:true},
   old: {title:"편집된 지 오래된 문서"},
   short: {title:"내용이 짧은 문서"},
   long: {title:"내용이 긴 문서"},
@@ -3859,6 +3850,9 @@ async function loadSpecialPage(type, pushRoute = true, params = new URLSearchPar
     if (requestId !== pageNavigationSequence) return;
     if (!data.available) { status.textContent = data.message; return; }
     status.remove();
+    if (type === "uncategorized") {
+      addText(article, "p", (query ? "검색 결과 " : "전체 ") + data.total.toLocaleString("ko-KR") + "개 문서").setAttribute("role", "status");
+    }
     if (type !== "random") specialPager(article, data, navigate);
     const list = document.createElement("ul");
     list.className = "special-results";
@@ -4251,7 +4245,28 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
    article === $("article") ? $("wiki-categories") : article.parentElement?.querySelector(".revision-categories");
  if(!host)return;
  host.replaceChildren();
- if(!categories.length){host.hidden=true;return;}
+ if (!categories.length) {
+   host.hidden = true;
+   const preview = article === $("editor-preview");
+   const reader = article === $("article") && !currentRevisionId;
+   if ((!reader && !preview) || !docTitle || docTitle === FRONT_PAGE || docTitle === LICENSE_TITLE ||
+       /^(?:아온위키|AonWiki|사용자|User|분류|Category|파일|File|틀|Template|도움말|Help):/i.test(docTitle) ||
+       isNamuRedirect(categorySource ?? (reader ? currentContent : ""))) return;
+   const notice = document.createElement("div");
+   notice.className = "wiki-categories uncategorized-notice";
+   notice.setAttribute("role", "note");
+   notice.append(createAonUiIcon("nav-no-filter"));
+   addText(notice, "span", "이 문서는 아직 분류가 없습니다.");
+   if (preview) {
+     addText(notice, "span", "본문에 [[분류:분류명]]을 추가할 수 있습니다.");
+   } else {
+     addText(notice, "a", "분류 찾아보기").href = "#/categories";
+     addText(notice, "a", "미분류 문서 목록").href = "#/special/uncategorized";
+   }
+   host.append(notice);
+   host.hidden = false;
+   return;
+ }
  host.hidden=false;
  const footer=document.createElement("div");
  footer.className="wiki-categories";
@@ -5188,6 +5203,16 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("editor-content").value = editorText;
   $("editor-content").setSelectionRange(0, 0);
   $("editor-tools").open = false;
+  const spellingNote = $("editor-spelling-note");
+  if (spellingNote) {
+    spellingNote.replaceChildren();
+    const check = addText(spellingNote, "button", "맞춤법 검사");
+    check.type = "button";
+    check.id = "editor-check-spelling";
+    check.onclick = runEditorCorrectionBot;
+    spellingNote.append(editingLicensePage ? "라이선스는 자동 교정하지 않습니다." :
+      (editorRequestMode ? "승인할 때" : "저장할 때") + " 수정한 줄에서 명확한 오류를 찾으면 봇이 원문과 교정판을 따로 남깁니다.");
+  }
   $("editor-spelling-result")?.remove();
   resetEditorHighlightState();
   updateEditorHighlight({immediate:true});
@@ -5550,7 +5575,8 @@ function runEditorCorrectionBot() {
       if (!current() || field.value !== result.content) return;
       replaceDraft(source, selectionStart, selectionEnd);
     };
-    $("editor-autocorrect").closest(".editor-counterbar").after(report);
+    $("editor-spelling-note").after(report);
+    report.scrollIntoView({block:"nearest"});
   }
 
   showDialog("맞춤법과 띄어쓰기", [], apply, "닫기");
