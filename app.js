@@ -158,11 +158,6 @@ function applyDocumentActionIcons(){
  if(official&&!official.hidden)setAonIconLabel(official,"badge-check","공식 문서");
  const template=$("template-status");
  if(template&&!template.hidden)setAonIconLabel(template,"badge-check","공식 틀 문서");
- const role=$("role-label");
- if(role&&!role.hidden){
-  const label=(role.textContent||"회원").trim()||"회원";
-  setAonIconLabel(role,isWikiAdmin?"shield-check":"user",label);
- }
 }
 function decorateExternalLinks(root){
  if(!root)return;
@@ -285,10 +280,6 @@ async function refreshIdentity(){
  syncAccountButton();
   setAonIconLabel($("labs"),"file-code","엔진 정보");
   setAonIconLabel($("change-password"),"lock-keyhole","비밀번호 변경");
- const roleLabel=$("role-label");
- roleLabel.hidden=!loggedInName;
- roleLabel.textContent=isWikiAdmin?"위키 관리자":"회원";
- roleLabel.classList.toggle("admin",isWikiAdmin);
  $("editor-linkcolor-help").hidden=!isWikiAdmin;
  $("editor-linkcolor-example").hidden=!isWikiAdmin;
  $("file-manager").hidden=!loggedInName;
@@ -538,7 +529,14 @@ function syncAccountButton() {
   const label = loggedInName ? loggedInName + " 계정 메뉴" : "계정 메뉴";
   toggle.title = label;
   toggle.setAttribute("aria-label", label);
-  $("account-name").textContent = loggedInName || "비로그인";
+  const role = $("role-label");
+  role.textContent = !loggedInName ? "비회원" : isWikiAdmin ? "위키 관리자" : "회원";
+  role.classList.toggle("admin", isWikiAdmin);
+  // The account dropdown is often visible in screenshots. Mask guest addresses here.
+  const guest = currentVisitorIp.includes(":") ? currentVisitorIp.split(":").slice(0, 2).join(":") + ":…"
+    : currentVisitorIp.replace(/\.\d+$/, ".***");
+  $("account-name").textContent = loggedInName || guest || "비로그인";
+  $("my-contributions").disabled = !loggedInName && !currentVisitorIp;
   setAonIconLabel($("login"), loggedInName ? "log-out" : "log-in", loggedInName ? "로그아웃" : "로그인");
 }
 // Regular documents use the original reader skin. Keep this in sync with the
@@ -572,7 +570,9 @@ function setWorkspace(name, currentNav = null) {
   closeNavSuggestions();
   applyWorkspaceTheme(name);
   if (name === "directory") {
-    // The directory reuses the article slot. Drop the previous page's markup skin.
+    // The directory reuses the article slot, without the previous article's categories.
+    $("wiki-categories").replaceChildren();
+    $("wiki-categories").hidden = true;
     $("article").className = "namumark-content-host";
     $("article").removeAttribute("data-namumark-wasm");
     $("article").removeAttribute("data-render-engine");
@@ -4253,15 +4253,26 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
        /^(?:아온위키|AonWiki|사용자|User|분류|Category|파일|File|틀|Template|도움말|Help):/i.test(docTitle) ||
        isNamuRedirect(categorySource ?? (reader ? currentContent : ""))) return;
    const notice = document.createElement("div");
-   notice.className = "wiki-categories uncategorized-notice";
+   notice.className = "uncategorized-notice";
    notice.setAttribute("role", "note");
-   notice.append(createAonUiIcon("nav-no-filter"));
-   addText(notice, "span", "이 문서는 아직 분류가 없습니다.");
    if (preview) {
-     addText(notice, "span", "본문에 [[분류:분류명]]을 추가할 수 있습니다.");
+     notice.append("이 문서는 분류가 되어 있지 않습니다. ");
    } else {
-     addText(notice, "a", "분류 찾아보기").href = "#/categories";
-     addText(notice, "a", "미분류 문서 목록").href = "#/special/uncategorized";
+     const list = addText(notice, "a", "이 문서는 분류가 되어 있지 않습니다.");
+     list.className = "uncategorized-status";
+     list.href = "#/special/uncategorized";
+     list.title = "분류가 되지 않은 문서 목록 보기";
+     notice.append(" ");
+   }
+   const directory = addText(notice, "a", "분류 목록");
+   directory.href = preview ? "/#/categories" : "#/categories";
+   if (preview) {
+     directory.target = "_blank";
+     directory.rel = "noopener";
+     directory.title = "분류 목록을 새 탭에서 열기";
+     notice.append("에서 알맞은 분류를 찾아 본문에 [[분류:분류명]]을 추가해 주세요!");
+   } else {
+     notice.append("에서 알맞은 분류를 찾아 문서에 추가해 주세요!");
    }
    host.append(notice);
    host.hidden = false;
@@ -6359,6 +6370,9 @@ $("home").onclick = event => {
 $("discussion-tab").onclick=()=>loadDiscussionList(true,currentTitle);
 $("recent-changes").onclick=()=>loadRecentChanges(true);
 $("categories").onclick=()=>loadCategoryIndex(true);
+$("account-preferences-open").onclick = () => $("account-preferences").showModal();
+$("account-preferences-close").onclick = () => $("account-preferences").close();
+$("my-contributions").onclick = () => loadRecentChanges(true, "all", currentDisplayName());
 $("random-page").onclick=()=>openRandomPage();
 $("new").onclick=()=>editPage("","");
 $("edit").onclick=()=>editPage(initialSsrState&&!initialSsrState.exists?"":currentTitle,initialSsrState&&!initialSsrState.exists?"":currentContent);
