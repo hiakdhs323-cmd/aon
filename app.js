@@ -531,6 +531,7 @@ function syncAccountButton() {
   toggle.setAttribute("aria-label", label);
   const role = $("role-label");
   role.textContent = !loggedInName ? "비회원" : isWikiAdmin ? "위키 관리자" : "회원";
+  role.hidden = false;
   role.classList.toggle("admin", isWikiAdmin);
   // The account dropdown is often visible in screenshots. Mask guest addresses here.
   const guest = currentVisitorIp.includes(":") ? currentVisitorIp.split(":").slice(0, 2).join(":") + ":…"
@@ -538,6 +539,8 @@ function syncAccountButton() {
   $("account-name").textContent = loggedInName || guest || "비로그인";
   $("my-contributions").disabled = !loggedInName && !currentVisitorIp;
   setAonIconLabel($("login"), loggedInName ? "log-out" : "log-in", loggedInName ? "로그아웃" : "로그인");
+  $("login").disabled = false;
+  $("account-menu").removeAttribute("aria-busy");
 }
 // Regular documents use the original reader skin. Keep this in sync with the
 // first HTML response and re-evaluate it when returning from the account page.
@@ -6372,6 +6375,10 @@ $("recent-changes").onclick=()=>loadRecentChanges(true);
 $("categories").onclick=()=>loadCategoryIndex(true);
 $("account-preferences-open").onclick = () => $("account-preferences").showModal();
 $("account-preferences-close").onclick = () => $("account-preferences").close();
+// Close the modal before a shortcut changes the view or restores editor focus.
+$("account-preferences").addEventListener("click", event => {
+  if (event.target.closest(".preferences-links button")) $("account-preferences").close();
+}, true);
 $("my-contributions").onclick = () => loadRecentChanges(true, "all", currentDisplayName());
 $("random-page").onclick=()=>openRandomPage();
 $("new").onclick=()=>editPage("","");

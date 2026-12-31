@@ -21,11 +21,24 @@ assert.ok(html.includes('<form id="search" class="searchbar" role="search">') &&
           html.includes('id="query"') && html.includes('id="search-page-form"'),
   "the existing header search and dedicated search-page form must remain available");
 const siteHeader = html.match(/<header id="wiki-header"[^>]*>([\s\S]*?)<\/header>/)?.[1] || "";
-assert.ok(!siteHeader.includes('id="settings"') && siteHeader.includes('id="admin-roles" role="menuitem" type="button" hidden'));
-for (const id of ["home", "recent-changes", "search", "query", "random-page", "search-submit", "search-go", "login", "admin-roles", "labs", "change-password"]) {
+const preferences = html.match(/<dialog id="account-preferences"[^>]*>([\s\S]*?)<\/dialog>/)?.[1] || "";
+assert.ok(!siteHeader.includes('id="settings"'));
+const accountMenu = siteHeader.split('<div id="account-menu"')[1].split("</nav>")[0];
+assert.deepEqual([...accountMenu.matchAll(/<button id="([^"]+)"/g)].map(match => match[1]),
+  ["account-preferences-open", "my-contributions", "login"]);
+for (const id of ["home", "recent-changes", "search", "query", "random-page", "search-submit", "search-go", "login", "account-preferences-open", "my-contributions"]) {
   assert.ok(siteHeader.includes('id="' + id + '"'), "missing header control " + id);
   assert.equal(html.split('id="' + id + '"').length, 2, "header actions must not be duplicated: " + id);
 }
+for (const id of ["new", "categories", "saved-pages", "admin-roles", "labs", "change-password", "theme-picker"]) {
+  assert.ok(preferences.includes('id="' + id + '"'), "missing preferences control " + id);
+  assert.equal(html.split('id="' + id + '"').length, 2, "preferences actions must not be duplicated: " + id);
+}
+for (const id of ["admin-roles", "change-password"]) {
+  assert.ok(preferences.includes('id="' + id + '" type="button" hidden'), "hide privileged action until identity resolves");
+}
+assert.match(css, /\nhtml\[data-reader\] #title \.article-namespace \{ box-shadow: inset 0 -\.25em /,
+  "namespace markers must apply at desktop and mobile widths");
 for (const [button, menu] of [["account-toggle", "account-menu"], ["special-menu-toggle", "special-menu"]]) {
   const trigger = siteHeader.match(new RegExp('<button [^>]*id="' + button + '"[^>]*>'))?.[0];
   assert.ok(trigger?.includes('aria-controls="' + menu + '"') && trigger.includes('aria-expanded="false"'));
