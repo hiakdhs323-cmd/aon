@@ -2827,6 +2827,10 @@ function appendTopicPreview(host, topic, index) {
       more.className = "talk-more";
       more.setAttribute("aria-label", topic.title + " 전체 댓글 보기");
     }
+    if (discussionEventType(post)) {
+      section.append(discussionEventCard(post, number, topic.id, true));
+      continue;
+    }
     const card = document.createElement("article");
     card.className = "discussion-post-card";
     discussionPostHeader(card, post, number, topic.id, false, true);
@@ -3056,6 +3060,129 @@ function talkDropdown(host, label, icon) {
   host.append(wrap);
   return talkMenu(wrap, toggle);
 }
+function discussionEventType(post) {
+  return post.status_event || post.event_type || "";
+}
+function discussionEventCard(post, number, topicId, excerpt = false) {
+  const card = document.createElement("article");
+  card.className = "discussion-post-card discussion-status-event";
+  card.dataset.statusEvent = discussionEventType(post);
+  discussionPostHeader(card, post, number, topicId, false, excerpt);
+  const body = addText(card, "div", "");
+  body.className = "discussion-body";
+  // Management entries never render user-supplied titles as wiki markup.
+  if (post.status_event) {
+    body.append("스레드 상태를 ");
+    addText(body, "strong", post.status_event);
+    body.append(post.status_event === "open" ? "으로 변경" : "로 변경");
+  } else {
+    body.textContent = post.body;
+  }
+  return card;
+}
+function pinnedDiscussionSummary(article, topic, posts) {
+  const index = posts.findIndex(post => Number(post.is_pinned) && !Number(post.is_hidden) && !Number(post.is_deleted) && !discussionEventType(post));
+  if (index < 0) return;
+  const number = index + 2;
+  const summary = document.createElement("aside");
+  summary.className = "talk-pinned-summary";
+  addText(summary, "strong", "고정 댓글");
+  const link = addText(summary, "a", "#" + number + " " + posts[index].body);
+  link.href = "#/discussion/" + topic.id + "?post=" + number;
+  link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.replaceState(history.state, "", link.href);
+    focusDiscussionPost($("post-" + number));
+  };
+  article.append(summary);
+}
+async function reloadThreadChange(topic, requestId, result, fallback = 0) {
+  if (requestId !== pageNavigationSequence) return;
+  const draft = $("discussion-reply-form")?.querySelector("textarea:not(:disabled)")?.value;
+  const author = loggedInName;
+  await loadDiscussionDetail(topic.id, false, fallback, result.eventId);
+  const textarea = $("discussion-reply-form")?.querySelector("textarea:not(:disabled)");
+  if (draft && author === loggedInName && textarea && !textarea.value &&
+      location.hash.split("?")[0] === "#/discussion/" + topic.id) {
+    textarea.value = draft;
+    textarea.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+}
+function showThreadChange(article, topic, action, requestId) {
+  const move = action === "move";
+  const field = move ? "pageTitle" : "title";
+  const form = document.createElement("form");
+  form.className = "thread-change-form";
+  const label = addText(form, "label", move ? "이동할 공개 문서 이름" : "새 토론 제목");
+  label.htmlFor = "thread-change-input";
+  const input = document.createElement("input");
+  input.id = label.htmlFor;
+  input.name = field;
+  input.required = true;
+  input.minLength = move ? 1 : 2;
+  input.maxLength = 120;
+  input.value = move ? topic.page_title || "" : topic.title;
+  form.append(input);
+  const submit = addText(form, "button", move ? "이동" : "변경");
+  submit.id = "thread-change-submit";
+  submit.type = "submit";
+  const cancel = makeHistoryButton("취소", () => {
+    form.remove();
+    article.querySelector(".talk-thread-tools .talk-menu-toggle").focus();
+  }, "x");
+  form.append(cancel);
+  const status = addText(form, "span", "");
+  status.setAttribute("role", "status");
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const value = input.value.trim();
+    if (value.length < input.minLength) {
+      status.textContent = move ? "문서 이름을 입력하세요." : "토론 제목을 두 글자 이상 입력하세요.";
+      input.focus();
+      return;
+    }
+    submit.disabled = cancel.disabled = input.disabled = true;
+    status.textContent = "변경 중…";
+    try {
+      const result = await api("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id, action, [field]:value})});
+      if (!result.eventId) { form.remove(); return; }
+      await reloadThreadChange(topic, requestId, result);
+    } catch (error) {
+      status.textContent = error.message;
+      submit.disabled = cancel.disabled = input.disabled = false;
+    }
+  };
+  article.querySelector(".thread-change-form")?.remove();
+  article.querySelector(".talk-subhead").after(form);
+  input.focus();
+  input.select();
+}
+function addPostModeration(menu, post, number, topic, requestId) {
+  function option(action, label, icon) {
+    const button = makeHistoryButton(label, async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const result = await api("/api/discussion/post", {method:"PATCH", body:JSON.stringify({id:post.id, action})});
+        await reloadThreadChange(topic, requestId, result, number);
+      } catch (error) {
+        button.disabled = false;
+        alert(error.message);
+      }
+    }, icon);
+    button.setAttribute("role", "menuitem");
+    menu.append(button);
+  }
+  if (Number(post.is_hidden)) {
+    option("restore", "숨김 해제", "eye");
+    return;
+  }
+  option("hide", "숨기기", "eye-off");
+  if (Number(post.is_pinned)) option("unpin", "고정 해제", "arrow-down-to-line");
+  else option("pin", "고정", "arrow-up-to-line");
+}
 function discussionPostHeader(card, post, number, topicId, starter, excerpt = false) {
   const header = document.createElement("div");
   header.className = "discussion-post-header";
@@ -3063,7 +3190,7 @@ function discussionPostHeader(card, post, number, topicId, starter, excerpt = fa
   anchor.className = "discussion-post-number";
   if (topicId) {
     anchor.href = "#/discussion/" + topicId + "?post=" + number;
-    anchor.setAttribute("aria-label", number + "번 의견 바로가기");
+    anchor.setAttribute("aria-label", number + (discussionEventType(post) ? "번 토론 변경 기록 바로가기" : "번 의견 바로가기"));
   }
   if (!excerpt && topicId) {
     card.id = "post-" + number;
@@ -3087,8 +3214,9 @@ function discussionPostHeader(card, post, number, topicId, starter, excerpt = fa
   time.dateTime = post.created_at || "";
   if (post.edited_at) time.title = "수정됨 · " + discussionDate(post.edited_at);
   card.append(header);
-  if (excerpt || Number(post.is_deleted) || !topicId) return;
+  if (excerpt || Number(post.is_deleted) || !topicId || discussionEventType(post) || (Number(post.is_hidden) && !isWikiAdmin)) return;
   const menu = talkDropdown(meta, "#" + number + " 댓글 메뉴", "chevron-down");
+  if (Number(post.is_hidden)) return menu;
   const source = addText(menu, "button", "원문 보기");
   source.type = "button";
   source.setAttribute("role", "menuitem");
@@ -3127,7 +3255,7 @@ function talkThreadBar(article, topic, count) {
   label.append(hidden, "숨겨진 댓글 보이지 않기");
   menu.append(label);
   const sync = () => {
-    for (const post of article.querySelectorAll(".talk-deleted")) post.hidden = hidden.checked;
+    for (const post of article.querySelectorAll(".talk-deleted, .talk-hidden")) post.hidden = hidden.checked;
   };
   hidden.onchange = sync;
   const stateList = history.state?.discussionList;
@@ -3173,6 +3301,7 @@ function discussionQuote(post, number) {
   return quote;
 }
 function buildDiscussionPostCard(post,index,docTitle,topic){
+ if (discussionEventType(post)) return discussionEventCard(post, index + 2, topic.id);
  const requestId=pageNavigationSequence;
  const card=document.createElement("article");card.className="discussion-post-card";
  const actions = discussionPostHeader(card, post, index + 2, topic.id, topic.author === post.author);
@@ -3181,6 +3310,20 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
   addText(card,"p","삭제된 답글입니다.").className="discussion-body is-deleted";
   return card;
  }
+ if (isWikiAdmin) addPostModeration(actions, post, index + 2, topic, requestId);
+ if (Number(post.is_hidden)) {
+   card.classList.add("talk-hidden");
+   const body = addText(card, "div", "숨겨진 댓글입니다.");
+   body.className = "discussion-body is-deleted";
+   if (isWikiAdmin) {
+     const details = document.createElement("details");
+     addText(details, "summary", "숨긴 원문 보기");
+     addText(details, "div", post.body).className = "discussion-raw";
+     body.append(details);
+   }
+   return card;
+ }
+ if (Number(post.is_pinned)) card.classList.add("talk-pinned");
  discussionText(card,post.body,"discussion-body",docTitle);
  if(topic.status==="open" && topic.canReply !== false)actions.append(discussionQuote(post,index+2));
  if(isWikiAdmin||(loggedInName && loggedInName===post.author && topic.canReply !== false)){
@@ -3231,6 +3374,15 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   ]);
   if(requestId!==pageNavigationSequence)return;
   const topic=data.discussion,posts=data.posts||[];
+  let next = data.nextOffset;
+  while (next != null) {
+    if (!Number.isSafeInteger(next) || next <= 0 || next !== posts.length) throw new Error("댓글 순서를 확인할 수 없습니다.");
+    const chunk = await api("/api/discussion?id=" + id + "&offset=" + next);
+    if (requestId !== pageNavigationSequence) return;
+    if (!chunk.posts?.length || chunk.discussion.updated_at !== topic.updated_at) throw new Error("토론이 변경되었습니다. 새로고침해 주세요.");
+    posts.push(...chunk.posts);
+    next = chunk.nextOffset;
+  }
   article.replaceChildren();
   document.title = topic.title + " (토론) - AonWiki";
   article.setAttribute("aria-label", topic.title);
@@ -3238,6 +3390,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   head.classList.add("thread-heading");
   article.append(head);
   const controls = talkThreadBar(article, topic, topic.reply_count);
+  pinnedDiscussionSummary(article, topic, posts);
   const original = document.createElement("section");
   original.className = "discussion-original";
   const docTitle = "토론:" + String(topic.title || topic.page_title || id);
@@ -3255,8 +3408,8 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     const editorForm=buildDiscussionBodyEditForm({
      heading:"토론 원문 수정",titleValue:topic.title,value:topic.body,maxLength:10000,rows:7,
      onSave:async(nextBody,nextTitle)=>{
-      await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action:"edit",title:nextTitle,body:nextBody})});
-      if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false);
+      const result = await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action:"edit",title:nextTitle,body:nextBody})});
+      await reloadThreadChange(topic, requestId, result);
      }
     });
     editorForm.classList.add("topic-edit-form");
@@ -3264,13 +3417,17 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     editorForm.querySelector("textarea")?.focus();
    });
    originalMenu.append(editTopic);
+   if (isWikiAdmin || topic.status === "open") {
+     controls.append(makeHistoryButton("토론 제목 변경", () => showThreadChange(article, topic, "rename", requestId), "pencil-line"));
+   }
+   if (isWikiAdmin) controls.append(makeHistoryButton("토론 이동", () => showThreadChange(article, topic, "move", requestId), "doc-move"));
    function statusAction(action, label, icon) {
      const control = makeHistoryButton(label, async () => {
        if (control.disabled) return;
        control.disabled = true;
        try {
-         await api("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id,action})});
-         if (requestId === pageNavigationSequence) await loadDiscussionDetail(topic.id,false);
+         const result = await api("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id,action})});
+         await reloadThreadChange(topic, requestId, result);
        } catch (error) {
          control.disabled = false;
          alert(error.message);

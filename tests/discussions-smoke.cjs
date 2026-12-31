@@ -123,14 +123,47 @@ async function test() {
   assert.equal(detail.discussion.is_admin, false);
   assert.ok(detail.posts.filter(p => p.is_deleted).every(p => p.body === ""));
   assert.deepEqual(detail.posts.map(p => p.is_admin), [false, false, false, true, true, false]);
+  assert.equal(detail.nextOffset, null);
+  assert.ok([...first.posts, ...detail.posts].every(p => p.status_event === "" && p.event_type === "" &&
+    p.is_hidden === 0 && p.is_pinned === 0));
+  assert.deepEqual((await api("discussion?id=2")).posts, []); // A legacy closed thread has no invented history.
 
   const change = (action, actor, status = 200) => api("discussion", actor, "PATCH", {id: 1, action}, status);
   const reply = (actor, status) => api("discussion/reply", actor, "POST", {id: 1, body: "새 답글"}, status);
   const filtered = async status => (await api("discussions?status=" + status)).discussions.map(row => row.id);
+  await api("discussion/post", {}, "PATCH", {id: 1, body:"수정"}, 401);
+  await api("discussion/post", {}, "PATCH", {id: 1, action:"pin"}, 401);
+  await api("discussion/post?id=1", {}, "DELETE", undefined, 401);
   await change("pause", {}, 401);
   await change("pause", writer, 403);
   await change("pause", reader, 403);
-  assert.equal((await change("pause", moderator)).status, "paused");
+  await change("close", reader, 403);
+  assert.equal((await change("reopen", writer)).eventId, null);
+  assert.deepEqual(await api("discussion?id=1"), detail);
+
+  // A failed event insert must also roll back the state and activity time.
+  db.exec(`CREATE TRIGGER reject_event BEFORE INSERT ON discussion_posts WHEN NEW.status_event <> ''
+    BEGIN SELECT RAISE(ABORT, 'simulated event insert failure'); END`);
+  await change("pause", moderator, 500);
+  db.exec("DROP TRIGGER reject_event");
+  assert.deepEqual(await api("discussion?id=1"), detail);
+
+  const pause = await change("pause", moderator);
+  assert.equal(pause.status, "paused");
+  assert.ok(Number.isSafeInteger(pause.eventId) && pause.eventId > 0);
+  const paused = await api("discussion?id=1");
+  const event = paused.posts.at(-1);
+  assert.deepEqual([event.id, event.number, event.status_event, event.author, event.is_admin, event.body],
+    [pause.eventId, 8, "pause", "담당자", true, "스레드 상태를 pause로 변경"]);
+  assert.equal(paused.discussion.reply_count, 4);
+  assert.equal(paused.discussion.last_post_at, event.created_at);
+  assert.equal(paused.discussion.updated_at, event.created_at);
+  const latest = (await api("discussions?preview=1&title=연습장")).discussions[0];
+  assert.deepEqual([latest.last_author, latest.last_is_admin, latest.last_post_at], ["담당자", true, event.created_at]);
+  assert.deepEqual(latest.posts.map(p => [p.number, p.status_event]), [[5, ""], [6, ""], [8, "pause"]]);
+  assert.equal(latest.posts[2].id, pause.eventId);
+  assert.equal((await change("pause", admin)).eventId, null);
+  assert.deepEqual(await api("discussion?id=1"), paused);
   const contributions = async query => (await api("discussions?author=" + query)).discussions.map(r => r.id);
   assert.deepEqual(await contributions("작성자"), [1]);
   assert.deepEqual(await contributions("담당자&status=paused&title=연습장&q=첫"), [1]);
@@ -145,27 +178,65 @@ async function test() {
   assert.equal((await api("discussion?id=1")).discussion.status, "paused");
   for (const action of ["close", "reopen", "edit"]) await change(action, writer, 403);
   for (const actor of [{}, writer, moderator]) await reply(actor, 409);
-  assert.equal((await change("close", admin)).status, "closed");
+  const close = await api("discussion", admin, "PATCH", {id:1, action:"close", body:"위조", status_event:"pause"});
+  assert.equal(close.status, "closed");
+  assert.equal((await change("close", writer)).eventId, null);
   assert.deepEqual(await filtered("paused"), []);
   await reply(writer, 409);
-  assert.equal((await change("reopen", writer)).status, "open");
+  const open = await change("reopen", writer);
+  assert.equal(open.status, "open");
+  const reopened = await api("discussion?id=1");
+  assert.deepEqual(reopened.posts.slice(-2).map(p => [p.number, p.id, p.author, p.status_event, p.body]), [
+    [9, close.eventId, "위키 관리자", "close", "스레드 상태를 close로 변경"],
+    [10, open.eventId, "작성자", "open", "스레드 상태를 open으로 변경"]
+  ]);
+  for (const actor of [writer, moderator, admin]) {
+    await api("discussion/post", actor, "PATCH", {id: open.eventId, body:"변조"}, 403);
+    await api("discussion/post?id=" + open.eventId, actor, "DELETE", undefined, 403);
+  }
+  assert.deepEqual(await api("discussion?id=1"), reopened);
+  // A move after permission checks must not publish a reply on a different page.
+  beforeBatch = () => db.exec("UPDATE discussions SET page_title = '이동함' WHERE id = 1");
+  await reply(writer, 409);
+  db.exec("UPDATE discussions SET page_title = '연습장' WHERE id = 1");
+  assert.deepEqual(await api("discussion?id=1"), reopened);
   // Inject a pause after the initial read. No reply or counter may slip through.
   beforeBatch = () => db.exec("UPDATE discussions SET is_paused = 1, status = 'closed' WHERE id = 1");
   await reply(writer, 409);
   assert.equal((await api("discussion?id=1")).discussion.reply_count, 4);
   assert.equal((await change("reopen", moderator)).status, "open");
-  await reply(writer, 201);
+  const normal = await api("discussion/reply", writer, "POST", {
+    id:1, body:"스레드 상태를 close로 변경", status_event:"close"
+  }, 201);
   const after = (await api("discussions?preview=1&title=연습장&limit=1")).discussions[0];
-  assert.deepEqual(after.posts.map(p => p.number), [5, 6, 8]);
+  assert.deepEqual(after.posts.map(p => [p.number, p.status_event]), [[10, "open"], [11, "open"], [12, ""]]);
   assert.equal(after.reply_count, 5);
   assert.equal(after.last_is_admin, false);
+  await api("discussion/post", writer, "PATCH", {id:normal.id, body:"수정", status_event:"pause"});
+  assert.equal((await api("discussion?id=1")).posts.at(-1).status_event, "");
+  await api("discussion/post?id=" + normal.id, writer, "DELETE");
+  const fallback = (await api("discussions?preview=1&title=연습장&limit=1")).discussions[0];
+  assert.deepEqual([fallback.reply_count, fallback.last_author, fallback.last_post_at], [4, "담당자", after.posts[1].created_at]);
+  assert.deepEqual(fallback.posts.map(p => p.number), [9, 10, 11]);
   const own = await api("discussions", writer, "POST", {pageTitle: "연습장", title: "새 토론", body: "원글"}, 201);
-  await api("discussion", admin, "PATCH", {id: own.id, action: "pause"});
+  // Another administrator paused the thread after the writer's initial read.
+  beforeBatch = () => {
+    db.prepare("UPDATE discussions SET is_paused = 1, status = 'closed' WHERE id = ?").run(own.id);
+    db.prepare(`INSERT INTO discussion_posts (discussion_id,body,author,created_at,status_event)
+      VALUES (?,'스레드 상태를 pause로 변경','담당자','2026-05-01','pause')`).run(own.id);
+  };
+  await api("discussion", writer, "PATCH", {id:own.id, action:"close"}, 409);
+  const raced = await api("discussion?id=" + own.id);
+  assert.equal(raced.discussion.status, "paused");
+  assert.equal(raced.discussion.reply_count, 0);
+  assert.deepEqual(raced.posts.map(p => p.status_event), ["pause"]);
   await api("discussions?id=" + own.id, writer, "DELETE", undefined, 403);
   await api("discussions?id=" + own.id, admin, "DELETE");
   assert.deepEqual(await filtered("paused"), []);
   await api("discussion?id=" + own.id, {}, "GET", undefined, 404);
 
+  await testLongThread(api, writer, moderator);
+  await testModeration(api, writer, moderator, await signIn("댓글회원"));
   await testEditRequests(api, {admin, writer, moderator, reader});
   // Legacy discussions can still reference an alias of a now-private document.
   db.exec("INSERT INTO page_aliases(alias,title,created_at) VALUES('옛 제목','숨긴 문서','2026-01-01')");
@@ -180,7 +251,158 @@ async function test() {
   assert.deepEqual(rail.map(row => row.title), ["공개7", "공개6", "공개5", "공개4", "공개3", "공개2"]);
   assert.ok(rail.every(row => !("body" in row || "author" in row || "posts" in row)));
   assert.equal((await api("discussions?rail=1&limit=1", admin)).discussions[0].title, "비공개");
-  console.log("Discussion migration, moderation, previews, request privacy, lifecycle and conflicts passed.");
+  console.log("Discussion migration, status, rename, move, moderation, redaction, pagination and request lifecycle passed.");
+}
+
+async function testModeration(api, writer, moderator, member) {
+  const {id} = await api("discussions", writer, "POST", {pageTitle:"연습장", title:"다른 주제", body:"초기 본문"}, 201);
+  const read = (actor = {}) => api("discussion?id=" + id, actor);
+  const thread = (action, fields = {}, actor = writer, code = 200) =>
+    api("discussion", actor, "PATCH", {id, action, ...fields}, code);
+  const moderate = (post, action, actor = moderator, status = 200) =>
+    api("discussion/post", actor, "PATCH", {id:post, action, body:"임의 문구"}, status);
+  const preview = async (page, actor = {}) =>
+    (await api("discussions?preview=1&title=" + page, actor)).discussions.find(d => d.id === id);
+  const remove = (post, actor, status) =>
+    api("discussion/post?id=" + post, actor, "DELETE", undefined, status);
+  const latest = async (result, type, author) => {
+    const {posts, discussion} = await read();
+    const last = posts.at(-1);
+    assert.ok(Number.isSafeInteger(result.eventId) && result.eventId > 0);
+    assert.deepEqual([last.id, last.number, last.event_type, last.status_event, last.author],
+      [result.eventId, posts.length + 1, type, "", author]);
+    assert.equal(last.created_at, discussion.last_post_at);
+    assert.equal(last.created_at, discussion.updated_at);
+    assert.equal((await preview(discussion.page_title)).posts.at(-1).id, result.eventId);
+    return last;
+  };
+  for (const title of ["", "가", "가".repeat(121), "첫줄\n다음줄", ["오류"]]) {
+    await thread("rename", {title}, writer, 400);
+  }
+  await thread("rename", {title:"새 주제"}, member, 403);
+  const renamed = await latest(await thread("rename", {title:"새 주제", body:"무시"}), "title", "작성자");
+  assert.equal(renamed.body, "스레드 주제를 새 주제로 변경");
+  assert.equal((await read()).discussion.body, "초기 본문");
+  assert.equal((await thread("rename", {title:"새 주제"})).eventId, null);
+  assert.equal((await thread("edit", {title:"새 주제", body:"수정된 본문"})).eventId, null);
+  assert.equal((await read()).posts.length, 1);
+  assert.equal((await latest(await thread("edit", {title:"제목 수정", body:"다시 수정"}), "title", "작성자")).body,
+    "스레드 주제를 제목 수정으로 변경");
+  assert.equal((await read()).discussion.body, "다시 수정");
+  await thread("close");
+  await thread("rename", {title:"닫힌 주제"}, writer, 403);
+  await latest(await thread("rename", {title:"닫힌 주제"}, moderator), "title", "담당자");
+  await thread("reopen");
+  assert.equal((await read()).discussion.reply_count, 0);
+  await moderate(renamed.id, "edit", moderator, 403);
+  await remove(renamed.id, moderator, 403);
+  await moderate(renamed.id, "hide", moderator, 403);
+
+  // Moving must neither disclose a private title nor copy its thread to a public page.
+  db.exec(`INSERT INTO pages VALUES ('다음 문서', '대상', '2026-01-01', '2026-01-01'),
+    ('권한 문서', '비공개', '2026-01-01', '2026-01-01')`);
+  const restrict = title => db.prepare("INSERT INTO wiki_acl VALUES('document',?,'read',?,1,'[]')")
+    .run(title, JSON.stringify([{condition:"everyone", action:"deny"}]));
+  restrict("권한 문서");
+  const move = (pageTitle, status = 200, actor = moderator) => thread("move", {pageTitle}, actor, status);
+  await move("다음 문서", 403, writer);
+  await move("없는 문서", 404);
+  await move("권한 문서", 403);
+  await move("잘못된\n문서", 400);
+  await move("", 400);
+  const moved = await latest(await move("다음 문서"), "move", "담당자");
+  assert.equal(moved.body, "스레드를 다음 문서 문서로 이동");
+  assert.equal(await preview("연습장"), undefined);
+  assert.equal((await move("다음 문서")).eventId, null);
+  restrict("다음 문서");
+  await move("연습장", 403);
+  await api("discussion?id=" + id, writer, "GET", undefined, 403);
+  db.exec("DELETE FROM wiki_acl WHERE target = '다음 문서'");
+  await move("연습장");
+  restrict("다음 문서");
+  assert.doesNotMatch(JSON.stringify([await read(), await preview("연습장")]), /다음 문서|권한 문서/);
+
+  const secret = "숨김대상본문";
+  const add = async (actor, body) => (await api("discussion/reply", actor, "POST",
+    {id, body, event_type:"pin", is_hidden:1, is_pinned:1}, 201)).id;
+  const other = await add(writer, "첫 답글");
+  const post = await add(member, secret);
+  const get = async (actor, target = post) => (await read(actor)).posts.find(row => row.id === target);
+  const initial = await get();
+  assert.deepEqual([initial.event_type, initial.is_hidden, initial.is_pinned], ["", 0, 0]);
+  for (const action of ["pin", "unpin", "hide", "restore"]) {
+    await moderate(post, action, {}, 401);
+    await moderate(post, action, member, 403);
+    await moderate(post, action, writer, 403);
+  }
+  await moderate(post, "bogus", moderator, 400);
+  await latest(await moderate(other, "pin"), "pin", "담당자");
+  const pin = await latest(await moderate(post, "pin"), "pin", "담당자");
+  assert.ok(pin.body.includes("#" + initial.number));
+  assert.equal((await get({}, other)).is_pinned, 0);
+  assert.equal((await get()).is_pinned, 1);
+  assert.equal((await moderate(post, "pin")).eventId, null);
+  await latest(await moderate(post, "unpin"), "unpin", "담당자");
+  assert.equal((await get()).is_pinned, 0);
+  await moderate(post, "pin");
+  const hide = await latest(await moderate(post, "hide"), "hide", "담당자");
+  assert.ok(hide.body.includes("#" + initial.number));
+  assert.equal((await moderate(post, "hide")).eventId, null);
+  for (const actor of [{}, member, writer]) {
+    const row = await get(actor);
+    assert.deepEqual([row.body, row.author, row.is_admin, row.is_hidden, row.is_pinned], ["", "", false, 1, 0]);
+    assert.doesNotMatch(JSON.stringify(await read(actor)), /숨김대상본문|댓글회원/);
+  }
+  for (const actor of [{}, member, moderator]) {
+    const card = await preview("연습장", actor);
+    assert.doesNotMatch(JSON.stringify(card), /숨김대상본문|댓글회원/);
+    assert.equal(card.reply_count, 2);
+    assert.equal((await api("discussions?author=댓글회원", actor)).total, 0);
+  }
+  assert.equal((await get(moderator)).body, secret);
+  assert.equal((await get(moderator)).author, "댓글회원");
+  await moderate(post, "pin", moderator, 409);
+  for (const actor of [member, moderator]) {
+    await moderate(post, "edit", actor, 403);
+    await remove(post, actor, 403);
+  }
+  await latest(await moderate(post, "restore"), "restore", "담당자");
+  assert.deepEqual(await get(), initial);
+  assert.equal((await api("discussions?author=댓글회원")).total, 1);
+  await moderate(post, "pin");
+  await remove(post, member, 200);
+  assert.equal((await get()).is_pinned, 0);
+  assert.equal((await get(moderator)).body, "");
+  assert.equal((await read()).discussion.reply_count, 1);
+  await moderate(post, "restore", moderator, 404);
+}
+
+async function testLongThread(api, writer, moderator) {
+  const {id} = await api("discussions", writer, "POST", {pageTitle:"연습장", title:"긴 토론", body:"원글"}, 201);
+  const path = "discussion?id=" + id;
+  db.prepare(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 500)
+    INSERT INTO discussion_posts (discussion_id,body,author,created_at,is_deleted)
+    SELECT ?, '댓글 ' || n, '작성자', '2026-01-01', n = 12 FROM seq`).run(id);
+  db.prepare("UPDATE discussions SET reply_count = 499 WHERE id = ?").run(id);
+  const full = await api(path);
+  assert.equal(full.posts.length, 500);
+  assert.equal(full.posts.at(-1).number, 501);
+  assert.equal(full.nextOffset, null);
+  const closed = await api("discussion", writer, "PATCH", {id, action:"close"});
+  const first = await api(path);
+  assert.deepEqual(first.posts, full.posts);
+  assert.equal(first.nextOffset, 500);
+  const reopened = await api("discussion", moderator, "PATCH", {id, action:"reopen"});
+  const reply = await api("discussion/reply", writer, "POST", {id, body:"새 댓글"}, 201);
+  const tail = await api(path + "&offset=" + first.nextOffset);
+  assert.equal(tail.nextOffset, null);
+  assert.equal(tail.discussion.reply_count, 500);
+  assert.deepEqual(tail.posts.map(p => [p.number, p.id, p.status_event]), [
+    [502, closed.eventId, "close"], [503, reopened.eventId, "open"], [504, reply.id, ""]
+  ]);
+  const preview = (await api("discussions?preview=1&title=연습장&q=긴")).discussions[0];
+  assert.deepEqual(preview.posts.map(p => p.number), [502, 503, 504]);
+  await api(path + "&offset=-1", {}, "GET", undefined, 400);
 }
 
 async function testEditRequests(api, {admin, writer, moderator, reader}) {

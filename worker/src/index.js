@@ -9,6 +9,7 @@ import { activeBlock, blockHistory, changeBlock, publicReason, ensureBlocks } fr
 import { ensureAccountSchema, readProfile, validateProfileChange, saveProfile,
   validateRename, renameAccount, validateDeletion, deleteAccount } from "./account.js";
 import { securityStatus, checkOtp, handleSecurity, clearSecurity } from "./security.js";
+import { moderatePost } from "./discussion-moderation.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
@@ -490,9 +491,27 @@ async function ensureDiscussionSchema(env) {
       }
     }
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS discussion_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, discussion_id INTEGER NOT NULL, body TEXT NOT NULL, author TEXT NOT NULL, created_at TEXT NOT NULL, edited_at TEXT NOT NULL DEFAULT '', is_deleted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(discussion_id) REFERENCES discussions(id))").run();
+    // Old posts remain ordinary replies. Never infer past events from their
+    // text or from a thread's current state.
+    const postColumns = await env.DB.prepare("PRAGMA table_info(discussion_posts)").all();
+    const fields = {
+      status_event: "TEXT NOT NULL DEFAULT '' CHECK(status_event IN ('','open','pause','close'))",
+      event_type: "TEXT NOT NULL DEFAULT '' CHECK(event_type IN ('','title','move','hide','restore','pin','unpin'))",
+      is_hidden: "INTEGER NOT NULL DEFAULT 0 CHECK(is_hidden IN (0,1))",
+      is_pinned: "INTEGER NOT NULL DEFAULT 0 CHECK(is_pinned IN (0,1))"
+    };
+    for (const [name, definition] of Object.entries(fields)) {
+      if (postColumns.results.some(column => column.name === name)) continue;
+      try {
+        await env.DB.prepare(`ALTER TABLE discussion_posts ADD COLUMN ${name} ${definition}`).run();
+      } catch (error) {
+        if (!/duplicate column name/i.test(error.message)) throw error;
+      }
+    }
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_last_post ON discussions(deleted_at, last_post_at DESC)").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussions_page_title ON discussions(page_title, deleted_at, last_post_at DESC)").run();
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_discussion_posts_topic ON discussion_posts(discussion_id, id)").run();
+    await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_discussion_pinned ON discussion_posts(discussion_id) WHERE is_pinned = 1").run();
     discussionSchemaReady = true;
   }
 }
@@ -510,28 +529,62 @@ function discussionPaging(params) {
   };
 }
 
-// Read one page of previews together. Count deleted posts for the permanent
-// anchors but never select their bodies or let them displace visible replies.
+function discussionMoveText(title) {
+  return "스레드를 " + title + " 문서로 이동";
+}
+
+function discussionPost(row, pageTitle) {
+  // An old destination might since have been restricted or renamed. Only
+  // name the current document, whose read ACL has already been checked.
+  if (row.event_type === "move" && row.body !== discussionMoveText(pageTitle)) {
+    row.body = "스레드를 다른 문서로 이동";
+  }
+  return withAuthorRole(row);
+}
+
+// Read one page of previews together. Count hidden and deleted posts for
+// permanent anchors without selecting their bodies or displacing visible posts.
 async function addDiscussionPreviews(env, topics) {
   if (!topics.length) return;
   const byId = new Map(topics.map(topic => {
     topic.posts = [];
-    return [topic.id, topic.posts];
+    return [topic.id, topic];
   }));
   const {results} = await env.DB.prepare(`
     SELECT p.id, p.discussion_id, p.body, p.author, p.created_at, p.edited_at,
+           p.status_event, p.event_type, p.is_hidden, p.is_pinned,
            ${adminAuthorSql("p.author")} AS is_admin,
            1 + (SELECT count(*) FROM discussion_posts earlier
                 WHERE earlier.discussion_id = d.id AND earlier.id <= p.id) AS number
     FROM discussions d JOIN discussion_posts p ON p.id IN (
       SELECT recent.id FROM discussion_posts recent
-      WHERE recent.discussion_id = d.id AND recent.is_deleted = 0
+      WHERE recent.discussion_id = d.id AND recent.is_deleted = 0 AND recent.is_hidden = 0
       ORDER BY recent.id DESC LIMIT 3
     )
     WHERE d.deleted_at = '' AND d.id IN (${topics.map(() => "?").join(",")})
     ORDER BY d.id, p.id
   `).bind(...byId.keys()).all();
-  for (const {discussion_id, ...post} of results) byId.get(discussion_id).push(withAuthorRole(post));
+  for (const {discussion_id, ...post} of results) {
+    const topic = byId.get(discussion_id);
+    topic.posts.push(discussionPost(post, topic.page_title));
+  }
+}
+
+// Compare the thread that passed authorization and record the operation in
+// one transaction. Only actual replies change reply_count. The assignment
+// expressions below are fixed SQL supplied by this module, never the request.
+async function changeThread(db, thread, actor, now, assignment, values, message, type, status = "") {
+  const moveTarget = type === "move" ? " AND EXISTS (SELECT 1 FROM pages WHERE title = ?)" : "";
+  const [changed, posted] = await db.batch([
+    db.prepare(`UPDATE discussions SET ${assignment}, updated_at = ?, last_post_at = ?
+      WHERE id = ? AND deleted_at = '' AND page_title = ? AND title = ? AND author = ?
+        AND status = ? AND is_paused = ? AND updated_at = ?${moveTarget}`)
+      .bind(...values, now, now, thread.id, thread.page_title, thread.title, thread.author,
+        thread.status, thread.is_paused, thread.updated_at, ...(type === "move" ? [values[0]] : [])),
+    db.prepare(`INSERT INTO discussion_posts (discussion_id, body, author, created_at, event_type, status_event)
+      SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1`).bind(thread.id, message, actor, now, type, status)
+  ]);
+  return changed.meta.changes ? Number(posted.meta.last_row_id) : null;
 }
 
 let editRequestSchemaReady = false;
@@ -892,6 +945,7 @@ async function relatedPageAccess(env, title) {
   }
   return {
     canRead: titles.every(name => canReadPage(env, name)),
+    publicRead: !env.acl || titles.every(name => env.acl.publicRead(name)),
     allowed: permission => !env.acl || titles.every(name => env.acl.allowed(name, permission)),
     requirePermission(permission) {
       for (const name of titles) env.acl?.requirePermission(name, permission);
@@ -2995,7 +3049,7 @@ export default {
         if (author) {
           conditions.push(`(discussions.author = ? OR EXISTS (
             SELECT 1 FROM discussion_posts p
-            WHERE p.discussion_id = discussions.id AND p.is_deleted = 0 AND p.author = ?
+            WHERE p.discussion_id = discussions.id AND p.is_deleted = 0 AND p.is_hidden = 0 AND p.author = ?
           ))`);
           values.push(author, author);
         }
@@ -3025,7 +3079,7 @@ export default {
               SELECT id, page_title, title, author, created_at, updated_at, last_post_at, reply_count,
                 CASE WHEN is_paused = 1 THEN 'paused' ELSE status END AS status,
                 COALESCE((SELECT p.author FROM discussion_posts p
-                  WHERE p.discussion_id = discussions.id AND p.is_deleted = 0
+                  WHERE p.discussion_id = discussions.id AND p.is_deleted = 0 AND p.is_hidden = 0
                   ORDER BY p.id DESC LIMIT 1), author) AS last_author
                 ${preview ? ", body" : ""}
               FROM discussions WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?
@@ -3041,6 +3095,8 @@ export default {
         await ensureDiscussionReadSchema(env);
         const id = Number(url.searchParams.get("id"));
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 토론 번호가 아닙니다." }, 400, cors);
+        const offset = Number(url.searchParams.get("offset") || 0);
+        if (!Number.isSafeInteger(offset) || offset < 0) return response({ error: "올바른 게시물 위치가 아닙니다." }, 400, cors);
         const discussion = await env.DB.prepare(`
           SELECT id, page_title, title, body, author, created_at, updated_at, last_post_at, reply_count,
                  CASE WHEN is_paused = 1 THEN 'paused' ELSE status END AS status,
@@ -3049,16 +3105,25 @@ export default {
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
         const access = await relatedPageAccess(env, discussion.page_title);
         if (!access.canRead) return readDenied(cors);
-        const posts = await env.DB.prepare(`
-          SELECT id, discussion_id, CASE WHEN is_deleted = 0 THEN body ELSE '' END AS body,
-                 author, created_at, edited_at, is_deleted, ${adminAuthorSql("p.author")} AS is_admin,
-                 1 + ROW_NUMBER() OVER (ORDER BY p.id) AS number
-          FROM discussion_posts p WHERE discussion_id = ? ORDER BY id ASC LIMIT 500`).bind(id).all();
+        // Keep deleted slots in the numbering. Fetch one extra row so a
+        // status event or reply beyond #501 remains reachable by its ID.
+        const pageSize = 500;
         const viewer = await currentUser(request, env);
+        const visible = viewer?.isAdmin ? "1" : "p.is_hidden = 0";
+        const posts = await env.DB.prepare(`
+          SELECT id, discussion_id, CASE WHEN is_deleted = 0 AND ${visible} THEN body ELSE '' END AS body,
+                 CASE WHEN ${visible} THEN author ELSE '' END AS author,
+                 created_at, edited_at, is_deleted, status_event, event_type, is_hidden, is_pinned,
+                 (${visible} AND ${adminAuthorSql("p.author")}) AS is_admin,
+                 1 + ROW_NUMBER() OVER (ORDER BY p.id) AS number
+          FROM discussion_posts p WHERE discussion_id = ? ORDER BY id ASC LIMIT ? OFFSET ?`)
+          .bind(id, pageSize + 1, offset).all();
+        const nextOffset = posts.results.length > pageSize ? offset + pageSize : null;
         const canReply = access.allowed("write_thread_comment");
         const canManageThread = access.allowed("create_thread") &&
           Boolean(viewer?.isAdmin || (viewer?.username === discussion.author && discussion.status !== "paused"));
-        return response({ discussion: {...withAuthorRole(discussion), canReply, canManageThread}, posts: posts.results.map(withAuthorRole) }, 200, cors);
+        return response({ discussion: {...withAuthorRole(discussion), canReply, canManageThread},
+          posts: posts.results.slice(0, pageSize).map(post => discussionPost(post, discussion.page_title)), nextOffset }, 200, cors);
       }
       if (url.pathname === "/api/discussion-requests" && request.method === "GET") {
         const params = url.searchParams;
@@ -3150,8 +3215,8 @@ export default {
         const [result] = await env.DB.batch([
           env.DB.prepare(`INSERT INTO discussion_posts (discussion_id, body, author, created_at)
             SELECT id, ?, ?, ? FROM discussions
-            WHERE id = ? AND status = 'open' AND is_paused = 0 AND deleted_at = ''`)
-            .bind(content, user.username, now, id),
+            WHERE id = ? AND page_title = ? AND status = 'open' AND is_paused = 0 AND deleted_at = ''`)
+            .bind(content, user.username, now, id, discussion.page_title),
           env.DB.prepare(`UPDATE discussions SET reply_count = reply_count + 1, updated_at = ?, last_post_at = ?
             WHERE id = ? AND changes() = 1`).bind(now, now, id)
         ]);
@@ -3166,79 +3231,140 @@ export default {
         await ensureDiscussionSchema(env);
         const body = await readJsonBody(request);
         const id = Number(body.id);
-        const action = String(body.action || "");
-        if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "pause", "edit"].includes(action)) return response({ error: "올바른 토론 변경 요청이 아닙니다." }, 400, cors);
-        const discussion = await env.DB.prepare("SELECT id, page_title, author, status, is_paused FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
+        const action = body.action;
+        if (!Number.isSafeInteger(id) || id < 1 || !["close", "reopen", "pause", "edit", "rename", "move"].includes(action)) return response({ error: "올바른 토론 변경 요청이 아닙니다." }, 400, cors);
+        if (action === "move" && !user.isAdmin) return response({error:"토론 이동은 위키 관리자만 할 수 있습니다."}, 403, cors);
+        const discussion = await env.DB.prepare("SELECT id, page_title, title, author, status, is_paused, updated_at FROM discussions WHERE id = ? AND deleted_at = ''").bind(id).first();
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
-        const denied = await checkRelatedWrite(env, discussion.page_title, "create_thread", cors);
-        if (denied) return denied;
+        const sourceAccess = await relatedPageAccess(env, discussion.page_title);
+        if (!sourceAccess.canRead) return readDenied(cors);
+        sourceAccess.requirePermission("create_thread");
         if (!user.isAdmin && (action === "pause" || discussion.is_paused)) return response({ error: "토론 중지와 중지된 토론의 변경은 위키 관리자만 할 수 있습니다." }, 403, cors);
         if (!user.isAdmin && discussion.author !== user.username) return response({ error: "토론 작성자 또는 위키 관리자만 변경할 수 있습니다." }, 403, cors);
         const now = new Date().toISOString();
-        if (action === "edit") {
-          const title = String(body.title || "").trim().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 120);
-          const content = String(body.body || "").trim().slice(0, 10000);
-          if (title.length < 2) return response({ error: "토론 제목은 2자 이상 입력하세요." }, 400, cors);
-          if (!content) return response({ error: "토론 내용을 입력하세요." }, 400, cors);
+        const conflict = () => response({ error: "토론 상태가 변경되었습니다. 새로고침해 주세요." }, 409, cors);
+        if (action === "move") {
+          const pageTitle = typeof body.pageTitle === "string" ? body.pageTitle.trim() : "";
+          if (!pageTitle || pageTitle !== cleanTitle(pageTitle) || /[\u2028-\u202e\u2066-\u2069]/.test(pageTitle)) {
+            return response({error:"이동할 문서명을 확인하세요."}, 400, cors);
+          }
+          const target = await relatedPageAccess(env, pageTitle);
+          // Admins can read private documents. Their personal access must
+          // never be enough to publish a private thread in a new location.
+          if (!sourceAccess.publicRead || !target.publicRead || !target.canRead) {
+            return response({error:"공개 문서 간에만 토론을 이동할 수 있습니다."}, 403, cors);
+          }
+          target.requirePermission("create_thread");
+          if (!await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(pageTitle).first()) {
+            return response({error:"이동할 문서를 찾을 수 없습니다."}, 404, cors);
+          }
+          if (pageTitle === discussion.page_title) return response({ok:true, id, pageTitle, eventId:null}, 200, cors);
+          const eventId = await changeThread(env.DB, discussion, user.username, now,
+            "page_title = ?", [pageTitle], discussionMoveText(pageTitle), "move");
+          if (!eventId) return conflict();
+          return response({ok:true, id, pageTitle, updated_at:now, eventId}, 200, cors);
+        }
+        if (action === "edit" || action === "rename") {
           if (!user.isAdmin && discussion.status !== "open") return response({ error: "종료된 토론은 관리자만 수정할 수 있습니다." }, 403, cors);
-          const edited = await env.DB.prepare(`UPDATE discussions SET title = ?, body = ?, updated_at = ?
-            WHERE id = ? AND deleted_at = '' AND (? = 1 OR (is_paused = 0 AND status = 'open'))`)
-            .bind(title, content, now, id, Number(user.isAdmin)).run();
-          if (!edited.meta.changes) return response({ error: "토론 상태가 변경되었습니다. 새로고침해 주세요." }, 409, cors);
-          return response({ ok: true, id, title, updated_at: now }, 200, cors);
+          const title = typeof body.title === "string" ? body.title.trim() : "";
+          if (title.length < 2 || title !== cleanTitle(title) || /[\u2028-\u202e\u2066-\u2069]/.test(title)) {
+            return response({error:"토론 제목은 한 줄로 2~120자 입력하세요."}, 400, cors);
+          }
+          const content = typeof body.body === "string" ? body.body.trim().slice(0, 10000) : "";
+          if (action === "edit" && !content) return response({ error: "토론 내용을 입력하세요." }, 400, cors);
+          if (title !== discussion.title) {
+            const end = title.charCodeAt(title.length - 1);
+            const consonant = end >= 0xac00 && end <= 0xd7a3 && ![0, 8].includes((end - 0xac00) % 28);
+            const message = "스레드 주제를 " + title + (consonant ? "으로 변경" : "로 변경");
+            const eventId = await changeThread(env.DB, discussion, user.username, now,
+              action === "edit" ? "title = ?, body = ?" : "title = ?",
+              action === "edit" ? [title, content] : [title], message, "title");
+            if (!eventId) return conflict();
+            return response({ok:true, id, title, updated_at:now, eventId}, 200, cors);
+          }
+          if (action === "rename") return response({ok:true, id, title, eventId:null}, 200, cors);
+          const edited = await env.DB.prepare(`UPDATE discussions SET body = ?, updated_at = ?
+            WHERE id = ? AND deleted_at = '' AND page_title = ? AND title = ? AND author = ?
+              AND updated_at = ? AND (? = 1 OR (is_paused = 0 AND status = 'open'))`)
+            .bind(content, now, id, discussion.page_title, title, discussion.author, discussion.updated_at, Number(user.isAdmin)).run();
+          if (!edited.meta.changes) return conflict();
+          return response({ ok: true, id, title, updated_at: now, eventId:null }, 200, cors);
         }
         const status = action === "pause" ? "paused" : action === "close" ? "closed" : "open";
-        const changed = await env.DB.prepare(`UPDATE discussions SET status = ?, is_paused = ?, updated_at = ?
-          WHERE id = ? AND deleted_at = '' AND (? = 1 OR is_paused = 0)`)
-          .bind(status === "open" ? "open" : "closed", Number(status === "paused"), now, id, Number(user.isAdmin)).run();
-        if (!changed.meta.changes) return response({ error: "토론 상태가 변경되었습니다. 새로고침해 주세요." }, 409, cors);
-        return response({ ok: true, id, status }, 200, cors);
-      }
-      if (url.pathname === "/api/discussion/post" && request.method === "PATCH") {
-        const authenticatedUser = contributor;
-        if (!authenticatedUser) return response({ error: "비로그인 답글은 수정할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
-        const user = authenticatedUser;
-        if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-post-edit", 10, 10 * 60 * 1000)) return response({ error: "비로그인 답글 수정 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
-        await ensureDiscussionSchema(env);
-        const body = await readJsonBody(request);
-        const id = Number(body.id);
-        const content = String(body.body || "").trim().slice(0, 6000);
-        if (!Number.isSafeInteger(id) || id < 1 || !content) return response({ error: "올바른 답글 수정 요청이 아닙니다." }, 400, cors);
-        const post = await env.DB.prepare("SELECT id, discussion_id, author, created_at, is_deleted FROM discussion_posts WHERE id = ?").bind(id).first();
-        if (!post || Number(post.is_deleted)) return response({ error: "수정할 답글을 찾을 수 없습니다." }, 404, cors);
-        if (env.acl) {
-          const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
-          const denied = await checkRelatedWrite(env, thread?.page_title || "", "write_thread_comment", cors);
-          if (denied) return denied;
+        const stored = status === "open" ? "open" : "closed";
+        const paused = Number(status === "paused");
+        const unchanged = () => response({ok:true, id, status, eventId:null}, 200, cors);
+        if (discussion.status === stored && discussion.is_paused === paused) return unchanged();
+        const event = action === "reopen" ? "open" : action;
+        const message = "스레드 상태를 " + event + (event === "open" ? "으로 변경" : "로 변경");
+        const eventId = await changeThread(env.DB, discussion, user.username, now,
+          "status = ?, is_paused = ?", [stored, paused], message, "", event);
+        if (!eventId) {
+          const duplicate = await env.DB.prepare(`SELECT id FROM discussions
+            WHERE id = ? AND deleted_at = '' AND page_title = ? AND author = ? AND status = ? AND is_paused = ?`)
+            .bind(id, discussion.page_title, discussion.author, stored, paused).first();
+          if (duplicate) return unchanged();
+          return conflict();
         }
-        if (!user.isAdmin && post.author !== user.username) return response({ error: "본인이 작성한 답글만 수정할 수 있습니다." }, 403, cors);
+        return response({ ok: true, id, status, eventId }, 200, cors);
+      }
+      if (url.pathname === "/api/discussion/post" && ["PATCH", "DELETE"].includes(request.method)) {
+        const deleting = request.method === "DELETE";
+        const authenticatedUser = contributor?.isAnonymous ? null : contributor;
+        if (deleting) {
+          if (!authenticatedUser) return response({ error: "비로그인 답글은 삭제할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
+        } else if (!authenticatedUser) return response({ error: "비로그인 답글은 수정할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
+        const user = authenticatedUser;
+        await ensureDiscussionSchema(env);
+        const body = deleting ? null : await readJsonBody(request);
+        const id = Number(deleting ? url.searchParams.get("id") : body.id);
+        const action = deleting ? "delete" : body.action ?? "edit";
+        const moderation = ["hide", "restore", "pin", "unpin"].includes(action);
+        if (!Number.isSafeInteger(id) || id < 1 || (!deleting && !moderation && action !== "edit")) {
+          return response({error:"올바른 답글 변경 요청이 아닙니다."}, 400, cors);
+        }
+        if (moderation && !user.isAdmin) return response({error:"댓글 관리는 위키 관리자만 할 수 있습니다."}, 403, cors);
+        const post = await env.DB.prepare(`SELECT p.discussion_id, p.author, p.created_at, p.is_hidden,
+            p.status_event, p.event_type, d.page_title
+          FROM discussion_posts p JOIN discussions d ON d.id = p.discussion_id
+          WHERE p.id = ? AND p.is_deleted = 0 AND d.deleted_at = ''`).bind(id).first();
+        if (!post) return response({error:"답글을 찾을 수 없습니다."}, 404, cors);
+        const denied = await checkRelatedWrite(env, post.page_title, "write_thread_comment", cors);
+        if (denied) return denied;
+        if (post.status_event || post.event_type) return response({error:"토론 변경 기록은 수정하거나 삭제할 수 없습니다."}, 403, cors);
+        const now = new Date().toISOString();
+        if (moderation) return response(await moderatePost(env.DB, id, user, action, now, post.page_title), 200, cors);
+        if (post.is_hidden) return response({error:"숨긴 댓글은 먼저 복구하세요."}, 403, cors);
+        if (!user.isAdmin && post.author !== user.username) return response({error:"본인이 작성한 답글만 변경할 수 있습니다."}, 403, cors);
+        // Do not allow a simultaneous hide, delete or move to undo moderation
+        // or decrement reply_count twice.
+        const eligible = `id = ? AND is_deleted = 0 AND is_hidden = 0 AND status_event = '' AND event_type = ''
+          AND author = ? AND discussion_id = ? AND EXISTS (
+            SELECT 1 FROM discussions WHERE id = ? AND deleted_at = '' AND page_title = ?)`;
+        const args = [id, post.author, post.discussion_id, post.discussion_id, post.page_title];
+        const conflict = () => response({error:"토론이나 댓글이 변경되었습니다. 새로고침해 주세요."}, 409, cors);
+        if (deleting) {
+          const [removed] = await env.DB.batch([
+            env.DB.prepare(`UPDATE discussion_posts SET body = '', is_deleted = 1, is_pinned = 0, edited_at = ?
+              WHERE ${eligible}`).bind(now, ...args),
+            env.DB.prepare(`UPDATE discussions SET reply_count = MAX(0, reply_count - 1), updated_at = ?,
+                last_post_at = COALESCE((SELECT created_at FROM discussion_posts
+                  WHERE discussion_id = ? AND is_deleted = 0 AND is_hidden = 0 ORDER BY id DESC LIMIT 1), created_at)
+              WHERE id = ? AND changes() = 1`).bind(now, post.discussion_id, post.discussion_id)
+          ]);
+          if (!removed.meta.changes) return conflict();
+          return response({ok:true, id}, 200, cors);
+        }
+        const content = typeof body.body === "string" ? body.body.trim().slice(0, 6000) : "";
+        if (!content) return response({error:"답글 내용을 입력하세요."}, 400, cors);
         const age = Date.now() - Date.parse(post.created_at);
         if (!user.isAdmin && (age < 0 || age > 30 * 60 * 1000)) return response({ error: "일반 회원은 작성 후 30분 이내의 답글만 수정할 수 있습니다." }, 403, cors);
-        const now = new Date().toISOString();
-        await env.DB.prepare("UPDATE discussion_posts SET body = ?, edited_at = ? WHERE id = ?").bind(content, now, id).run();
-        await env.DB.prepare("UPDATE discussions SET updated_at = ? WHERE id = ?").bind(now, post.discussion_id).run();
-        return response({ ok: true, id, edited_at: now }, 200, cors);
-      }
-      if (url.pathname === "/api/discussion/post" && request.method === "DELETE") {
-        const authenticatedUser = contributor;
-        if (!authenticatedUser) return response({ error: "비로그인 답글은 삭제할 수 없습니다. 로그인 후 다시 시도하세요." }, 401, cors);
-        const user = authenticatedUser;
-        if (user.isAnonymous && await authRateLimited(request, env, "anonymous-discussion-post-delete", 10, 10 * 60 * 1000)) return response({ error: "비로그인 답글 삭제 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
-        await ensureDiscussionSchema(env);
-        const id = Number(url.searchParams.get("id"));
-        if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 답글 번호가 아닙니다." }, 400, cors);
-        const post = await env.DB.prepare("SELECT id, discussion_id, author, is_deleted FROM discussion_posts WHERE id = ?").bind(id).first();
-        if (!post || Number(post.is_deleted)) return response({ error: "삭제할 답글을 찾을 수 없습니다." }, 404, cors);
-        if (env.acl) {
-          const thread = await env.DB.prepare("SELECT page_title FROM discussions WHERE id = ?").bind(post.discussion_id).first();
-          const denied = await checkRelatedWrite(env, thread?.page_title || "", "write_thread_comment", cors);
-          if (denied) return denied;
-        }
-        if (!user.isAdmin && post.author !== user.username) return response({ error: "본인이 작성한 답글만 삭제할 수 있습니다." }, 403, cors);
-        const now = new Date().toISOString();
-        await env.DB.prepare("UPDATE discussion_posts SET body = '', is_deleted = 1, edited_at = ? WHERE id = ?").bind(now, id).run();
-        await env.DB.prepare("UPDATE discussions SET reply_count = MAX(0, reply_count - 1), updated_at = ?, last_post_at = COALESCE((SELECT MAX(created_at) FROM discussion_posts WHERE discussion_id = ? AND is_deleted = 0), created_at) WHERE id = ?").bind(now, post.discussion_id, post.discussion_id).run();
-        return response({ ok: true, id }, 200, cors);
+        const [edited] = await env.DB.batch([
+          env.DB.prepare(`UPDATE discussion_posts SET body = ?, edited_at = ? WHERE ${eligible}`).bind(content, now, ...args),
+          env.DB.prepare("UPDATE discussions SET updated_at = ? WHERE id = ? AND changes() = 1").bind(now, post.discussion_id)
+        ]);
+        if (!edited.meta.changes) return conflict();
+        return response({ok:true, id, edited_at:now}, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "DELETE") {
         const authenticatedUser = contributor;

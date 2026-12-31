@@ -4169,6 +4169,46 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk] {
     & > :last-child { margin-bottom: 0; }
     & img { max-width: 100%; }
   }
+  & .discussion-post-card.discussion-status-event {
+    --talk-border: light-dark(#808080, #383b40);
+    --talk-head: light-dark(#d5d5d5, #2d2f34);
+    --talk-body: light-dark(#ffcc66, #54411a);
+    & .discussion-post-header, & .discussion-body { color: light-dark(#000, #eee) !important; }
+    & .discussion-post-header :is(.discussion-post-number,.discussion-author) {
+      color: light-dark(#0275d8, #94a7fc) !important;
+    }
+    & .talk-admin { color: #808080; }
+    & .discussion-body strong { color: inherit; font-weight: 700; }
+  }
+  & .talk-hidden details { margin-top: 6px; }
+  & .talk-hidden summary { cursor: pointer; color: var(--wiki-link); }
+  & .talk-hidden .discussion-raw { margin-top: 6px; color: var(--wiki-text); }
+  & .talk-pinned { --talk-border: var(--wiki-accent); }
+  & :is(.talk-pinned-summary, .thread-change-form) {
+    display: flex; align-items: center; gap: 10px;
+    margin: 0 0 1em; padding: 10px 13px;
+    border: 1px solid var(--wiki-border); border-radius: 4px;
+    background: var(--wiki-panel-soft); color: var(--wiki-text);
+  }
+  & .talk-pinned-summary {
+    border-left: 3px solid var(--wiki-accent);
+    & strong { white-space: nowrap; }
+    & a { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  }
+  & .thread-change-form {
+    flex-wrap: wrap; gap: 6px;
+    & label, & [role=status] { width: 100%; }
+    & [role=status]:empty { display: none; }
+    & input { flex: 1 1 12em; min-width: 0; }
+    & input, & button {
+      font: inherit; min-height: 36px; padding: 5px 10px; border-radius: 4px;
+      border: 1px solid var(--record-control-border);
+      color: var(--record-control-ink); background: var(--record-control-bg);
+    }
+    & button:hover { background: var(--record-control-hover); }
+    & [type=submit] { color: white; background: #135c91; border-color: #135c91; }
+    & [type=submit]:hover { background: #114974; }
+  }
   & .discussion-raw, & .discussion-body.talk-raw { white-space: pre-wrap; }
   & .discussion-render-pending { min-height: 80px; }
 
