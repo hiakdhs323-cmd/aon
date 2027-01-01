@@ -1,7 +1,8 @@
 import { mountProfile, updateAvatar } from "./src/profile.js";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { prepareTableColors } from "./worker/src/table-colors.js";
-import { imageLicenses, imageLicense, imageLicenseIndex } from "./worker/src/image-licenses.js";
+import { imageLicenses } from "./worker/src/image-licenses.js";
+import { fileLicenseNotice } from "./worker/src/file-license-notice.js";
 import { initialFileSource } from "./worker/src/file-source.js";
 import { renderPictures } from "./worker/src/picture-article.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
@@ -7139,36 +7140,13 @@ function renderFilePanel(image, details = null, target = $("article")) {
   preview.src = url;
   picture.append(preview);
   article.append(picture);
-  const license = document.createElement("aside");
-  license.className = "media-license";
-  license.setAttribute("aria-label", "파일 이용 조건");
-  const item = imageLicense(image.license);
-  const badge = addText(license, "span", item?.badge || "©");
-  badge.setAttribute("aria-hidden", "true");
-  if (item) license.style.borderTopColor = item.color;
-  const heading = addText(license, "strong", "");
-  const template = addText(heading, "a", item?.name || image.license);
-  template.href = routeFor(item?.title || imageLicenseIndex);
-  if (!reading) {
-    template.target = "_blank";
-    template.rel = "noopener";
-  }
-  if (item?.url) {
-    const deed = addText(license, "a", item.label);
-    deed.className = "media-deed";
-    deed.href = item.url;
-    deed.target = "_blank";
-    deed.rel = "noopener noreferrer";
-  }
-  addText(license, "p", item?.terms ||
-    "이 파일의 출처 및 설명에 표시된 개별 이용 조건과 원본을 확인해 주세요.");
-  article.append(license);
-  if (image.source || !details) {
+  // The shared renderer escapes free-form upload labels and uses local artwork.
+  article.insertAdjacentHTML("beforeend", fileLicenseNotice(image.license));
+  {
     const sourceLine = addText(article, "p", "");
     sourceLine.className = "media-source";
-    addText(sourceLine, "strong", "출처 및 설명");
-    sourceLine.append("　");
-    const source = image.source || "미등록";
+    sourceLine.append("출처: ");
+    const source = image.source || "(가능한 경우 남겨주세요)";
     if (/^https?:\/\/[^\s]+$/i.test(source)) {
       const link = addText(sourceLine, "a", source);
       link.href = source;
@@ -9025,17 +9003,14 @@ function mountImageUpload(host, destination = null, initialFile = null) {
     }
     groups.get(item.group).append(new Option(item.name, item.name));
   }
-  const termsLink = addText(fields, "a", "");
-  termsLink.target = "_blank";
-  termsLink.rel = "noopener";
-  termsLink.className = "upload-license-link";
-  function showLicense() {
-    const item = licenseMenu.value && imageLicense(licenseMenu.value);
-    termsLink.href = routeFor(item?.title || imageLicenseIndex);
-    termsLink.textContent = item ? item.name + " · " + item.label + " 보기" : "이미지 라이선스 전체 보기";
-  }
-  licenseMenu.addEventListener("change", showLicense);
-  showLicense();
+  const licensePreview = addText(fields, "div", "");
+  licensePreview.className = "upload-license-preview";
+  licensePreview.hidden = true;
+  licenseMenu.addEventListener("change", () => {
+    licensePreview.hidden = !licenseMenu.value;
+    licensePreview.replaceChildren();
+    if (licenseMenu.value) licensePreview.insertAdjacentHTML("beforeend", fileLicenseNotice(licenseMenu.value));
+  });
   menu("category", "분류", ["사진", "그림", "지도", "도표", "로고", "아이콘", "스크린샷", "기타"]);
   control("summary", "요약", "input", 200, "업로드에 대한 간단한 설명 (선택)");
   const policy = addText(fields, "p", "올릴 권한이 있는 파일만 선택하세요. ");
