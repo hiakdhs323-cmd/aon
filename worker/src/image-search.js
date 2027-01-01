@@ -1,9 +1,16 @@
+import { extractNamuCategoryNames } from "./category-source.js";
+import { parseFileSource } from "./file-source.js";
+
 // Public metadata belongs to the image ID, not to a file's changeable name.
 // Existing uploads need no backfill. Do not expose owner or data_base64 here.
 const limits = {source:2000, license:100, category:120, summary:200};
 const labels = {source:"출처", license:"라이선스", category:"분류", summary:"설명"};
 const fields = Object.keys(limits);
 const metadata = fields.map(key => `COALESCE(m.${key}, '') AS ${key}`).join(", ");
+// Once a description is saved, search its current text. The upload summary
+// still belongs to the file, even if the other original fields were removed.
+const searchMetadata = fields.map(key => key === "summary" ? "COALESCE(m.summary, '') AS summary" :
+  `CASE WHEN p.content <> '' THEN '' ELSE COALESCE(m.${key}, '') END AS ${key}`).join(", ");
 const fromImages = "FROM images LEFT JOIN image_metadata m ON m.image_id = images.id";
 
 export function uploadMetadata(form) {
@@ -72,7 +79,7 @@ export async function searchWiki(db, {
     FROM pages WHERE ${filters.join(" AND ")}` + (includeFiles ? `
     UNION ALL
     SELECT p.title, l.id, l.filename, COALESCE(p.updated_at, l.uploaded),
-      ${bodies ? "COALESCE(content, '')" : "''"}, ${metadata}
+      ${bodies ? "COALESCE(content, '')" : "''"}, ${searchMetadata}
     FROM (SELECT * FROM library WHERE ${visibility.sql}) l
     LEFT JOIN pages p ON p.title = l.title
     LEFT JOIN image_metadata m ON m.image_id = l.id` : "");
@@ -82,6 +89,7 @@ export async function searchWiki(db, {
     if (names && includeFiles) parts.push(`(c.image_id IS NOT NULL AND EXISTS
       (SELECT 1 FROM visible_aliases a WHERE a.image_id = c.image_id AND ${like("a.alias")}))`);
     if (bodies && !folded) parts.push(like("c.body"));
+    if (bodies && folded && includeFiles) parts.push(`(c.image_id IS NOT NULL AND ${like("c.body")})`);
     if (bodies && includeFiles) parts.push(...fields.map(like));
     return "(" + parts.join(" OR ") + ")";
   };
@@ -128,8 +136,8 @@ export async function searchWiki(db, {
     ),
     selected AS (SELECT * FROM ranked WHERE pos - (${window}) BETWEEN 1 AND ?)
     SELECT totals.*, s.pos, s.score, p.title, p.created_at, p.updated_at,
-      ${bodies || snippets ? "p.content," : ""}
-      i.id, i.filename, i.content_type, i.created_at AS uploaded, ${metadata},
+      ${bodies || snippets ? "p.content" : "CASE WHEN s.image_id IS NOT NULL THEN p.content END AS content"},
+      i.id, i.filename, i.content_type, i.created_at AS uploaded, ${searchMetadata},
       (SELECT GROUP_CONCAT(alias, ' · ') FROM visible_aliases WHERE image_id = i.id) AS aliases
     FROM totals LEFT JOIN selected s ON 1
       LEFT JOIN pages p ON p.title = s.title
@@ -137,8 +145,17 @@ export async function searchWiki(db, {
       LEFT JOIN image_metadata m ON m.image_id = i.id
     ORDER BY s.pos`).bind(...args).all();
   const {page_total, file_total, prior_files} = results[0];
+  const rows = results.filter(row => row.pos != null);
+  for (const row of rows) {
+    if (row.id == null || !row.content) continue;
+    const {body, source, license} = parseFileSource(row.content);
+    row.source = source;
+    row.license = license;
+    row.category = (extractNamuCategoryNames(body)[0] || "").replace(/^파일\//, "");
+    if (scope !== "raw") row.content = body;
+  }
   return {
-    rows:results.filter(row => row.pos != null),
+    rows,
     pageTotal:page_total, fileTotal:file_total,
     fileOffset:numbered ? prior_files : fileOffset
   };

@@ -1,5 +1,6 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { extractNamuCategoryNames, isNamuRedirect } from "./category-source.js";
+import { parseFileSource } from "./file-source.js";
 import { prepareTableColors } from "./table-colors.js";
 import { renderPictures, imageFileHash } from "./picture-article.js";
 import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
@@ -1003,7 +1004,8 @@ async function addUploadCategories(env, rows, category = "") {
   await ensureImageSchema(env);
   const {results} = await env.DB.prepare(`SELECT '파일:' || i.filename AS title,
     i.created_at AS updated_at, m.category FROM image_metadata m
-    JOIN images i ON i.id = m.image_id WHERE m.category <> ''`).all();
+    JOIN images i ON i.id = m.image_id WHERE m.category <> ''
+      AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.title = '파일:' || i.filename AND p.content <> '')`).all();
   if (!results.length) return;
   const byTitle = new Map(rows.map(page => [page.title, page]));
   for (const file of results) {
@@ -1446,12 +1448,13 @@ function invalidateNamuServerIndexes() {
   namuRenderCache.clear();
   clearNamuPageResponseCache();
 }
-function mergeNamuRenderMetadata(metadata, source) {
+function mergeNamuRenderMetadata(metadata, source, fileDetails) {
   const value = metadata && typeof metadata === "object" ? { ...metadata } : {};
   // Categories belong to the page being rendered. Parser metadata can include
   // categories encountered inside transcluded [include] documents, so derive
   // this field exclusively from the original page source.
   value.categories = extractNamuCategoryNames(source);
+  if (fileDetails) value.fileDetails = fileDetails;
   return value;
 }
 function parseTableColorRgb(value) {
@@ -1617,9 +1620,20 @@ async function buildAonClientRenderPayload(env, title, source, linkColors = {}) 
   };
 }
 
+// Upload metadata is immutable. File fields come from the selected revision
+// (including an unsaved preview), never from the latest page or render cache.
+// The empty description of the upload and r1 restores uses the upload itself.
+function readingSource(content, image) {
+  if (!image || !content) return {body:content};
+  const {body, license, source} = parseFileSource(content);
+  return {body, fileDetails:{license, source}};
+}
+
 // Readers, edit previews and historical revisions use the same parsing path
 // and the original source for categories, even when includes are expanded.
-async function renderApiDocument(env, title, content, linkColors) {
+async function renderApiDocument(env, title, rawContent, linkColors) {
+  const image = rawContent && title.startsWith("파일:") && await documentImage(env, title, true);
+  const {body:content, fileDetails} = readingSource(rawContent, image);
   let rendered = {};
   let clientRender = null;
   if (content.length > 6000 || title === "아온") {
@@ -1634,7 +1648,7 @@ async function renderApiDocument(env, title, content, linkColors) {
   }
   return {
     html: rendered.html || "",
-    metadata: mergeNamuRenderMetadata(rendered.metadata, content),
+    metadata: mergeNamuRenderMetadata(rendered.metadata, content, fileDetails),
     imageMap: rendered.imageMap || {},
     clientRender,
     engine: clientRender ? "namumark-client" : "namumark-worker"
@@ -2070,6 +2084,12 @@ async function documentImage(env, title, hasDescription = false) {
   if (category && (await categoryReader(env))(category)) image.categoryTitle = category;
   return image;
 }
+async function canMoveFileTitle(env, user, title) {
+  if (title !== cleanTitle(title)) return false;
+  const access = await relatedPageAccess(env, title);
+  return access.canRead && access.allowed("move") && !await checkPageEditPermission(env, user, title);
+}
+
 async function viewerDocument(request, env, title, data) {
   const image = await documentImage(env, data.page?.title || title, Boolean(data.page));
   if (image) data = {...data, image};
@@ -2245,7 +2265,8 @@ async function renderFullWikiDocument(request, env, title) {
   }
   const deleted = !found && await wasPageDeleted(env, actualTitle);
   const linkColors = found ? await getPageLinkColors(env, actualTitle) : {};
-  const sourceText = found ? String(page.content || "") : "";
+  const {body:sourceText, fileDetails} = readingSource(found ? String(page.content || "") : "", image);
+  const fileInfo = fileDetails || image;
   let rendered = { html: "", metadata: {} };
   let clientRenderPending = false;
   if (storedPage) {
@@ -2282,7 +2303,7 @@ async function renderFullWikiDocument(request, env, title) {
     ? buildWikiTextFallbackHtml(sourcePreviewText)
     : "";
   const description = found
-    ? (renderedPreviewText || sourcePreviewText || image?.summary || image?.source || actualTitle + " 문서").replace(/\s+/g, " ").slice(0, 240)
+    ? (renderedPreviewText || sourcePreviewText || fileInfo?.source || image?.summary || actualTitle + " 문서").replace(/\s+/g, " ").slice(0, 240)
     : missingMessage;
   const siteUrl = new URL(request.url).origin + "/";
   const canonicalUrl = new URL(request.url).origin + "/w/" + encodeURIComponent(actualTitle);
@@ -2305,7 +2326,7 @@ async function renderFullWikiDocument(request, env, title) {
     ...stars,
     updatedAt: found ? page.updated_at : "",
     content: found ? String(page.content || "") : "",
-    metadata: found ? mergeNamuRenderMetadata(rendered.metadata, page.content || "") : { categories: [], backlinks: [] },
+    metadata: found ? mergeNamuRenderMetadata(rendered.metadata, sourceText, fileDetails) : { categories: [], backlinks: [] },
     protection: { level: protection?.level || "none", reason: protection?.reason || "" },
     official: Boolean(official),
     canEdit: found ? !ssrEditDenied : false,
@@ -2320,7 +2341,9 @@ async function renderFullWikiDocument(request, env, title) {
   const indexable = found && (!env.acl || (env.acl.publicRead(title) && env.acl.publicRead(actualTitle)));
   const pictureUrl = image ? new URL("/media/" + encodeURIComponent(image.key), request.url).href : "";
   const filePreview = image ? '<a class="media-full-image" href="' + escapeHtml(pictureUrl) +
-    '"><img src="' + escapeHtml(pictureUrl) + '" alt="' + escapeHtml(actualTitle) + '" style="max-width:100%"></a>' : "";
+    '"><img src="' + escapeHtml(pictureUrl) + '" alt="' + escapeHtml(actualTitle) + '" style="max-width:100%"></a>' +
+    (fileInfo.license ? '<aside class="media-license"><strong>라이선스　' + escapeHtml(fileInfo.license) + '</strong></aside>' : "") +
+    (fileInfo.source ? '<p class="media-source"><strong>출처 및 설명</strong>　' + escapeHtml(fileInfo.source) + '</p>' : "") : "";
   const pageSeoTags = [
     ...(pictureUrl ? ['<meta property="og:image" content="' + escapeHtml(pictureUrl) + '">'] : []),
     '<meta name="description" content="' + escapeHtml(description) + '">',
@@ -3779,6 +3802,14 @@ export default {
         const deleted = !page && await wasPageDeleted(env, title);
         const data = await viewerDocument(request, env, title, {page, deleted});
         if (data.image && url.searchParams.get("revision") === "1") {
+          // This is a viewer-specific hint, never part of shared /render caches.
+          // The actual rename rechecks the owner and both titles in PATCH /file.
+          const user = await currentUser(request, env);
+          const sourceTitle = "파일:" + data.image.filename;
+          data.canRenameImage = Boolean(user && (user.isAdmin ||
+            await env.DB.prepare("SELECT 1 FROM images WHERE id = ? AND owner = ? COLLATE BINARY")
+              .bind(data.image.key, user.username).first()) &&
+            await canMoveFileTitle(env, user, sourceTitle) && !await activeBlock(request, env, user));
           if (data.page?.revisionNumber) data.page.revisionNumber++;
           else if (!page) {
             // Moves can precede the very first description edit.
@@ -4295,9 +4326,7 @@ export default {
           // with only subscriptions or a discussion and no description yet.
           for (const title of ["파일:" + image.filename, "파일:" + newFilename]) {
             if (title !== cleanTitle(title)) return response({error:"파일 문서 이름을 확인하세요."}, 400, cors);
-            const access = await relatedPageAccess(env, title);
-            const denied = await checkPageEditPermission(env, user, title);
-            if (denied || !access.canRead || !access.allowed("move")) {
+            if (!await canMoveFileTitle(env, user, title)) {
               return response({error:"파일 문서를 편집하고 이동할 권한이 있어야 파일 이름을 변경할 수 있습니다."}, 403, cors);
             }
           }

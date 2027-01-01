@@ -5215,7 +5215,7 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
 }
 
 /* File documents and image results share the same media URLs. */
-#document-view #file-panel {
+:is(#document-view #file-panel, #editor-preview-pane #editor-file-panel, .revision-render-pane .media-detail) {
   min-width: 0;
   & :is(.media-actions,.media-markup) {
     display: flex; align-items: stretch; min-width: 0;
@@ -5270,6 +5270,9 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
     border-radius: 5px 0 0 5px; color: var(--wiki-ink); font: .9rem/1.5 monospace;
   }
 }
+#editor-view[data-file-edit] .editor-main-field:has(#editor-workspace[data-mode=preview]) .editor-markup-toolbar { display: none !important; }
+#editor-view #editor-file-panel .media-full-image img { max-height: 48vh; }
+#record-body .revision-render-pane .media-detail .media-full-image img { max-height: 240px; }
 #search-view #search-only-images { color: var(--wiki-link); margin-left: 12px; white-space: nowrap; }
 #search-view .search-result-row .search-file-preview {
   flex: none; width: 104px; height: 86px; border-radius: 4px;
@@ -5297,7 +5300,7 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   & img { display: block; max-width: 100%; width: 100%; height: 30px; object-fit: contain; }
 }
 @media(max-width: 640px) {
-  #document-view #file-panel {
+  :is(#document-view #file-panel, #editor-preview-pane #editor-file-panel, .revision-render-pane .media-detail) {
     & .media-actions a { padding: 7px; font-size: .875rem; }
     & .media-license > span { width: 64px; height: 64px; font-size: 3.25rem; margin-inline: 10px 0; }
     & .media-markup input { font-size: 1rem; }

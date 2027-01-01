@@ -1,6 +1,7 @@
 import { mountProfile, updateAvatar } from "./src/profile.js";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { prepareTableColors } from "./worker/src/table-colors.js";
+import { initialFileSource } from "./worker/src/file-source.js";
 import { renderPictures } from "./worker/src/picture-article.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
 import { FRONT_PAGE, wikiShortcuts } from "./worker/src/front-page.js";
@@ -589,6 +590,7 @@ function setWorkspace(name, currentNav = null) {
   if (name && name !== "member") currentRevisionId = null;
   if (name !== "editor" && name !== "member" && !$("editor-view").hidden) {
     clearTimeout(editorPreviewTimer);
+    $("editor-file-panel")?.remove();
     const preview = $("editor-preview");
     serverRenderVersions.set(preview, (serverRenderVersions.get(preview) || 0) + 1);
     preview.removeAttribute("aria-busy");
@@ -4570,7 +4572,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   const renderMetadata = await renderNamuMarkup(currentContent, article, data.page.title || title, data, () => requestId === pageNavigationSequence);
   if(requestId!==pageNavigationSequence || !renderMetadata)return;
   renderDocumentMetadata(article, renderMetadata, data.page.title || title, data.page.content || null);
-  if (data.image) renderFilePanel(data.image);
+  if (data.image) renderFilePanel(data.image, renderMetadata.fileDetails);
   requestAnimationFrame(()=>{
    if(requestId!==pageNavigationSequence)return;
    if(anchor)scrollToAnchor(anchor);
@@ -5316,7 +5318,9 @@ $("delete-page").onclick=async()=>{
  const fromEditor = !$("editor-view").hidden;
  const title = fromEditor ? editorOriginalTitle : currentTitle;
  if (!canDeleteDocument(title) || (fromEditor ? editorIsNew || editorRequestMode : $("delete-page").hidden)) return;
- const reason = window.prompt("‘"+title+"’ 문서를 삭제할까요? 문서 역사와 이전 판은 남습니다." +
+ const deletingDescription = title.startsWith("파일:") && (fromEditor ? editorImage : $("file-panel"));
+ const reason = window.prompt((deletingDescription ? "‘"+title+"’의 설명을 삭제할까요? 원본 이미지와 업로드 정보, 이전 판은 남습니다." :
+   "‘"+title+"’ 문서를 삭제할까요? 문서 역사와 이전 판은 남습니다.") +
    (fromEditor ? "\n저장하지 않은 편집 내용은 사라집니다." : "") +
    "\n삭제 사유 (선택, 최대 200자) · 문서 역사에 공개됩니다.", "");
  if (reason === null) return;
@@ -5347,6 +5351,7 @@ let editorOriginalSource = "";
 let editorReturnTitle = "";
 let editorIsNew = false;
 let creatingFileDescription = false;
+let editorImage = null;
 let editorDraftTimer = 0;
 let editorSavePending = false;
 const EDITOR_CONSENT_REQUIRED = "저장하려면 CC0 기여 조건에 동의해 주세요.";
@@ -5366,9 +5371,14 @@ function syncEditorIdentity() {
     contributionBlocked ? "차단 중에는 삭제할 수 없습니다." :
     deleteButton.disabled ? "편집 권한이 있어야 삭제할 수 있습니다." : "문서 삭제";
   $("editor-title").readOnly = isHome || license || editorRequestMode || (!editorIsNew && (anonymousEditing || documentRights.canMove === false));
-  $("editor-move-action").disabled = editorIsNew || $("editor-title").readOnly;
+  const mayRename = editorImage?.canRename && !editorRequestMode && !anonymousEditing && !contributionBlocked;
+  $("editor-move-action").disabled = editorIsNew || (!mayRename && $("editor-title").readOnly);
   $("editor-move-action").title = license ? "라이선스는 이동할 수 없습니다." : isHome ? "대문은 이동할 수 없습니다." :
     editorRequestMode ? "편집 요청으로 문서를 이동할 수 없습니다." : anonymousEditing ? "로그인 후 이동할 수 있습니다." : "문서 이동";
+  if (editorImage && !editorRequestMode) {
+    $("editor-move-action").title = mayRename ? "파일 이름 변경" : "파일 이름을 변경할 권한이 없습니다.";
+    deleteButton.title = creatingFileDescription ? "아직 삭제할 파일 설명이 없습니다." : "파일 설명 삭제";
+  }
   editorMenu.hidden = editorIsNew;
   const stale = editorProposal && editorProposal.base_updated_at !== editorBaseUpdatedAt;
   $("editor-request-notice").hidden = !editorRequestMode || (!requestRedirected && !stale);
@@ -5434,6 +5444,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   const navigationId = ++pageNavigationSequence;
   editorOriginalTitle = String(title || "");
   creatingFileDescription = false;
+  editorImage = null;
   let revisionNumber = null;
   // Refresh the source even when arriving from server-rendered or deferred markup.
   if (editorOriginalTitle) {
@@ -5441,6 +5452,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
       const latest = await api("/api/page?title=" + encodeURIComponent(editorOriginalTitle) + "&revision=1");
       if (navigationId !== pageNavigationSequence) return;
       if (!latest.page && latest.canCreate === false) return showNoPermission(title, true);
+      if (latest.image) editorImage = {...latest.image, canRename:latest.canRenameImage === true};
       if (latest.image && !latest.page) {
         editorOriginalTitle = currentTitle = "파일:" + latest.image.filename;
         documentRights = {canMove:false, canDelete:false, canRequest:false, virtualImage:true};
@@ -5520,16 +5532,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   $("home").classList.remove("active");
   $("new").classList.add("active");
   if (editorIsNew) $("editor-heading").textContent = editingLicensePage ? "라이선스 작성" : "새 문서 작성";
-  else {
-    const link = workspaceDocumentLink(editorOriginalTitle);
-    const colon = editorOriginalTitle.indexOf(":");
-    if (colon > 0) {
-      link.replaceChildren();
-      addText(link, "span", editorOriginalTitle.slice(0, colon)).className = "request-namespace";
-      link.append(editorOriginalTitle.slice(colon));
-    }
-    $("editor-heading").replaceChildren(link);
-  }
+  else setEditorDocumentHeading();
   $("editor-breadcrumb").textContent = editorRequestMode ? "(편집 요청)" : revisionNumber ? "(r" + revisionNumber + " 편집)" : "(편집)";
   $("editor-breadcrumb").hidden = editorIsNew;
   $("editor-publish-title").textContent = editorRequestMode ? "편집 요청" : editorIsNew ? "문서 등록" : "변경 사항 저장";
@@ -5547,7 +5550,10 @@ async function editPage(title = currentTitle, content = currentContent, options 
   syncEditorIdentity();
   // Keep the fetched revision as the comparison baseline, even when a draft is restored.
   editorOriginalSource = String(content || "").replace(/\r\n?/g, "\n");
-  let editorText = editorProposal?.proposed_content ?? editorOriginalSource;
+  // Keep the original source as the diff baseline. Opening an edit or
+  // cancelling it must not create a page or change the upload revision.
+  const starter = editorImage && !editorOriginalSource ? initialFileSource(editorImage) : editorOriginalSource;
+  let editorText = editorProposal?.proposed_content ?? starter;
   try {
     const draft = JSON.parse(sessionStorage.getItem("aonwiki-draft") || "null");
     const draftHasChanges = draft && draft.originalTitle === editorOriginalTitle &&
@@ -5578,7 +5584,9 @@ async function editPage(title = currentTitle, content = currentContent, options 
   // setEditorMode below paints the complete source once the editor is visible.
   $("editor-counter").textContent = editorText.length.toLocaleString("ko-KR") + " / 200,000자";
   $("editor-summary").value = editorProposal?.summary || "";
-  $("editor-status").textContent = creatingFileDescription ? "이미지는 본문 위에 자동으로 표시됩니다. 설명과 분류를 입력하세요." : "";
+  $("editor-status").textContent = "";
+  $("editor-file-panel")?.remove();
+  $("editor-view").toggleAttribute("data-file-edit", Boolean(editorImage));
   $("editor-preview").replaceChildren();
   $("editor-comparison").replaceChildren();
   setEditorMode("write", { render: false });
@@ -5619,7 +5627,43 @@ $("editor-cancel").addEventListener("click", cancelEditor);
 $("editor-backlinks-action").onclick = () => {
   if (!editorIsNew) loadBacklinks(editorOriginalTitle, true);
 };
+function setEditorDocumentHeading() {
+  const link = workspaceDocumentLink(editorOriginalTitle);
+  const colon = editorOriginalTitle.indexOf(":");
+  if (colon > 0) {
+    link.replaceChildren();
+    addText(link, "span", editorOriginalTitle.slice(0, colon)).className = "request-namespace";
+    link.append(editorOriginalTitle.slice(colon));
+  }
+  $("editor-heading").replaceChildren(link);
+}
 $("editor-move-action").onclick = () => {
+  if ($("editor-move-action").disabled) return;
+  if (editorImage) {
+    if (!editorImage.canRename || editorRequestMode) return;
+    const file = editorImage, sequence = pageNavigationSequence;
+    return renameFile(file.key, file.filename, async result => {
+      if (sequence !== pageNavigationSequence || file !== editorImage || $("editor-view").hidden) return;
+      // Renaming and saving a description are separate actions. Preserve
+      // the in-progress text, caret and summary even when the title changes.
+      file.filename = result.filename;
+      currentTitle = editorOriginalTitle = editorReturnTitle = "파일:" + result.filename;
+      $("editor-title").value = currentTitle;
+      setEditorDocumentHeading();
+      document.title = currentTitle + " (편집) - AonWiki";
+      history.replaceState(null, "", routeFor(currentTitle) + "#/edit");
+      clearTimeout(editorDraftTimer);
+      editorDraftTimer = 0;
+      saveEditorDraft();
+      if (!$("editor-preview-pane").hidden) renderEditorPreview();
+      $("editor-breadcrumb").textContent = "(편집)";
+      try {
+        const latest = await api("/api/page?" + new URLSearchParams({title:currentTitle, revision:1}));
+        const number = latest.page?.revisionNumber || latest.revisionNumber;
+        if (sequence === pageNavigationSequence && number) $("editor-breadcrumb").textContent = "(r" + number + " 편집)";
+      } catch { /* The rename is committed even if the label could not be refreshed. */ }
+    });
+  }
   const titleField = $("editor-title");
   if (!titleField || titleField.readOnly) return;
   const titleFieldRow=titleField.closest(".editor-title-field");
@@ -5669,6 +5713,7 @@ function setEditorMode(mode, { render = true } = {}) {
     serverRenderVersions.set(preview, (serverRenderVersions.get(preview) || 0) + 1);
     preview.removeAttribute("aria-busy");
     preview.replaceChildren();
+    $("editor-file-panel")?.remove();
     $("editor-preview-categories").hidden = true;
   }
   workspace.dataset.mode = nextMode;
@@ -5713,6 +5758,7 @@ async function renderEditorPreview() {
   $("editor-preview-title").textContent = title;
   $("editor-preview-title").hidden = !editorIsNew && title === editorOriginalTitle;
   $("editor-preview-categories").hidden = true;
+  $("editor-file-panel")?.remove();
   if (status) status.textContent = "미리보기를 불러오는 중…";
   try {
     const current = () => !$("editor-preview-pane").hidden && source === $("editor-content").value &&
@@ -5720,7 +5766,8 @@ async function renderEditorPreview() {
     const metadata = await renderNamuMarkup(source, preview, title, null, current);
     if (!metadata || !current()) return;
     renderDocumentMetadata(preview, metadata, title, $("editor-content").value);
-    if (status) status.textContent = source.trim() ? "" : "작성한 내용이 없습니다.";
+    if (editorImage) renderFilePanel(editorImage, metadata.fileDetails, preview);
+    if (status) status.textContent = editorImage || source.trim() ? "" : "작성한 내용이 없습니다.";
   } catch (error) {
     if (status) status.textContent = "미리보기를 불러오지 못했습니다: " + String(error?.message || error);
     console.warn("Worker SSR preview failed", error);
@@ -6829,14 +6876,21 @@ function fileKind(type) {
 function fileLicenseText(image) {
   return image.license ? "등록된 라이선스는 " + image.license + "입니다." : "이 파일에는 라이선스가 등록되지 않았습니다.";
 }
-function renderFilePanel(image) {
+function renderFilePanel(image, details = null, target = $("article")) {
+  const editing = target === $("editor-preview");
+  const reading = target === $("article");
+  // Only the upload (or a restore to that state) uses upload-time fields.
+  // An empty field in authored markup is an intentional removal.
+  if (details) image = {...image, categoryTitle:"", license:details.license, source:details.source};
   const label = "파일:" + image.filename;
   const url = aonWikiMediaUrl(image.key);
   const article = document.createElement("section");
-  article.id = "file-panel";
+  if (reading) article.id = "file-panel";
+  else if (editing) article.id = "editor-file-panel";
   article.className = "media-detail";
   article.setAttribute("aria-label", "파일 정보");
-  const host = $("wiki-categories");
+  const host = reading ? $("wiki-categories") : editing ? $("editor-preview-categories")
+    : target.parentElement.querySelector(".revision-categories");
   let category = host.querySelector(".wiki-categories");
   if (!category) {
     host.hidden = false;
@@ -6862,6 +6916,7 @@ function renderFilePanel(image) {
   preview.alt = label;
   preview.decoding = "async";
   preview.onerror = () => { picture.textContent = "미리보기를 불러오지 못했습니다. 원본 보기"; };
+  preview.src = url;
   picture.append(preview);
   article.append(picture);
   const license = document.createElement("aside");
@@ -6873,17 +6928,33 @@ function renderFilePanel(image) {
     ? "이 파일을 사용할 때는 원본 출처와 라이선스에서 정한 이용 조건을 확인해 주세요."
     : "이 파일을 다시 사용하려면 원본 출처와 이용 조건을 확인해 주세요. 아온위키 문서의 이용 조건은 이미지와 다를 수 있습니다.");
   article.append(license);
-  const sourceLine = addText(article, "p", "");
-  sourceLine.className = "media-source";
-  addText(sourceLine, "strong", "출처 및 설명");
-  sourceLine.append("　");
-  const source = image.source || "미등록";
-  if (/^https?:\/\/[^\s]+$/i.test(source)) {
-    const link = addText(sourceLine, "a", source);
-    link.href = source;
-    link.rel = "noopener noreferrer nofollow ugc";
-    link.target = "_blank";
-  } else sourceLine.append(source);
+  if (image.source || !details) {
+    const sourceLine = addText(article, "p", "");
+    sourceLine.className = "media-source";
+    addText(sourceLine, "strong", "출처 및 설명");
+    sourceLine.append("　");
+    const source = image.source || "미등록";
+    if (/^https?:\/\/[^\s]+$/i.test(source)) {
+      const link = addText(sourceLine, "a", source);
+      link.href = source;
+      link.rel = "noopener noreferrer nofollow ugc";
+      link.target = "_blank";
+    } else sourceLine.append(source);
+  }
+  if (!reading) {
+    if (editing) $("editor-file-panel")?.remove();
+    if (!editing) {
+      picture.classList.add("revision-picture");
+      const revision = target.parentElement.querySelector("h3 a");
+      if (revision) {
+        picture.href = revision.href;
+        picture.removeAttribute("target");
+        picture.setAttribute("aria-label", revision.textContent + " 보기");
+      }
+    }
+    target.before(article);
+    return;
+  }
   if (image.summary) addText(article, "p", "업로드 요약　" + image.summary).className = "media-source";
   const more = document.createElement("details");
   more.className = "media-extra";
@@ -6897,7 +6968,6 @@ function renderFilePanel(image) {
       addText(facts, "span", preview.naturalWidth + " × " + preview.naturalHeight + " px");
     }
   };
-  preview.src = url;
   const controls = document.createElement("div");
   controls.className = "media-actions";
   const original = addText(controls, "a", "원본 보기");
@@ -6930,7 +7000,7 @@ function renderFilePanel(image) {
   }, "copy");
   markup.append(syntax,copy);
   article.append(more);
-  $("article").before(article);
+  target.before(article);
 }
 
 function searchImage(row, id, title, openFile, name = id) {
@@ -8150,12 +8220,13 @@ async function renderRevisionPage(revision, requestId) {
   });
   if (historyCanRestore) menuAction("이 리비전으로 되돌리기", "rotate-ccw", () => restoreRevision(id));
   const article = $("article");
+  let metadata;
   if (!revision.image || content) {
     addText(article, "p", "문서를 불러오는 중…").setAttribute("role", "status");
-    const metadata = await renderNamuMarkup(content, article, title, null, current);
+    metadata = await renderNamuMarkup(content, article, title, null, current);
     if (current() && metadata) renderDocumentMetadata(article, metadata, title, content);
   }
-  if (current() && revision.image) renderFilePanel(revision.image);
+  if (current() && revision.image) renderFilePanel(revision.image, metadata?.fileDetails);
 }
 // A file's binary and upload information are separate from its editable text.
 function emptyFileSource(host, revision) {
@@ -8372,20 +8443,13 @@ async function displayRevisions(ids, mode) {
         pane.append(heading, categories, article);
         rendered.append(pane);
         if (revision.is_deleted) return addText(article, "p", revision.acl_change ? "삭제된 문서의 ACL을 변경한 판입니다." : "문서가 삭제된 판입니다.");
-        if (revision.image) {
-          const original = addText(pane, "a", "");
-          original.href = heading.querySelector("a").href;
-          original.className = "revision-picture";
-          const image = document.createElement("img");
-          image.src = aonWikiMediaUrl(revision.image.key);
-          image.alt = revision.title + " " + revisionLabel(revision);
-          original.append(image);
-          pane.insertBefore(original, article);
-          if (!revision.content) return;
+        let metadata;
+        if (!revision.image || revision.content) {
+          addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
+          metadata = await renderNamuMarkup(revision.content, article, revision.title);
+          if (metadata) renderDocumentMetadata(article, metadata, revision.title, revision.content);
         }
-        addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
-        const metadata = await renderNamuMarkup(revision.content, article, revision.title);
-        if (metadata) renderDocumentMetadata(article, metadata, revision.title, revision.content);
+        if (revision.image) renderFilePanel(revision.image, metadata?.fileDetails, article);
       });
       // The renderer displays failures inside each pane, leaving the other version and source accessible.
       return Promise.allSettled(tasks);
@@ -8452,6 +8516,22 @@ $("document-move").onclick = async () => {
   if (title === editorOriginalTitle && !$("editor-view").hidden) $("editor-move-action").click();
 };
 $("backlinks-tab").onclick=()=>loadBacklinks(currentTitle,true);
+function renameFile(id, filename, onRenamed) {
+  const base = filename.replace(/\.[^.]+$/, "");
+  showDialog("파일 이름 변경", [{id:"rename-file-name", label:"새 파일 이름", value:base}], async () => {
+    const name = $("rename-file-name").value.trim();
+    if (!name) throw Error("파일 이름을 입력하세요.");
+    if (name === base || name === filename) return $("dialog").close();
+    const save = $("save");
+    save.disabled = true;
+    try {
+      const result = await api("/api/file", {method:"PATCH", body:JSON.stringify({id,filename:name})});
+      invalidateNamuDatabaseCache();
+      $("dialog").close();
+      await onRenamed(result);
+    } finally { save.disabled = false; }
+  }, "변경");
+}
 async function openFileManager(push = true) {
  const {body, status, requestId} = openRecordView("파일 관리", "#/files", push);
  try{
@@ -8474,16 +8554,7 @@ async function openFileManager(push = true) {
    if(data.isAdmin&&file.owner)addText(info,"small","업로더: "+file.owner);
    const actions=document.createElement("div");actions.className="file-manager-actions";
    const rename=document.createElement("button");rename.type="button";rename.className="button";setAonIconLabel(rename,"pencil-line","이름 변경");
-   rename.onclick=()=>{
-    const base=file.filename.replace(/\.[^.]+$/,"");
-    showDialog("파일 이름 변경",[{id:"rename-file-name",label:"새 파일 이름",value:base}],async()=>{
-     const newName=$("rename-file-name").value.trim();
-     if(!newName)throw Error("파일 이름을 입력하세요.");
-     await api("/api/file",{method:"PATCH",body:JSON.stringify({id:file.id,filename:newName})});
-     invalidateNamuDatabaseCache();
-     $("dialog").close();await openFileManager(false)
-    },"변경");
-   };
+   rename.onclick=()=>renameFile(file.id, file.filename, () => openFileManager(false));
    const insert=document.createElement("button");insert.type="button";insert.className="button";setAonIconLabel(insert,"copy","문법 복사");
    insert.onclick=async()=>{
     const markup="[[파일:"+file.filename+"|width=500]]";
