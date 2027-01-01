@@ -79,9 +79,9 @@ async function test() {
   const {default: worker} = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
   const env = {DB: {prepare, batch}, ADMIN_TOKEN: "local-admin-only"};
   const admin = {"X-AonWiki-Admin-Token": env.ADMIN_TOKEN};
-  async function api(path, headers = {}, method = "GET", body, expected = 200) {
+  async function api(path, headers = {}, method = "GET", body, expected = 200, signal) {
     const req = new Request("https://wiki.example/api/" + path, {
-      method, body: body && JSON.stringify(body),
+      method, signal, body: body && JSON.stringify(body),
       headers: {"CF-Connecting-IP": "192.0.2.123", "Content-Type": "application/json", "X-AonWiki-Request": "1", ...headers}
     });
     // A guest must pass the regional ACL before a paused discussion can return 409.
@@ -148,10 +148,31 @@ async function test() {
   db.exec("DROP TRIGGER reject_event");
   assert.deepEqual(await api("discussion?id=1"), detail);
 
+  // Passive reads authenticate but never count as user activity.
+  db.exec(`CREATE TRIGGER no_passive_refresh BEFORE UPDATE OF expires_at ON sessions
+    BEGIN SELECT RAISE(ABORT, 'passive update extended session'); END`);
+  await api("discussion?id=1&live=1", writer);
+  await api("discussions?rail=1", writer);
+  await api("recent?rail=1", writer);
+  await api("render?live=1", writer, "POST", {content:"a".repeat(200001)}, 413);
+  assert.ok(detail.liveVersion);
+  const watch = (id, version, signal) => api("discussion?id=" + id + "&watch=" + encodeURIComponent(version),
+    writer, "GET", undefined, 200, signal);
+  const other = new AbortController();
+  const another = watch(2, (await api("discussion?id=2&live=1")).liveVersion, other.signal);
+  const pending = [watch(1, detail.liveVersion), watch(1, detail.liveVersion)];
+  await new Promise(resolve => setImmediate(resolve));
+  db.exec("DROP TRIGGER no_passive_refresh");
+
   const pause = await change("pause", moderator);
+  assert.deepEqual(await Promise.all(pending), [{changed:true}, {changed:true}]);
+  assert.deepEqual(await watch(1, detail.liveVersion), {changed:true}); // Also before subscribing.
+  other.abort();
+  assert.deepEqual(await another, {changed:false});
   assert.equal(pause.status, "paused");
   assert.ok(Number.isSafeInteger(pause.eventId) && pause.eventId > 0);
   const paused = await api("discussion?id=1");
+  assert.notEqual(paused.liveVersion, detail.liveVersion);
   const event = paused.posts.at(-1);
   assert.deepEqual([event.id, event.number, event.status_event, event.author, event.is_admin, event.body],
     [pause.eventId, 8, "pause", "담당자", true, "스레드 상태를 pause로 변경"]);
@@ -231,7 +252,10 @@ async function test() {
   assert.equal(raced.discussion.reply_count, 0);
   assert.deepEqual(raced.posts.map(p => p.status_event), ["pause"]);
   await api("discussions?id=" + own.id, writer, "DELETE", undefined, 403);
+  const deleting = watch(own.id, raced.liveVersion);
+  await new Promise(resolve => setImmediate(resolve));
   await api("discussions?id=" + own.id, admin, "DELETE");
+  assert.deepEqual(await deleting, {changed:true});
   assert.deepEqual(await filtered("paused"), []);
   await api("discussion?id=" + own.id, {}, "GET", undefined, 404);
 
@@ -280,7 +304,9 @@ async function testModeration(api, writer, moderator, member) {
     await thread("rename", {title}, writer, 400);
   }
   await thread("rename", {title:"새 주제"}, member, 403);
+  const originalVersion = (await read()).liveVersion;
   const renamed = await latest(await thread("rename", {title:"새 주제", body:"무시"}), "title", "작성자");
+  assert.notEqual((await read()).liveVersion, originalVersion);
   assert.equal(renamed.body, "스레드 주제를 새 주제로 변경");
   assert.equal((await read()).discussion.body, "초기 본문");
   assert.equal((await thread("rename", {title:"새 주제"})).eventId, null);
@@ -314,7 +340,9 @@ async function testModeration(api, writer, moderator, member) {
   assert.equal(moved.body, "스레드를 다음 문서 문서로 이동");
   assert.equal(await preview("연습장"), undefined);
   assert.equal((await move("다음 문서")).eventId, null);
+  const publicVersion = (await read()).liveVersion;
   restrict("다음 문서");
+  await api("discussion?id=" + id + "&watch=" + publicVersion, writer, "GET", undefined, 403);
   await move("연습장", 403);
   await api("discussion?id=" + id, writer, "GET", undefined, 403);
   db.exec("DELETE FROM wiki_acl WHERE target = '다음 문서'");
@@ -345,9 +373,13 @@ async function testModeration(api, writer, moderator, member) {
   await latest(await moderate(post, "unpin"), "unpin", "담당자");
   assert.equal((await get()).is_pinned, 0);
   await moderate(post, "pin");
+  const beforeHide = (await read()).liveVersion;
   const hide = await latest(await moderate(post, "hide"), "hide", "담당자");
   assert.ok(hide.body.includes("#" + initial.number));
+  assert.deepEqual(await api("discussion?id=" + id + "&watch=" + beforeHide), {changed:true});
+  const afterHide = (await read()).liveVersion;
   assert.equal((await moderate(post, "hide")).eventId, null);
+  assert.equal((await read()).liveVersion, afterHide);
   for (const actor of [{}, member, writer]) {
     const row = await get(actor);
     assert.deepEqual([row.body, row.author, row.is_admin, row.is_hidden, row.is_pinned], ["", "", false, 1, 0]);

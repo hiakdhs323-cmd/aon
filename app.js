@@ -104,7 +104,7 @@ async function api(path,{background=false,...options}={}){
     if (data.code === "READ_DENIED") throw Object.assign(new Error(data.error), {code:data.code});
     if (data.code === "BLOCKED") {
       const expiry = data.expiresAt ? discussionDate(data.expiresAt) + "에 차단이 해제됩니다." : "차단 기간은 무기한입니다.";
-      throw new Error(data.error + " " + expiry);
+      throw Object.assign(new Error(data.error + " " + expiry), {code:data.code, status:res.status});
     }
     const detail=[data.error,data.detail].filter(Boolean).join(" — ");
     throw Object.assign(new Error(detail||("요청 실패 ("+res.status+")")), {status:res.status, otpRequired:data.otpRequired === true});
@@ -585,6 +585,8 @@ function applyWorkspaceTheme(name) {
   document.body.classList.toggle("editor-active", name === "editor");
 }
 function setWorkspace(name, currentNav = null) {
+  activeThreadWatch?.pause();
+  if (name !== "member") activeThreadWatch = null;
   if (!name || name === "directory") $("file-panel")?.remove();
   $("history-toast")?.remove();
   if (name && name !== "member") currentRevisionId = null;
@@ -1587,13 +1589,13 @@ function appendSanitizedServerHtml(target,html){
 }
 const serverRenderVersions = new WeakMap();
 // GET, unsaved edits and saved revisions share the same markup and interaction pipeline.
-async function renderNamuMarkup(source, target, docTitle = currentTitle || "대문", loaded = null, isCurrent = () => true) {
+async function renderNamuMarkup(source, target, docTitle = currentTitle || "대문", loaded = null, isCurrent = () => true, live = false) {
   if (!target || !(target instanceof Element)) throw new TypeError("SSR 대상 요소가 필요합니다.");
   const version = (serverRenderVersions.get(target) || 0) + 1;
   serverRenderVersions.set(target, version);
   target.setAttribute("aria-busy", "true");
   try {
-    const data = loaded || await api("/api/render", {
+    const data = loaded || await api(live ? "/api/render?live=1" : "/api/render", {
       method: "POST",
       body: JSON.stringify({
         title: String(docTitle || "미리보기").slice(0, 120),
@@ -1856,16 +1858,19 @@ function linkDiscussionReferences(box) {
     let start = 0;
     const result = document.createDocumentFragment();
     for (const match of node.data.matchAll(/(?:^|[\s(,[>])#([1-9]\d{0,7})(?![a-zA-Z0-9_])/g)) {
-      const target = thread.querySelector("#post-" + match[1] + " .discussion-post-number");
+      const selector = "#post-" + match[1] + " .discussion-post-number";
+      const target = thread.querySelector(selector);
       if (!target) continue;
       const offset = match.index + match[0].indexOf("#");
       result.append(node.data.slice(start, offset));
       const link = addText(result, "a", "#" + match[1]);
       link.href = target.getAttribute("href");
       link.onclick = event => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || target.closest("[hidden]")) return;
+        // A live edit or moderation action may have replaced the referenced card.
+        const current = thread.querySelector(selector);
+        if (!current || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || current.closest("[hidden]")) return;
         event.preventDefault();
-        target.click();
+        current.click();
       };
       start = offset + link.textContent.length;
     }
@@ -1875,7 +1880,7 @@ function linkDiscussionReferences(box) {
     }
   }
 }
-function discussionText(host,value,className="discussion-body",docTitle="토론"){
+function discussionText(host,value,className="discussion-body",docTitle="토론",live=false){
  const box=document.createElement("div");
  box.className=className+" wiki-content discussion-wiki-content discussion-render-pending";
  box.setAttribute("aria-busy","true");
@@ -1886,7 +1891,7 @@ function discussionText(host,value,className="discussion-body",docTitle="토론"
  box.append(pending);
  host.append(box);
  const source=String(value||"");
- renderNamuMarkup(source,box,docTitle).then(()=>{
+ renderNamuMarkup(source,box,docTitle,null,() => box.isConnected,live).then(()=>{
   linkDiscussionReferences(box);
   box.classList.remove("discussion-render-pending");
  }).catch(error=>{
@@ -2004,7 +2009,7 @@ function discussionSubmit(form, editor, footer, label, title, disabled = false) 
     if (!textarea.value.trim()) return;
     content.textContent = "미리보기 불러오는 중…";
     try {
-      await renderNamuMarkup(textarea.value, content, title, null, () => content.isConnected && !output.hidden);
+      await renderNamuMarkup(textarea.value, content, typeof title === "function" ? title() : title, null, () => content.isConnected && !output.hidden);
       linkDiscussionReferences(content);
     } catch { /* The renderer displays errors in the preview. */ }
   };
@@ -3069,14 +3074,22 @@ function pinnedDiscussionSummary(article, topic, posts) {
     history.replaceState(history.state, "", link.href);
     focusDiscussionPost($("post-" + number));
   };
-  article.append(summary);
+  article.querySelector(".discussion-original").before(summary);
+}
+// Own writes already refresh and link to the result. Do not let an earlier
+// watch response race that navigation. A failed or no-op write resumes here.
+async function writeDiscussion(path, options) {
+  const watcher = activeThreadWatch;
+  watcher?.pause();
+  try { return await api(path, options); }
+  finally { watcher?.resume(); }
 }
 async function reloadThreadChange(topic, requestId, result, fallback = 0) {
   if (requestId !== pageNavigationSequence) return;
-  const draft = $("discussion-reply-form")?.querySelector("textarea:not(:disabled)")?.value;
+  const draft = $("discussion-reply-form")?.querySelector("textarea")?.value;
   const author = loggedInName;
   await loadDiscussionDetail(topic.id, false, fallback, result.eventId);
-  const textarea = $("discussion-reply-form")?.querySelector("textarea:not(:disabled)");
+  const textarea = $("discussion-reply-form")?.querySelector("textarea");
   if (draft && author === loggedInName && textarea && !textarea.value &&
       location.hash.split("?")[0] === "#/discussion/" + topic.id) {
     textarea.value = draft;
@@ -3120,7 +3133,7 @@ function showThreadChange(article, topic, action, requestId) {
     submit.disabled = cancel.disabled = input.disabled = true;
     status.textContent = "변경 중…";
     try {
-      const result = await api("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id, action, [field]:value})});
+      const result = await writeDiscussion("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id, action, [field]:value})});
       if (!result.eventId) { form.remove(); return; }
       await reloadThreadChange(topic, requestId, result);
     } catch (error) {
@@ -3139,7 +3152,7 @@ function addPostModeration(menu, post, number, topic, requestId) {
       if (button.disabled) return;
       button.disabled = true;
       try {
-        const result = await api("/api/discussion/post", {method:"PATCH", body:JSON.stringify({id:post.id, action})});
+        const result = await writeDiscussion("/api/discussion/post", {method:"PATCH", body:JSON.stringify({id:post.id, action})});
         await reloadThreadChange(topic, requestId, result, number);
       } catch (error) {
         button.disabled = false;
@@ -3210,7 +3223,7 @@ function discussionPostHeader(card, post, number, topicId, starter, excerpt = fa
   };
   return menu;
 }
-function talkThreadBar(article, topic, count) {
+function talkThreadBar(article, topic, count, host) {
   const bar = document.createElement("div");
   bar.className = "talk-subhead";
   addText(bar, "h2", topic.title).className = "discussion-topic-heading";
@@ -3244,7 +3257,7 @@ function talkThreadBar(article, topic, count) {
     menu.append(reply);
   }
   bar.append(tools);
-  article.append(bar);
+  host.append(bar);
   return menu;
 }
 function discussionQuote(post, number) {
@@ -3274,7 +3287,16 @@ function discussionQuote(post, number) {
   });
   return quote;
 }
-function buildDiscussionPostCard(post,index,docTitle,topic){
+function threadBody(card, body, title, live, previous) {
+  // Closing a busy thread changes actions, not its markup. Reuse the rendered
+  // body instead of sending a render request for every unchanged comment.
+  const rendered = previous?.querySelector(":scope > .discussion-wiki-content");
+  if (rendered) {
+    rendered.hidden = false;
+    card.append(rendered);
+  } else discussionText(card, body, "discussion-body", title, live);
+}
+function buildDiscussionPostCard(post,index,docTitle,topic,live=false,previous=null){
  if (discussionEventType(post)) return discussionEventCard(post, index + 2, topic.id);
  const requestId=pageNavigationSequence;
  const card=document.createElement("article");card.className="discussion-post-card";
@@ -3298,7 +3320,7 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
    return card;
  }
  if (Number(post.is_pinned)) card.classList.add("talk-pinned");
- discussionText(card,post.body,"discussion-body",docTitle);
+ threadBody(card, post.body, docTitle, live, previous);
  if(topic.status==="open" && topic.canReply !== false)actions.append(discussionQuote(post,index+2));
  if(isWikiAdmin||(loggedInName && loggedInName===post.author && topic.canReply !== false)){
   const edit=document.createElement("button");edit.type="button";edit.className="text-action";
@@ -3311,8 +3333,8 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
    const editorForm=buildDiscussionBodyEditForm({
     heading:"답글 수정",number:index+2,value:post.body,maxLength:6000,rows:5,
     onSave:async nextBody=>{
-     await api("/api/discussion/post",{method:"PATCH",body:JSON.stringify({id:post.id,body:nextBody})});
-     if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,index+2);
+     await writeDiscussion("/api/discussion/post",{method:"PATCH",body:JSON.stringify({id:post.id,body:nextBody})});
+     if(requestId===pageNavigationSequence)await reloadThreadChange(topic,requestId,{},index+2);
     }
    });
    card.append(editorForm);
@@ -3323,8 +3345,8 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
   remove.addEventListener("click",async()=>{
     if(!confirm("이 답글을 삭제할까요?"))return;
     try{
-      await api("/api/discussion/post?id="+post.id,{method:"DELETE"});
-      if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,index+2);
+      await writeDiscussion("/api/discussion/post?id="+post.id,{method:"DELETE"});
+      if(requestId===pageNavigationSequence)await reloadThreadChange(topic,requestId,{},index+2);
     }catch(error){alert(error.message)}
   });
   actions.append(edit,remove);
@@ -3332,6 +3354,103 @@ function buildDiscussionPostCard(post,index,docTitle,topic){
  for (const control of actions.children) control.setAttribute("role", "menuitem");
  return card;
 }
+// Reuse the initial snapshot's revision so a write between reading and
+// subscribing also wakes this tab. Only the regular, ACL-checked read has text.
+async function readDiscussion(id, requestId, signal) {
+  const path = "/api/discussion?id=" + id + (signal ? "&live=1" : "");
+  const options = signal ? {background:true, signal} : {};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const data = await api(path, options);
+    const posts = data.posts;
+    let next = data.nextOffset;
+    while (next != null) {
+      if (requestId !== pageNavigationSequence || signal?.aborted) return;
+      if (!Number.isSafeInteger(next) || next <= 0 || next !== posts.length) throw new Error("댓글 순서를 확인할 수 없습니다.");
+      const chunk = await api(path + "&offset=" + next, options);
+      if (chunk.liveVersion !== data.liveVersion || chunk.discussion.updated_at !== data.discussion.updated_at) break;
+      if (!chunk.posts?.length) throw new Error("댓글 순서를 확인할 수 없습니다.");
+      posts.push(...chunk.posts);
+      next = chunk.nextOffset;
+    }
+    if (next == null) return data;
+  }
+  throw new Error("토론이 변경되었습니다. 잠시 후 다시 시도해 주세요.");
+}
+
+let activeThreadWatch = null;
+function watchDiscussion(view) {
+  if (!view.data.liveVersion) return;
+  const {id, requestId} = view;
+  let timer, controller, failures = 0;
+  function current() {
+    return activeThreadWatch === watcher && requestId === pageNavigationSequence;
+  }
+  function pause() {
+    clearTimeout(timer);
+    controller?.abort();
+    controller = null;
+  }
+  function resume() {
+    if (!current() || controller || document.hidden || memberReturn || !navigator.onLine) return;
+    clearTimeout(timer);
+    timer = setTimeout(listen, Math.max(0, d1ReadResumeAt - Date.now()));
+  }
+  async function listen() {
+    if (!current() || document.hidden || memberReturn || !navigator.onLine) return;
+    if (pauseBackgroundReads()) return resume();
+    const connection = controller = new AbortController();
+    const {signal} = connection;
+    const alive = () => current() && controller === connection;
+    const deadline = setTimeout(() => connection.abort(), 35000);
+    try {
+      const path = "/api/discussion?id=" + id + "&watch=" + encodeURIComponent(view.data.liveVersion);
+      const reply = await api(path, {background:true, signal});
+      if (!alive()) return;
+      if (typeof reply.changed !== "boolean") throw new Error("토론 갱신 응답 오류");
+      if (reply.changed) {
+        const data = await readDiscussion(id, requestId, signal);
+        if (!alive() || !data) return;
+        renderDiscussionThread(view, data);
+      }
+      failures = 0;
+    } catch (error) {
+      if (!alive()) return;
+      if ([401, 403, 404].includes(error.status) || ["READ_DENIED", "BLOCKED"].includes(error.code)) {
+        activeThreadWatch = null;
+        showThreadError(view, error);
+        return;
+      }
+      failures = Math.max(failures + 1, [429, 503].includes(error.status) ? 4 : 1);
+    } finally {
+      clearTimeout(deadline);
+      if (alive()) {
+        controller = null;
+        const retry = failures ? Math.min(30000, 1000 * 2 ** (failures - 1)) : 0;
+        timer = setTimeout(listen, Math.max(retry, d1ReadResumeAt - Date.now()));
+      }
+    }
+  }
+  const watcher = activeThreadWatch = {pause, resume};
+  resume();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) activeThreadWatch?.pause();
+  else activeThreadWatch?.resume();
+});
+for (const event of ["offline", "pagehide"]) window.addEventListener(event, () => activeThreadWatch?.pause());
+for (const event of ["online", "pageshow"]) window.addEventListener(event, () => activeThreadWatch?.resume());
+
+function showThreadError({article, id}, error, postNumber = 0) {
+  article.replaceChildren();
+  makeDiscussionNotice(article, error.message);
+  const retry = addText(article, "button", "");
+  retry.type = "button";
+  retry.className = "discussion-load-more";
+  setAonIconLabel(retry, "history", "다시 시도");
+  retry.onclick = () => loadDiscussionDetail(id, false, postNumber);
+  addText(article, "a", "최근 토론").href = "#/discussions";
+}
+
 async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
  id=Number(id);if(!Number.isSafeInteger(id)||id<1){loadDiscussionList(pushRoute);return}
  const fromList = pushRoute && location.hash.startsWith("#/discussions");
@@ -3341,36 +3460,44 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
  const article=$("discussion-view");
  article.dataset.talk = "thread";
  const loading=addText(article,"p","토론 내용을 불러오는 중입니다…");loading.className="discussion-loading";loading.setAttribute("role","status");
- try{
-  const [data]=await Promise.all([
-   api("/api/discussion?id="+id),
-   !identityResolved ? initialIdentity : null
-  ]);
-  if(requestId!==pageNavigationSequence)return;
-  const topic=data.discussion,posts=data.posts||[];
-  let next = data.nextOffset;
-  while (next != null) {
-    if (!Number.isSafeInteger(next) || next <= 0 || next !== posts.length) throw new Error("댓글 순서를 확인할 수 없습니다.");
-    const chunk = await api("/api/discussion?id=" + id + "&offset=" + next);
-    if (requestId !== pageNavigationSequence) return;
-    if (!chunk.posts?.length || chunk.discussion.updated_at !== topic.updated_at) throw new Error("토론이 변경되었습니다. 새로고침해 주세요.");
-    posts.push(...chunk.posts);
-    next = chunk.nextOffset;
+ const view = {id, requestId, article};
+ try {
+  const [data] = await Promise.all([readDiscussion(id, requestId), !identityResolved ? initialIdentity : null]);
+  if (requestId !== pageNavigationSequence || !data) return;
+  renderDiscussionThread(view, data);
+  watchDiscussion(view);
+  const posts = data.posts;
+  if(newPostId){
+   const index=posts.findIndex(post=>post.id===newPostId);
+   if(index>=0){
+    postNumber=index+2;
+    history.replaceState(history.state,"","#/discussion/"+id+"?post="+postNumber);
+   }
   }
-  article.replaceChildren();
+  if (Number.isSafeInteger(postNumber) && postNumber > 0) requestAnimationFrame(() => {
+    if (requestId === pageNavigationSequence) focusDiscussionPost($("post-" + postNumber));
+  });
+ } catch (error) {
+   if (requestId === pageNavigationSequence) showThreadError(view, error, postNumber);
+ }
+}
+
+function renderThreadHeading(view, topic, docTitle, live) {
+  const {article, id, requestId} = view;
+  const header = document.createDocumentFragment();
   document.title = topic.title + " (토론) - AonWiki";
   article.setAttribute("aria-label", topic.title);
   const head = discussionHeading(topic.page_title, "토론");
   head.classList.add("thread-heading");
-  article.append(head);
-  const controls = talkThreadBar(article, topic, topic.reply_count);
-  pinnedDiscussionSummary(article, topic, posts);
+  header.append(head);
+  const controls = talkThreadBar(article, topic, topic.reply_count, header);
   const original = document.createElement("section");
   original.className = "discussion-original";
-  const docTitle = "토론:" + String(topic.title || topic.page_title || id);
   const originalMenu = discussionPostHeader(original, topic, 1, id, true);
-  discussionText(original, topic.body, "discussion-body", docTitle);
-  article.append(original);
+  const prior = view.data?.discussion;
+  const sameBody = prior?.title === topic.title && prior?.body === topic.body;
+  threadBody(original, topic.body, docTitle, live, sameBody ? article.querySelector(".discussion-original") : null);
+  header.append(original);
   if (topic.status === "open" && topic.canReply !== false) originalMenu.append(discussionQuote(topic, 1));
   if (isWikiAdmin || (loggedInName && loggedInName === topic.author && topic.status !== "paused" && topic.canManageThread !== false)) {
    const editTopic=document.createElement("button");editTopic.type="button";editTopic.className="title-button";
@@ -3382,7 +3509,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     const editorForm=buildDiscussionBodyEditForm({
      heading:"토론 원문 수정",titleValue:topic.title,value:topic.body,maxLength:10000,rows:7,
      onSave:async(nextBody,nextTitle)=>{
-      const result = await api("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action:"edit",title:nextTitle,body:nextBody})});
+      const result = await writeDiscussion("/api/discussion",{method:"PATCH",body:JSON.stringify({id:topic.id,action:"edit",title:nextTitle,body:nextBody})});
       await reloadThreadChange(topic, requestId, result);
      }
     });
@@ -3400,7 +3527,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
        if (control.disabled) return;
        control.disabled = true;
        try {
-         const result = await api("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id,action})});
+         const result = await writeDiscussion("/api/discussion", {method:"PATCH", body:JSON.stringify({id:topic.id,action})});
          await reloadThreadChange(topic, requestId, result);
        } catch (error) {
          control.disabled = false;
@@ -3417,7 +3544,7 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
     setAonIconLabel(remove,"trash-2","토론 삭제");
     remove.addEventListener("click",async()=>{
      if(!confirm("토론을 삭제할까요? 삭제한 토론은 목록에서 숨겨집니다."))return;
-     try{await api("/api/discussions?id="+topic.id,{method:"DELETE"});if(requestId===pageNavigationSequence)loadDiscussionList(true,topic.page_title||"")}
+     try{await writeDiscussion("/api/discussions?id="+topic.id,{method:"DELETE"});if(requestId===pageNavigationSequence)loadDiscussionList(true,topic.page_title||"")}
      catch(error){alert(error.message)}
     });
     controls.append(remove);
@@ -3426,57 +3553,112 @@ async function loadDiscussionDetail(id,pushRoute=true,postNumber=0,newPostId=0){
   for (const menu of [originalMenu, controls]) {
     for (const control of menu.querySelectorAll("button")) control.setAttribute("role","menuitem");
   }
-  const replySection=document.createElement("section");replySection.className="discussion-replies";
-  replySection.setAttribute("aria-label", "답글");
-  const replyList=document.createElement("div");replyList.className="discussion-post-list";
-  posts.forEach((post,index)=>replyList.append(buildDiscussionPostCard(post,index,docTitle,topic)));
-  replySection.append(replyList);article.append(replySection);
-  if(newPostId){
-   const index=posts.findIndex(post=>post.id===newPostId);
-   if(index>=0){
-    postNumber=index+2;
-    history.replaceState(history.state,"","#/discussion/"+id+"?post="+postNumber);
-   }
+  const selected = article.querySelector(".discussion-original")?.classList.contains("discussion-selected");
+  if (selected) original.classList.add("discussion-selected");
+  for (const child of article.querySelectorAll(":scope > :is(.thread-heading, .talk-subhead, .discussion-original)")) child.remove();
+  article.prepend(header);
+}
+
+function renderDiscussionThread(view, data) {
+  const {article, id, data:previous} = view;
+  const {discussion:topic, posts} = data;
+  const prior = previous?.discussion;
+  const docTitle = "토론:" + String(topic.title || topic.page_title || id);
+  const live = Boolean(previous);
+  const viewer = [loggedInName, isWikiAdmin].join(":");
+  const contextChanged = viewer !== view.viewer || ["title", "status", "author", "canReply"].some(key => prior?.[key] !== topic[key]);
+  const hideSelector = ".talk-thread-tools input[type=checkbox]";
+  const hide = article.querySelector(hideSelector)?.checked || false;
+  if (!live) {
+    article.replaceChildren();
+    const section = document.createElement("section");
+    section.className = "discussion-replies";
+    section.setAttribute("aria-label", "답글");
+    view.list = document.createElement("div");
+    view.list.className = "discussion-post-list";
+    view.list.setAttribute("aria-live", "polite");
+    section.append(view.list);
+    article.append(section);
+    view.syncReply = createThreadReply(view);
   }
-  if (Number.isSafeInteger(postNumber) && postNumber > 0) requestAnimationFrame(() => {
-    if (requestId === pageNavigationSequence) focusDiscussionPost($("post-" + postNumber));
+  view.docTitle = docTitle;
+  view.viewer = viewer;
+  if (contextChanged || ["body", "page_title", "canManageThread", "is_admin"].some(key => prior?.[key] !== topic[key])
+      || Boolean(prior?.reply_count) !== Boolean(topic.reply_count)) {
+    renderThreadHeading(view, topic, docTitle, live);
+    article.querySelector(hideSelector).checked = hide;
+  }
+  article.querySelector(".discussion-state").title = "댓글 " + topic.reply_count + "개";
+  const pin = posts.find(post => Number(post.is_pinned));
+  if (!live || JSON.stringify(pin) !== JSON.stringify(view.pin)) {
+    article.querySelector(".talk-pinned-summary")?.remove();
+    pinnedDiscussionSummary(article, topic, posts);
+    view.pin = pin;
+  } else if (pin) {
+    const summary = article.querySelector(".talk-pinned-summary");
+    const original = article.querySelector(".discussion-original");
+    if (summary && summary.nextElementSibling !== original) original.before(summary);
+  }
+  // Retain untouched cards, open menus, selection, and the mounted IME/preview.
+  const list = view.list;
+  posts.forEach((post, i) => {
+    const old = list.children[i];
+    if (old && !contextChanged && JSON.stringify(previous.posts[i]) === JSON.stringify(post)) return;
+    const prev = previous?.posts[i];
+    const reuse = prev && prev.id === post.id && prev.body === post.body && prior.title === topic.title;
+    const card = buildDiscussionPostCard(post, i, docTitle, topic, live, reuse ? old : null);
+    if (hide && card.matches(".talk-deleted, .talk-hidden")) card.hidden = true;
+    if (old) {
+      if (old.classList.contains("discussion-selected")) card.classList.add("discussion-selected");
+      old.replaceWith(card);
+    } else list.append(card);
   });
-  {
-   const disabled = topic.status !== "open" || topic.canReply === false;
-   const form=document.createElement("form");form.className="discussion-reply-form";
-   form.id="discussion-reply-form";
-   form.dataset.number = posts.length + 2;
-   form.classList.toggle("is-closed", disabled);
-   addText(form,"h2","댓글 달기").className="discussion-form-heading";
-   const replyEditor = createDiscussionSyntaxEditor({required:true, maxLength:6000, rows:5,
-     value:topic.status === "paused" ? "중지된 토론입니다." : topic.status === "closed" ? "닫힌 토론입니다." : disabled ? "이 토론에 댓글을 작성할 권한이 없습니다." : ""});
-   const textarea=replyEditor.textarea;
-   textarea.disabled = disabled;
-   textarea.setAttribute("aria-label", "답글 내용");
-   const footer=document.createElement("div");footer.className="discussion-form-actions";
-   form.append(replyEditor.wrap);
-   const {submit,status}=discussionSubmit(form,replyEditor,footer,"전송",docTitle,disabled);
-   form.addEventListener("submit",async event=>{
+  while (list.childElementCount > posts.length) list.lastElementChild.remove();
+  view.syncReply(topic, posts.length + 2);
+  view.data = data;
+}
+
+function createThreadReply(view) {
+  const {article, id, requestId} = view;
+  const form = document.createElement("form");
+  form.className = "discussion-reply-form";
+  form.id = "discussion-reply-form";
+  addText(form, "h2", "댓글 달기").className = "discussion-form-heading";
+  const editor = createDiscussionSyntaxEditor({required:true, maxLength:6000, rows:5});
+  const {textarea} = editor;
+  textarea.setAttribute("aria-label", "답글 내용");
+  const footer = document.createElement("div");
+  footer.className = "discussion-form-actions";
+  form.append(editor.wrap);
+  const {submit, status} = discussionSubmit(form, editor, footer, "전송", () => view.docTitle);
+  let sending = false;
+  form.addEventListener("submit", async event => {
     event.preventDefault();
-    if(submit.disabled)return;
-    submit.disabled=true;status.textContent="답글을 등록하고 있습니다…";
-    try{
-     const result=await api("/api/discussion/reply",{method:"POST",body:JSON.stringify({id:topic.id,body:textarea.value})});
-     if(requestId===pageNavigationSequence)await loadDiscussionDetail(topic.id,false,0,result.id);
+    if (submit.disabled || sending) return;
+    sending = submit.disabled = true;
+    status.textContent = "답글을 등록하고 있습니다…";
+    try {
+      const result = await writeDiscussion("/api/discussion/reply", {method:"POST", body:JSON.stringify({id, body:textarea.value})});
+      if (requestId === pageNavigationSequence) await loadDiscussionDetail(id, false, 0, result.id);
+    } catch (error) {
+      status.textContent = error.message;
+      sending = false;
+      submit.disabled = textarea.disabled;
     }
-    catch(error){status.textContent=error.message;submit.disabled=false}
-   });
-   article.append(form);
-  }
- }catch(error){
-  if(requestId!==pageNavigationSequence)return;
-  article.replaceChildren();makeDiscussionNotice(article,error.message);
-  const retry=addText(article,"button","");
-  retry.type="button";retry.className="discussion-load-more";
-  setAonIconLabel(retry,"history","다시 시도");
-  retry.onclick=()=>loadDiscussionDetail(id,false,postNumber);
-  addText(article,"a","최근 토론").href="#/discussions";
- }
+  });
+  article.append(form);
+  return (topic, number) => {
+    form.dataset.number = number;
+    const previewNumber = form.querySelector(".discussion-preview .discussion-post-number");
+    if (previewNumber) previewNumber.textContent = "#" + number;
+    const reason = topic.status === "paused" ? "중지된 토론입니다." : topic.status === "closed" ? "닫힌 토론입니다."
+      : topic.canReply === false ? "이 토론에 댓글을 작성할 권한이 없습니다." : "";
+    if (reason || textarea.disabled) status.textContent = reason;
+    textarea.disabled = Boolean(reason);
+    submit.disabled = sending || textarea.disabled;
+    form.querySelector(".discussion-input-tabs button:last-child").disabled = textarea.disabled;
+    form.classList.toggle("is-closed", textarea.disabled);
+  };
 }
 function appendRailTime(row, value) {
   const date = new Date(value || "");
@@ -3486,27 +3668,53 @@ function appendRailTime(row, value) {
   time.dateTime = date.toISOString();
   time.title = formatted;
 }
-let railRequest = 0;
+const railInterval = 5000;
+const railSnapshots = new WeakMap();
 let railNextReadAt = 0;
 let railDeferred = false;
+let railTimer = null;
+let railController = null;
+function scheduleRailRefresh() {
+  clearTimeout(railTimer);
+  if (document.hidden || railController) return;
+  const delay = Math.min(2147483647, Math.max(0, Math.max(railNextReadAt, d1ReadResumeAt) - Date.now()));
+  railTimer = setTimeout(() => loadGlobalRail(), delay);
+}
+document.addEventListener("visibilitychange", () => {
+  // The existing visibility handler reloads deferred feeds on return.
+  if (document.hidden && (railTimer !== null || railController)) {
+    clearTimeout(railTimer);
+    railDeferred = true;
+    railController?.abort();
+  }
+});
 async function loadGlobalRail(force = true) {
-  // Ordinary navigation reuses the rendered sidebar. Writes explicitly refresh
-  // it or invalidate this window before returning to the discussion view.
   if (!force && Date.now() < railNextReadAt) return;
   if (pauseBackgroundReads()) {
     railDeferred = true;
+    scheduleRailRefresh();
     return;
   }
+  if (railController) {
+    // Coalesce writes during a pending read into one fresh request.
+    railNextReadAt = 0;
+    return;
+  }
+  clearTimeout(railTimer);
   railDeferred = false;
-  railNextReadAt = Date.now() + 60000;
-  const request = ++railRequest;
+  railNextReadAt = Date.now() + railInterval;
+  const controller = new AbortController();
+  railController = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
   async function updateFeed(host, isTalk) {
     if (!host) return;
     const count = isTalk ? 6 : 15;
     try {
-      const data = await api(isTalk ? "/api/discussions?limit=6&rail=1" : "/api/recent?rail=1", {background:true});
-      if (request !== railRequest) return;
+      const data = await api(isTalk ? "/api/discussions?limit=6&rail=1" : "/api/recent?rail=1", {background:true, signal:controller.signal});
+      if (controller.signal.aborted || !railNextReadAt) return;
       const items = isTalk ? data.discussions : data.changes;
+      const snapshot = JSON.stringify(items || []);
+      if (railSnapshots.get(host) === snapshot) return;
       const rows = document.createDocumentFragment();
       const shown = new Set();
       for (const item of items || []) {
@@ -3529,15 +3737,23 @@ async function loadGlobalRail(force = true) {
       }
       if (!shown.size) addText(rows, "li", isTalk ? "아직 토론이 없습니다." : "아직 변경 기록이 없습니다.").className = "rail-muted";
       host.replaceChildren(rows);
+      railSnapshots.set(host, snapshot);
     } catch (error) {
-      if (request !== railRequest) return;
+      if (document.hidden || !railNextReadAt) return;
       if (error.code === "D1_READ_LIMIT") railDeferred = true;
-      if (host.querySelector("a")) return;
+      if (railSnapshots.has(host) && error.code !== "READ_DENIED" && ![401,403].includes(error.status)) return;
+      railSnapshots.delete(host);
       host.replaceChildren();
       addText(host, "li", "목록을 불러오지 못했습니다.").className = "rail-muted";
     }
   }
-  await Promise.all([updateFeed($("rail-recent-pages"), false), updateFeed($("rail-recent-discussions"), true)]);
+  try {
+    await Promise.all([updateFeed($("rail-recent-pages"), false), updateFeed($("rail-recent-discussions"), true)]);
+  } finally {
+    clearTimeout(timeout);
+    railController = null;
+    scheduleRailRefresh();
+  }
 }
 
 const SPECIAL_PAGE_CONFIG = {
@@ -4682,6 +4898,7 @@ function restoreMemberContext() {
     });
   } else {
     window.scrollTo({top: previous.scroll, behavior: "instant"});
+    activeThreadWatch?.resume();
     if (previous.workspace === "editor") {
       syncEditorIdentity();
       updateEditorHighlight({immediate: true});
@@ -5174,13 +5391,15 @@ $("notification-toggle").onclick = () => {
 };
 // Cookies are shared between tabs. Notify peers without sending account data.
 identityChannel?.addEventListener("message", async () => {
-  const before = loggedInName;
+  const before = loggedInName, role = currentRole;
   await refreshIdentity();
-  if (before === loggedInName) return;
+  if (before === loggedInName && role === currentRole) return;
   closeHeaderMenu();
   if (memberReturn) {
     memberReturn.refresh = true;
     returnFromMember();
+  } else if (activeThreadWatch) {
+    readRoute();
   } else if (!document.body.dataset.workspace && currentTitle) {
     loadPage(currentTitle, false, "", currentRevisionId);
   }

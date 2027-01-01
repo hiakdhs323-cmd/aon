@@ -13,6 +13,7 @@ import { ensureAccountSchema, readProfile, validateProfileChange, saveProfile,
   validateRename, renameAccount, validateDeletion, deleteAccount } from "./account.js";
 import { securityStatus, checkOtp, handleSecurity, clearSecurity } from "./security.js";
 import { moderatePost } from "./discussion-moderation.js";
+import { discussionVersion, discussionChanged, watchDiscussion } from "./discussion-live.js";
 import { uploadMetadata, lookupImage, searchWiki, imageReferences, addPageThumbnails } from "./image-search.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
@@ -604,7 +605,9 @@ async function changeThread(db, thread, actor, now, assignment, values, message,
     db.prepare(`INSERT INTO discussion_posts (discussion_id, body, author, created_at, event_type, status_event)
       SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1`).bind(thread.id, message, actor, now, type, status)
   ]);
-  return changed.meta.changes ? Number(posted.meta.last_row_id) : null;
+  if (!changed.meta.changes) return null;
+  discussionChanged(db, thread.id);
+  return Number(posted.meta.last_row_id);
 }
 
 let editRequestSchemaReady = false;
@@ -2517,7 +2520,11 @@ export default {
     }
     try {
       const passivePagePoll = url.pathname === "/api/pages" && url.searchParams.has("created_after");
-      if (!passivePagePoll && url.pathname !== "/api/account/token/me" && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
+      const passiveLiveRead = request.method === "GET" ? (
+        (url.pathname === "/api/discussion" && (url.searchParams.has("watch") || url.searchParams.get("live") === "1")) ||
+        ((url.pathname === "/api/discussions" || url.pathname === "/api/recent") && url.searchParams.get("rail") === "1")
+      ) : request.method === "POST" && url.pathname === "/api/render" && url.searchParams.get("live") === "1";
+      if (!passivePagePoll && !passiveLiveRead && url.pathname !== "/api/account/token/me" && (url.pathname.startsWith("/api/") || url.pathname === "/" || url.pathname.startsWith("/w/"))) {
         await refreshSessionIdleTimeout(request, env);
       }
       if (url.pathname === "/api/account/rename" || url.pathname.startsWith("/w/") || url.pathname === "/offline-index" || url.pathname === "/sitemap.xml" ||
@@ -3098,7 +3105,13 @@ export default {
         if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 토론 번호가 아닙니다." }, 400, cors);
         const offset = Number(url.searchParams.get("offset") || 0);
         if (!Number.isSafeInteger(offset) || offset < 0) return response({ error: "올바른 게시물 위치가 아닙니다." }, 400, cors);
-        const discussion = await env.DB.prepare(`
+        const watch = url.searchParams.get("watch");
+        // Take the version before the first detail read. A change racing this
+        // response (including pagination) then invalidates the first page.
+        const liveVersion = watch === null ? discussionVersion(env.DB, id) : null;
+        const discussion = await env.DB.prepare(watch !== null
+          ? "SELECT page_title FROM discussions WHERE id = ? AND deleted_at = ''"
+          : `
           SELECT id, page_title, title, body, author, created_at, updated_at, last_post_at, reply_count,
                  CASE WHEN is_paused = 1 THEN 'paused' ELSE status END AS status,
                  ${adminAuthorSql("d.author")} AS is_admin
@@ -3106,6 +3119,11 @@ export default {
         if (!discussion) return response({ error: "토론을 찾을 수 없습니다." }, 404, cors);
         const access = await relatedPageAccess(env, discussion.page_title);
         if (!access.canRead) return readDenied(cors);
+        if (watch !== null) {
+          const changed = await watchDiscussion(env.DB, id, watch, request.signal);
+          if (changed === null) return response({error:"잠시 후 다시 시도하세요."}, 503, {...cors, "Retry-After":"5"});
+          return response({changed}, 200, cors);
+        }
         // Keep deleted slots in the numbering. Fetch one extra row so a
         // status event or reply beyond #501 remains reachable by its ID.
         const pageSize = 500;
@@ -3123,7 +3141,7 @@ export default {
         const canReply = access.allowed("write_thread_comment");
         const canManageThread = access.allowed("create_thread") &&
           Boolean(viewer?.isAdmin || (viewer?.username === discussion.author && discussion.status !== "paused"));
-        return response({ discussion: {...withAuthorRole(discussion), canReply, canManageThread},
+        return response({ liveVersion, discussion: {...withAuthorRole(discussion), canReply, canManageThread},
           posts: posts.results.slice(0, pageSize).map(post => discussionPost(post, discussion.page_title)), nextOffset }, 200, cors);
       }
       if (url.pathname === "/api/discussion-requests" && request.method === "GET") {
@@ -3229,6 +3247,7 @@ export default {
             WHERE id = ? AND changes() = 1`).bind(now, now, id)
         ]);
         if (!result.meta.changes) return response({ error: "진행 중인 토론에만 답글을 작성할 수 있습니다." }, 409, cors);
+        discussionChanged(env.DB, id);
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion" && request.method === "PATCH") {
@@ -3304,6 +3323,7 @@ export default {
               AND updated_at = ? AND (? = 1 OR (is_paused = 0 AND status = 'open'))`)
             .bind(content, now, id, discussion.page_title, title, discussion.author, discussion.updated_at, Number(user.isAdmin)).run();
           if (!edited.meta.changes) return conflict();
+          discussionChanged(env.DB, id);
           return response({ ok: true, id, title, updated_at: now, eventId:null }, 200, cors);
         }
         const status = action === "pause" ? "paused" : action === "close" ? "closed" : "open";
@@ -3349,7 +3369,11 @@ export default {
         if (denied) return denied;
         if (post.status_event || post.event_type) return response({error:"토론 변경 기록은 수정하거나 삭제할 수 없습니다."}, 403, cors);
         const now = new Date().toISOString();
-        if (moderation) return response(await moderatePost(env.DB, id, user, action, now, post.page_title), 200, cors);
+        if (moderation) {
+          const result = await moderatePost(env.DB, id, user, action, now, post.page_title);
+          if (result.eventId) discussionChanged(env.DB, post.discussion_id);
+          return response(result, 200, cors);
+        }
         if (post.is_hidden) return response({error:"숨긴 댓글은 먼저 복구하세요."}, 403, cors);
         if (!user.isAdmin && post.author !== user.username) return response({error:"본인이 작성한 답글만 변경할 수 있습니다."}, 403, cors);
         // Do not allow a simultaneous hide, delete or move to undo moderation
@@ -3369,6 +3393,7 @@ export default {
               WHERE id = ? AND changes() = 1`).bind(now, post.discussion_id, post.discussion_id)
           ]);
           if (!removed.meta.changes) return conflict();
+          discussionChanged(env.DB, post.discussion_id);
           return response({ok:true, id}, 200, cors);
         }
         const content = typeof body.body === "string" ? body.body.trim().slice(0, 6000) : "";
@@ -3380,6 +3405,7 @@ export default {
           env.DB.prepare("UPDATE discussions SET updated_at = ? WHERE id = ? AND changes() = 1").bind(now, post.discussion_id)
         ]);
         if (!edited.meta.changes) return conflict();
+        discussionChanged(env.DB, post.discussion_id);
         return response({ok:true, id, edited_at:now}, 200, cors);
       }
       if (url.pathname === "/api/discussions" && request.method === "DELETE") {
@@ -3402,6 +3428,7 @@ export default {
           WHERE id = ? AND deleted_at = '' AND (? = 1 OR (is_paused = 0 AND reply_count = 0))`)
           .bind(now, user.username, now, id, Number(user.isAdmin)).run();
         if (!removed.meta.changes) return response({ error: "토론 상태가 변경되었습니다. 새로고침해 주세요." }, 409, cors);
+        discussionChanged(env.DB, id);
         return response({ ok: true, id }, 200, cors);
       }
 
