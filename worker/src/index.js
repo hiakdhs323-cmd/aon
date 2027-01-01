@@ -1,3 +1,4 @@
+import { revisionUuid, resolveHistoryLink } from "./revision-uuid.js";
 import { fileLicenseNotice } from "./file-license-notice.js";
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { extractNamuCategoryNames, isNamuRedirect } from "./category-source.js";
@@ -2671,6 +2672,15 @@ export default {
       if (["GET", "HEAD"].includes(request.method) && ["/", "/index.html"].includes(url.pathname)) {
         return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + url.search, url.origin), 302);
       }
+      if (["GET", "HEAD"].includes(request.method) && (
+        /^\/(?:acl|history|diff|raw|blame|revert)\//.test(url.pathname) ||
+        (url.pathname.startsWith("/w/") && url.searchParams.has("uuid"))
+      )) {
+        const {shell} = await loadFrontendShell(env);
+        return new Response(request.method === "HEAD" ? null : shell, {headers: {
+          ...getSecurityHeaders(), "Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "X-Robots-Tag":"noindex"
+        }});
+      }
       if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/w/")) {
         let title = "";
         try { title = decodeURIComponent(url.pathname.slice(3)); }
@@ -2720,12 +2730,6 @@ export default {
       }
       if (request.method === "GET" && url.pathname.toLowerCase() === "/blockhistory") {
         return Response.redirect(new URL("/w/" + encodeURIComponent(FRONT_PAGE) + "#/special/blocked" + url.search, url.origin), 302);
-      }
-      if (["GET", "HEAD"].includes(request.method) && url.pathname.startsWith("/acl/")) {
-        const {shell} = await loadFrontendShell(env);
-        return new Response(request.method === "HEAD" ? null : shell, {headers: {
-          ...getSecurityHeaders(), "Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store", "X-Robots-Tag":"noindex"
-        }});
       }
       if (request.method === "GET" && url.pathname.toLowerCase() === "/search") {
         const { shell } = await loadFrontendShell(env);
@@ -3861,9 +3865,12 @@ export default {
           return Number.isSafeInteger(value) && value > 0 ? value : fallback;
         };
         const withSource = params.get("include") === "content";
-        const limit = Math.min(withSource ? 10 : 50, number("limit", 50));
+        let limit = Math.min(withSource ? 10 : 50, number("limit", 50));
         const image = await documentImage(env, title, true);
-        const rev = image && params.get("rev") === "-1" ? -1 : number("rev");
+        const linking = params.has("uuid") || params.has("olduuid");
+        const target = linking ? await resolveHistoryLink(env.DB, title, image, params) : null;
+        if (linking && !target) return response({error:"해당 문서의 리비전을 찾을 수 없습니다."}, 404, cors);
+        const rev = target?.id ?? (image && params.get("rev") === "-1" ? -1 : number("rev"));
         const byNumber = !rev && params.has("number");
         const anchor = byNumber ? number("number") : rev;
         const anchorColumn = byNumber ? "rev_no" : "id";
@@ -3897,7 +3904,10 @@ export default {
         // that exact row and can be followed by any explicit offset.
         let requested = number("offset");
         if (revMissing) requested = 0;
-        else if (byNumber) requested = counts.newer;
+        else if (byNumber && params.get("until") === "1") {
+          limit = Math.min(limit, counts.newer + 1);
+          requested = counts.newer + 1 - limit;
+        } else if (byNumber) requested = counts.newer;
         else if (rev) requested = Math.floor(counts.newer / limit) * limit;
         const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
         const result = await env.DB.prepare(historySql + `
@@ -3919,7 +3929,18 @@ export default {
           if (image && row.id === -1) revisions.push(await uploadRevision(env, title, image, withSource));
           else revisions.push(withAuthorRole(image ? fileRevisionNumbers(row) : row));
         }
-        return response({ revisions, ...(upload ? {upload} : {}),
+        await Promise.all(revisions.map(async item => {
+          item.uuid = await revisionUuid(item.id, image);
+          item.previous_uuid = await revisionUuid(item.previous_id, image);
+        }));
+        const selection = {};
+        if (target) {
+          const item = revisions.find(row => row.id === target.id);
+          if (!item) return response({error:"해당 문서의 리비전을 찾을 수 없습니다."}, 404, cors);
+          selection.selected = {id:item.id, uuid:item.uuid, previous_id:item.previous_id, previous_uuid:item.previous_uuid};
+          selection.older = target.older;
+        }
+        return response({ revisions, ...selection, ...(upload ? {upload} : {}),
           deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
@@ -3932,7 +3953,7 @@ export default {
         const image = await documentImage(env, title, true);
         if (id === -1) {
           if (!image) return response({ error:"해당 문서에 속한 업로드 기록을 찾을 수 없습니다." }, 404, cors);
-          return response({revision:{...await uploadRevision(env, title, image, true), image}}, 200, cors);
+          return response({revision:{...await uploadRevision(env, title, image, true), uuid:image.key, image}}, 200, cors);
         }
         await ensurePageAliasSchema(env);
         const revision = await env.DB.prepare(`
@@ -3943,6 +3964,7 @@ export default {
         `).bind(id, title).first();
         if (!revision) return response({ error: "해당 문서에 속한 버전을 찾을 수 없습니다." }, 404, cors);
         const value = withAuthorRole(revision);
+        value.uuid = await revisionUuid(id);
         if (image) {
           value.rev_no++;
           value.image = image;

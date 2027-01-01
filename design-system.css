@@ -1726,7 +1726,7 @@ html:where(:not([data-reader])),
   #wiki-header #account-toggle { min-width: 38px; }
   #wiki-header #search #query::placeholder { font-size: .85rem; }
   #wiki-header :is(.top-nav-link, #account-toggle, #search > button, [role=menuitem]),
-  #document-view .article-tools button { touch-action: manipulation; }
+  #document-view .article-tools :is(button,a) { touch-action: manipulation; }
   #wiki-header :is(.top-nav-link, #account-toggle):active { background: var(--nav-hover) !important; }
   #wiki-header #search { margin-inline: -12px; }
   #wiki-header .brand-name { font-size: 1.2rem; }
@@ -2962,7 +2962,7 @@ html[data-reader] #document-view .title-actions {
   border: 0; background: transparent; overflow: visible; letter-spacing: normal;
   & [hidden] { display: none !important; }
 }
-#document-view .article-tools button {
+#document-view .article-tools :is(button,a) {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   min-width: 0; width: auto; height: auto; min-height: 36.8px; margin: 0 0 0 -1px;
   padding: 6px var(--tool-padding); border-radius: 0; border: 1px solid var(--tool-line) !important;
@@ -2981,23 +2981,23 @@ html[data-reader] #document-view .title-actions {
 #document-view .article-tools #history-tab,
 #document-view .article-tools #edit:has(+ [hidden] + [hidden]) { border-radius: 0 6px 6px 0; }
 #document-view .article-tools #save-page[hidden] + #edit:has(+ [hidden] + [hidden]) { border-radius: 6px; }
-#document-view .article-tools button:is(:enabled:hover,:focus-visible,[aria-expanded=true]) {
+#document-view .article-tools :is(button,a):is(a:hover,:enabled:hover,:focus-visible,[aria-expanded=true]) {
   background: var(--tool-hover); color: var(--tool-text);
 }
-#document-view .article-tools button:focus-visible { position: relative; z-index: 1; outline: 2px solid var(--wiki-accent); }
+#document-view .article-tools :is(button,a):focus-visible { position: relative; z-index: 1; outline: 2px solid var(--wiki-accent); }
 #document-view .document-more { position: relative; display: flex; }
-#document-view .document-more:not(:has(#document-menu > button:not([hidden]))) { display: none; }
+#document-view .document-more:not(:has(#document-menu > :is(button,a):not([hidden]))) { display: none; }
 #document-view .article-tools #document-menu-toggle { margin-left: 5px; border-radius: 6px; }
 #document-view #document-menu {
   z-index: 40; position: absolute; right: 0; top: calc(100% + 5px); padding: 0; width: 146px;
   background: var(--wiki-panel-soft); border: 1px solid var(--tool-line); border-radius: 6px;
   box-shadow: none; overflow: auto; max-height: min(60dvh,460px);
 }
-#document-view #document-menu button {
+#document-view #document-menu :is(button,a) {
   width: 100%; justify-content: flex-start; margin: 0; padding: 6px 12px;
   min-height: 40px; border: 0 !important; border-radius: 0; background: transparent;
 }
-#document-view #document-menu button:is(:hover,:focus-visible) { background: var(--tool-hover); outline-offset: -2px; }
+#document-view #document-menu :is(button,a):is(:hover,:focus-visible) { background: var(--tool-hover); outline-offset: -2px; }
 #document-view #document-menu #delete-page {
   background: #933; color: #fff; font-weight: 600;
   & .aon-ui-icon { color: #fff; }
@@ -3129,8 +3129,8 @@ html[data-theme] body .layout > .global-rail .rail-scroll-tools button:hover { c
     max-height: min(55dvh, 460px);
     overscroll-behavior: contain;
   }
-  #document-view #document-menu button { min-height: 44px; }
-  #document-view #document-menu button:active { background: var(--tool-hover); }
+  #document-view #document-menu :is(button,a) { min-height: 44px; }
+  #document-view #document-menu :is(button,a):active { background: var(--tool-hover); }
   :is(#document-view #wiki-categories, #editor-preview-categories, .revision-categories) .wiki-categories {
     border-color: var(--wiki-border);
     border-radius: 4px;

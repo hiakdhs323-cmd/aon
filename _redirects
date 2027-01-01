@@ -1,0 +1,5 @@
+/history/* / 200
+/diff/* / 200
+/raw/* / 200
+/blame/* / 200
+/revert/* / 200

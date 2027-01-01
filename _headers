@@ -1,0 +1,10 @@
+/history/*
+  X-Robots-Tag: noindex
+/diff/*
+  X-Robots-Tag: noindex
+/raw/*
+  X-Robots-Tag: noindex
+/blame/*
+  X-Robots-Tag: noindex
+/revert/*
+  X-Robots-Tag: noindex
