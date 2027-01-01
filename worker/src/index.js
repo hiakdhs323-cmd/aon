@@ -5,7 +5,7 @@ import { renderPictures, imageFileHash } from "./picture-article.js";
 import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
 import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
-import { documentSource, imageTitle, moveImageDocument } from "./image-document.js";
+import { documentSource, imageTitle, ensureFileMoves, moveImageDocument, uploadRevision, fileRevisionNumbers } from "./image-document.js";
 import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
 import { activeBlock, blockHistory, changeBlock, publicReason, ensureBlocks } from "./blocks.js";
 import { ensureAccountSchema, readProfile, validateProfileChange, saveProfile,
@@ -325,6 +325,7 @@ async function ensureRevisionSchema(env) {
       if (!/duplicate column name/i.test(error.message)) throw error;
     }
   }
+  await ensureFileMoves(db);
   revisionSchemaReady = true;
 }
 async function wasPageDeleted(env, title) {
@@ -340,6 +341,14 @@ function adminAuthorSql(author) {
     WHERE u.username = ${author} COLLATE NOCASE
   ))`;
 }
+
+// A file can return to a former name, losing the alias that was used
+// for its earlier move. Its recorded title pair stays with the revision.
+const movementSql = `
+  COALESCE((SELECT old_title FROM file_moves WHERE revision_id = r.id),
+    (SELECT a.alias FROM page_aliases a WHERE r.acl_change IS NULL
+      AND r.title NOT LIKE '파일:%' AND a.title = r.title AND a.created_at = r.created_at LIMIT 1)) AS moved_from,
+  (SELECT new_title FROM file_moves WHERE revision_id = r.id) AS moved_to`;
 
 // The stored restore summary references a global ID. Resolve it only for a
 // preceding, restorable revision of this title, even outside the visible page.
@@ -369,14 +378,15 @@ function withAuthorRole(row) {
 
 // Some imported pages predate revisions. Capture only unrecorded live text
 // inside the same D1 transaction that removes or replaces it.
-function preserveLiveRevision(db, title, summary) {
+function preserveLiveRevision(db, title, summary, upload = null) {
   return db.prepare(`INSERT INTO revisions (title, content, editor, created_at, summary)
     SELECT p.title, p.content, '아온위키', p.updated_at, ?
     FROM pages p LEFT JOIN revisions last ON last.id = (
       SELECT id FROM revisions WHERE title = p.title ORDER BY id DESC LIMIT 1
     )
-    WHERE p.title = ? AND (last.id IS NULL OR last.is_deleted = 1 OR last.content <> p.content)`)
-    .bind(summary, title);
+    WHERE p.title = ? AND (last.id IS NULL OR last.is_deleted = 1 OR last.content <> p.content)
+      ${upload ? "AND p.content <> '' AND EXISTS (SELECT 1 FROM images WHERE id = ? AND '파일:' || filename = p.title)" : ""}`)
+    .bind(summary, title, ...(upload ? [upload.key] : []));
 }
 // Record a save only if its page still exists. The page write and this
 // statement run in a single D1 batch, so a late save cannot mask a deletion.
@@ -636,6 +646,7 @@ async function describeEditRequest(env, request, user, row, detail, canRequest) 
   const {id, page_title, created_at, reviewed_at, status} = row;
   const result = {id, page_title, created_at, reviewed_at, status};
   const owner = detail && await ownsEditRequest(request, user, row);
+  const fileOffset = detail && await documentImage(env, page_title, true) ? 1 : 0;
   if (!user?.isAdmin && !owner && !row.published) {
     if (!detail || status !== "accepted") return result;
     // Historical approvals are already public in the page history. Only link
@@ -647,7 +658,7 @@ async function describeEditRequest(env, request, user, row, detail, canRequest) 
       FROM revisions r WHERE r.title = ? AND r.created_at = ? AND r.is_deleted = 0 AND r.summary LIKE ?
       ORDER BY r.id DESC LIMIT 1`).bind(page_title, reviewed_at, "편집 요청 #" + id + " 승인:%").first();
     if (!rev) return result;
-    result.accepted = {id:rev.id, rev_no:rev.rev_no};
+    result.accepted = {id:rev.id, rev_no:rev.rev_no + fileOffset};
     result.reviewed_by = publicRequestName(rev.editor);
     if (rev.base_id) result.base = {id:rev.base_id};
     return result;
@@ -667,7 +678,7 @@ async function describeEditRequest(env, request, user, row, detail, canRequest) 
   ]);
   const stale = !page || page.updated_at !== row.base_updated_at;
   const baseContent = row.base_content ?? base?.content ?? (stale ? null : page.content);
-  const info = rev => rev ? {id: rev.id, rev_no: rev.rev_no} : null;
+  const info = rev => rev ? {id: rev.id, rev_no: rev.rev_no + fileOffset} : null;
   const canManage = canRequest && Boolean(user?.isAdmin || owner);
   return {...result, reviewed_by: name(row.reviewed_by), summary: row.summary, proposed_content: row.proposed_content,
     base_updated_at: row.base_updated_at, base_content: baseContent, close_reason: row.close_reason,
@@ -3527,6 +3538,7 @@ export default {
         }
         if (detailed) {
           await ensurePageAliasSchema(env);
+          await ensureImageSchema(env);
           const requested = url.searchParams.get("type");
           const type = ["new", "move", "restore", "edit", "delete", "acl"].includes(requested) ? requested : "all";
           const editor = (url.searchParams.get("editor") || "").trim().slice(0, 120);
@@ -3538,21 +3550,23 @@ export default {
           }
           if (type === "acl") filters.push("r.acl_change IS NOT NULL");
           else if (type !== "all") {
-            filters.push("r.acl_change IS NULL", type === "delete" ? "r.is_deleted = 1" : "r.is_deleted <> 1");
+            filters.push("r.acl_change IS NULL");
+            if (type !== "move") filters.push(type === "delete" ? "r.is_deleted = 1" : "r.is_deleted <> 1");
             if (type === "restore") filters.push("r.summary GLOB '이전 버전 #* 복원'");
           }
           // Calculate the predecessor across all contributors. Resolve it once
           // per result, reusing the delta join to classify the unfiltered feed.
           const classify = previousDeleted => `CASE
             WHEN m.acl_change IS NOT NULL THEN 'acl'
-            WHEN m.is_deleted = 1 THEN 'delete'
             WHEN m.moved_from IS NOT NULL THEN 'move'
+            WHEN m.is_deleted = 1 THEN 'delete'
             WHEN m.previous_id IS NULL THEN 'new'
             WHEN m.summary = '이전 버전 #' || CAST(substr(m.summary, 8) AS INTEGER) || ' 복원' THEN 'restore'
             WHEN ${previousDeleted} = 1 THEN 'new'
             ELSE 'edit' END`;
           let kindFilter = "";
           if (type === "move") kindFilter = "WHERE m.moved_from IS NOT NULL";
+          if (type === "delete") kindFilter = "WHERE m.moved_from IS NULL";
           if (type === "edit" || type === "new" || type === "restore") {
             kindFilter = "WHERE " + classify("(SELECT is_deleted FROM revisions WHERE id = m.previous_id)") + " = ?";
             args.push(type);
@@ -3561,17 +3575,17 @@ export default {
           const result = await env.DB.prepare(`
             WITH metadata AS (
               SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, r.acl_change,
-                     (SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
-                       ORDER BY p.id DESC LIMIT 1) AS previous_id,
-                     (SELECT a.alias FROM page_aliases a
-                       WHERE r.acl_change IS NULL AND a.title = r.title AND a.created_at = r.created_at LIMIT 1) AS moved_from
+                     COALESCE((SELECT p.id FROM revisions p WHERE p.title = r.title AND p.id < r.id
+                       ORDER BY p.id DESC LIMIT 1), CASE WHEN r.title LIKE '파일:%' AND
+                       EXISTS (SELECT 1 FROM images WHERE filename = substr(r.title, 4)) THEN -1 END) AS previous_id,
+                     ${movementSql}
                 FROM revisions r
                WHERE ${filters.join(" AND ")}
             ), matches AS MATERIALIZED (
               SELECT m.* FROM metadata m ${kindFilter} ORDER BY m.id DESC LIMIT 200
             )
             SELECT m.*, ${type === "all" ? classify("prev.is_deleted") : "?"} AS change_type,
-                   length(r.content) - coalesce(length(prev.content), 0) AS delta
+                   CASE WHEN m.moved_to IS NOT NULL THEN 0 ELSE length(r.content) - coalesce(length(prev.content), 0) END AS delta
               FROM matches m
               JOIN revisions r ON r.id = m.id
               LEFT JOIN revisions prev ON prev.id = m.previous_id
@@ -3752,13 +3766,29 @@ export default {
         if (!canReadPage(env, page?.title)) return readDenied(cors);
         if (page && url.searchParams.get("revision") === "1") {
           await ensureRevisionSchema(env);
-          const latest = await env.DB.prepare(`SELECT id, created_at, acl_change IS NOT NULL AND is_deleted = 0 AND
+          const latest = await env.DB.prepare(`SELECT id, created_at,
+            (SELECT COUNT(*) FROM revisions WHERE title = ?1) AS rev_no,
+            acl_change IS NOT NULL AND is_deleted = 0 AND
             content = (SELECT content FROM pages WHERE title = ?1 AND updated_at = ?2) AS same_acl_text
             FROM revisions WHERE title = ?1 ORDER BY id DESC LIMIT 1`).bind(page.title, page.updated_at).first();
-          if (latest && (latest.created_at === page.updated_at || latest.same_acl_text)) page.revisionId = latest.id;
+          if (latest && (latest.created_at === page.updated_at || latest.same_acl_text)) {
+            page.revisionId = latest.id;
+            page.revisionNumber = latest.rev_no;
+          }
         }
         const deleted = !page && await wasPageDeleted(env, title);
-        return response(await viewerDocument(request, env, title, {page, deleted}), 200, cors);
+        const data = await viewerDocument(request, env, title, {page, deleted});
+        if (data.image && url.searchParams.get("revision") === "1") {
+          if (data.page?.revisionNumber) data.page.revisionNumber++;
+          else if (!page) {
+            // Moves can precede the very first description edit.
+            const latest = await env.DB.prepare(`SELECT COALESCE(MAX(id), -1) AS revisionId,
+              COUNT(*) + 1 AS revisionNumber FROM revisions WHERE title = ?`)
+              .bind("파일:" + data.image.filename).first();
+            Object.assign(data, latest);
+          }
+        }
+        return response(data, 200, cors);
       }
       if (url.pathname === "/api/history" && request.method === "GET") {
         const title = cleanTitle(url.searchParams.get("title"));
@@ -3773,20 +3803,27 @@ export default {
         };
         const withSource = params.get("include") === "content";
         const limit = Math.min(withSource ? 10 : 50, number("limit", 50));
-        const rev = number("rev");
+        const image = await documentImage(env, title, true);
+        const rev = image && params.get("rev") === "-1" ? -1 : number("rev");
         const byNumber = !rev && params.has("number");
         const anchor = byNumber ? number("number") : rev;
         const anchorColumn = byNumber ? "rev_no" : "id";
-        const before = number("before", Number.MAX_SAFE_INTEGER);
+        // Blame walks backwards with before = id - 1. An edit at global
+        // ID 1 must be followed by the upload, not restart at the latest edit.
+        const cursor = params.get("before");
+        const before = image && /^-?\d+$/.test(cursor) && Number.isSafeInteger(Number(cursor))
+          ? Number(cursor) : number("before", Number.MAX_SAFE_INTEGER);
         // Ascending row numbers stay stable when 'before' excludes newer IDs.
         // Filter title changes and paginate only after numbering the full prefix.
         const historySql = `
-          WITH sequence AS (
+          WITH events AS (
+            SELECT id, title, acl_change, created_at FROM revisions WHERE title = ? AND id <= ?
+            ${image ? "UNION ALL SELECT -1, ?1, NULL, NULL WHERE ?2 >= -1" : ""}
+          ), sequence AS (
             SELECT r.id, r.acl_change IS NOT NULL AS is_acl, ROW_NUMBER() OVER (ORDER BY r.id) AS rev_no,
                    LAG(r.id) OVER (ORDER BY r.id) AS previous_id,
-                   (SELECT a.alias FROM page_aliases a WHERE a.title = r.title
-                    AND r.acl_change IS NULL AND a.created_at = r.created_at LIMIT 1) AS moved_from
-            FROM revisions r WHERE r.title = ? AND r.id <= ?
+                   ${movementSql}
+            FROM events r
           ), filtered AS (
             SELECT * FROM sequence WHERE ?3 = 0 OR (?3 = 1 AND (previous_id IS NULL OR moved_from IS NOT NULL)) OR (?3 = 2 AND is_acl)
           )`;
@@ -3805,48 +3842,85 @@ export default {
         else if (rev) requested = Math.floor(counts.newer / limit) * limit;
         const offset = requested < total ? requested : Math.max(0, Math.ceil(total / limit) - 1) * limit;
         const result = await env.DB.prepare(historySql + `
-          SELECT r.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, f.previous_id, f.moved_from,
+          SELECT f.id, r.title, r.editor, r.created_at, r.summary, r.is_deleted, f.previous_id, f.moved_from, f.moved_to,
                  f.rev_no, ${revisionMetadataSql},
-                 length(r.content) - coalesce(length(prev.content), 0) AS delta
+                 CASE WHEN f.moved_to IS NOT NULL THEN 0 ELSE length(r.content) - coalesce(length(prev.content), 0) END AS delta
                  ${withSource ? ", r.content" : ""}
           FROM (SELECT * FROM filtered ORDER BY id DESC LIMIT ? OFFSET ?) f
-          JOIN revisions r ON r.id = f.id
-          LEFT JOIN revisions prev ON prev.id = f.previous_id ORDER BY r.id DESC
+          LEFT JOIN revisions r ON r.id = f.id
+          LEFT JOIN revisions prev ON prev.id = f.previous_id ORDER BY f.id DESC
         `).bind(...args, limit, offset).all();
         const viewer = await currentUser(request, env);
         const canEdit = !(await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title));
         const canRestore = Boolean(viewer) && canEdit && !(await activeBlock(request, env, viewer));
         const deleted = await wasPageDeleted(env, title);
-        const image = await documentImage(env, title);
-        const upload = image && title === "파일:" + image.filename
-          ? {created_at:image.created_at, summary:image.summary, key:image.key} : null;
-        return response({ revisions: (result.results || []).map(withAuthorRole), ...(upload ? {upload} : {}),
+        const upload = image ? {created_at:image.created_at, summary:image.summary, key:image.key} : null;
+        const revisions = [];
+        for (const row of result.results || []) {
+          if (image && row.id === -1) revisions.push(await uploadRevision(env, title, image, withSource));
+          else revisions.push(withAuthorRole(image ? fileRevisionNumbers(row) : row));
+        }
+        return response({ revisions, ...(upload ? {upload} : {}),
           deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
         const title = cleanTitle(url.searchParams.get("title"));
-        if (!Number.isSafeInteger(id) || id < 1) return response({ error: "올바른 버전 ID가 아닙니다." }, 400, cors);
+        if (!Number.isSafeInteger(id) || (id < 1 && id !== -1)) return response({ error: "올바른 버전 ID가 아닙니다." }, 400, cors);
         if (!title) return response({ error: "문서 제목을 지정해야 합니다." }, 400, cors);
         if (!await canReadRelatedPage(env, title)) return readDenied(cors);
         await ensureRevisionReadSchema(env);
+        const image = await documentImage(env, title, true);
+        if (id === -1) {
+          if (!image) return response({ error:"해당 문서에 속한 업로드 기록을 찾을 수 없습니다." }, 404, cors);
+          return response({revision:{...await uploadRevision(env, title, image, true), image}}, 200, cors);
+        }
+        await ensurePageAliasSchema(env);
         const revision = await env.DB.prepare(`
           SELECT r.id, r.title, r.content, r.editor, r.created_at, r.summary, r.is_deleted,
                  (SELECT count(*) FROM revisions p WHERE p.title = r.title AND p.id <= r.id) AS rev_no,
-                 ${revisionMetadataSql}
+                 ${movementSql}, ${revisionMetadataSql}
           FROM revisions r WHERE r.id = ? AND r.title = ?
         `).bind(id, title).first();
         if (!revision) return response({ error: "해당 문서에 속한 버전을 찾을 수 없습니다." }, 404, cors);
-        return response({ revision: withAuthorRole(revision) }, 200, cors);
+        const value = withAuthorRole(revision);
+        if (image) {
+          value.rev_no++;
+          value.image = image;
+        }
+        return response({revision:image ? fileRevisionNumbers(value) : value}, 200, cors);
       }
       if (url.pathname === "/api/revision/restore" && request.method === "POST") {
         const user = contributor;
         if (!user) return response({ error: "버전을 복원하려면 로그인하세요." }, 401, cors);
         if (await authRateLimited(request, env, "revision-restore", 20, 60 * 1000)) return response({ error: "복원 요청이 너무 많습니다. 잠시 후 다시 시도하세요." }, 429, cors);
         const body = await readJsonBody(request), id = Number(body.id), title = cleanTitle(body.title);
-        if (!title || !Number.isSafeInteger(id) || id < 1) return response({ error: "문서 제목 또는 버전 번호가 올바르지 않습니다." }, 400, cors);
+        if (!title || !Number.isSafeInteger(id) || (id < 1 && id !== -1)) return response({ error: "문서 제목 또는 버전 번호가 올바르지 않습니다." }, 400, cors);
         await ensureRevisionSchema(env);
         const db = env.DB;
+        if (id === -1) {
+          if (title !== body.title) return response({error:"파일 문서 이름을 확인하세요."}, 400, cors);
+          if (!await canReadRelatedPage(env, title)) return readDenied(cors);
+          const denied = await checkPageEditPermission(env, user, title);
+          if (denied) return response({error:denied.error}, denied.status, cors);
+          const image = await documentImage(env, title, true);
+          if (!image) return response({error:"해당 문서에 속한 업로드 기록을 찾을 수 없습니다."}, 404, cors);
+          const now = new Date().toISOString();
+          // Verify the same image still has this name within the transaction.
+          // An upload restore only resets the editable description, never the file.
+          const [, restored] = await db.batch([
+            preserveLiveRevision(db, title, "버전 복원 직전 자동 보존", image),
+            db.prepare(`UPDATE pages SET content = '', updated_at = ?
+              WHERE title = ? AND content <> ''
+                AND EXISTS (SELECT 1 FROM images WHERE id = ? AND '파일:' || filename = pages.title)`)
+              .bind(now, title, image.key),
+            recordPageChange(db, title, now, user.username, "이전 버전 #-1 복원")
+          ]);
+          if (!restored.meta.changes) return response({error:"이미 파일을 올렸을 때와 같이 설명이 비어 있거나 파일이 이동되었습니다."}, 409, cors);
+          invalidateNamuServerIndexes();
+          await clearPersistentNamuRenderCache(env);
+          return response({ok:true, title, restored_revision:id, updated_at:now}, 200, cors);
+        }
         const revision = await db.prepare("SELECT is_deleted FROM revisions WHERE id = ? AND title = ?").bind(id, title).first();
         if (!revision) return response({ error: "해당 문서에 속한 버전을 찾을 수 없습니다." }, 404, cors);
         if (revision.is_deleted) return response({ error: "삭제 기록은 복원할 수 없습니다. 삭제 전 버전을 선택하세요." }, 400, cors);
@@ -4230,7 +4304,7 @@ export default {
           await Promise.all([ensureStars(env.DB), ensurePageAliasSchema(env), ensureRevisionSchema(env),
             ensurePageLinkColorsSchema(env), ensureOfficialDocumentSchema(env),
             ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
-          if (!await moveImageDocument(env.DB, image, newFilename)) {
+          if (!await moveImageDocument(env.DB, image, newFilename, user.username)) {
             return response({error:"다른 파일 문서나 기록, 권한 설정과 충돌합니다. 새로고침 후 다른 이름을 선택하세요."}, 409, cors);
           }
           invalidateNamuServerIndexes();

@@ -189,7 +189,12 @@ async function main() {
   assert.equal(rendered.image.key, key);
   assert.equal(rendered.image.categoryTitle, categoryName);
   const history = await (await api("history?" + new URLSearchParams({title:doc}))).json();
-  assert.equal(history.total, 0);
+  assert.equal(history.total, 2);
+  assert.equal(history.revisions[0].moved_from, "파일:" + filename);
+  assert.equal(history.revisions[0].moved_to, doc);
+  assert.equal(history.revisions[1].id, -1);
+  assert.equal(history.revisions[1].upload_key, key);
+  assert.equal(history.revisions[1].summary, publicFields.summary);
   assert.equal(history.upload.key, key);
   assert.equal(history.upload.summary, publicFields.summary);
   assert.equal((await search("유채꽃", "all")).files[0].id, key);

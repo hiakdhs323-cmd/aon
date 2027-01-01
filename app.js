@@ -242,7 +242,7 @@ function syncDocumentEditControls(){
  else canEdit=true;
  if(hasDocument){
   if (!$("edit").disabled) {
-    $("document-raw").hidden = $("document-blame").hidden = Boolean(documentRights.virtualImage);
+    $("document-raw").hidden = $("document-blame").hidden = false;
     $("document-move").hidden = !authenticated || !canEdit || contributionBlocked ||
       currentTitle === FRONT_PAGE || currentTitle === LICENSE_TITLE || documentRights.canMove === false;
   }
@@ -667,6 +667,7 @@ function readRoute(){
     const params = new URLSearchParams(hash.slice("#/history?".length));
     const revision = key => {
       const n = Number(params.get(key));
+      if (n === -1 && params.get("title")?.startsWith("파일:")) return n;
       return Number.isSafeInteger(n) && n > 0 ? n : null;
     };
     const display = params.get("display");
@@ -1710,8 +1711,9 @@ function appendChange(list, change, type) {
     delta.title = "글자 수 변화 " + amount + "자";
   }
   main.append(line);
-  const summary = change.summary || "";
-  const note = change.change_type === "acl" ? "" : change.moved_from ? change.moved_from + "에서 이동" :
+  const summary = change.moved_to ? "" : change.title.startsWith("파일:") && change.summary === "이전 버전 #-1 복원"
+    ? "r1으로 되돌림" : change.summary || "";
+  const note = change.change_type === "acl" ? "" : change.moved_from ? revisionMoveText(change) :
     change.previous_id === null && !/^새 문서/.test(summary) ? "새 문서" : "";
   if (summary || note) {
     const detail = addText(main, "div", summary);
@@ -5432,7 +5434,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   const navigationId = ++pageNavigationSequence;
   editorOriginalTitle = String(title || "");
   creatingFileDescription = false;
-  let revisionId = null;
+  let revisionNumber = null;
   // Refresh the source even when arriving from server-rendered or deferred markup.
   if (editorOriginalTitle) {
     try {
@@ -5443,11 +5445,12 @@ async function editPage(title = currentTitle, content = currentContent, options 
         editorOriginalTitle = currentTitle = "파일:" + latest.image.filename;
         documentRights = {canMove:false, canDelete:false, canRequest:false, virtualImage:true};
         creatingFileDescription = true;
+        revisionNumber = latest.revisionNumber || 1;
         content = "";
       }
       if (latest.page && typeof latest.page.content === "string") {
         editorBaseUpdatedAt = latest.page.updated_at || "";
-        revisionId = latest.page.revisionId;
+        revisionNumber = latest.page.revisionNumber;
         content = latest.page.content;
         currentContent = latest.page.content;
         currentTitle = latest.page.title || editorOriginalTitle;
@@ -5527,7 +5530,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
     }
     $("editor-heading").replaceChildren(link);
   }
-  $("editor-breadcrumb").textContent = editorRequestMode ? "(편집 요청)" : revisionId ? "(r" + revisionId + " 편집)" : "(편집)";
+  $("editor-breadcrumb").textContent = editorRequestMode ? "(편집 요청)" : revisionNumber ? "(r" + revisionNumber + " 편집)" : "(편집)";
   $("editor-breadcrumb").hidden = editorIsNew;
   $("editor-publish-title").textContent = editorRequestMode ? "편집 요청" : editorIsNew ? "문서 등록" : "변경 사항 저장";
   setAonIconLabel($("editor-jump"), "arrow-down-to-line", editorRequestMode ? "제출로 이동" : editorIsNew ? "등록으로 이동" : "저장으로 이동");
@@ -7703,6 +7706,9 @@ async function showMissingDocument(title, deleted, requestId, canCreate) {
 function historyRoute(title, options = {}) {
   return "#/history?" + new URLSearchParams({title, ...options});
 }
+function revisionMoveText(item) {
+  return item.moved_to ? item.moved_from + "에서 " + item.moved_to + "로 문서 이동" : item.moved_from + "에서 이동";
+}
 function revisionLabel(revision) {
   return "r" + (revision.rev_no ?? revision.id);
 }
@@ -7848,7 +7854,7 @@ function historyItemDetails(item, previousId, compact = false, controls = null) 
 function appendRevisionDetails(info, item, title, preview = false) {
   const restored = !item.is_deleted && item.restored_no;
   const acl = item.acl_change;
-  const action = acl ? acl.description : item.is_deleted ? "삭제" : item.moved_from ? item.moved_from + "에서 이동" :
+  const action = acl ? acl.description : item.moved_from ? revisionMoveText(item) : item.is_deleted ? "삭제" :
     restored ? "r" + restored + "으로 되돌림" : item.previous_id === null ? "새 문서" : "";
   const version = revisionLabel(item);
   const number = addText(info, "a", version);
@@ -7859,7 +7865,7 @@ function appendRevisionDetails(info, item, title, preview = false) {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     try {
-      await navigator.clipboard.writeText(await revisionUuid(item.id));
+      await navigator.clipboard.writeText(item.is_upload ? item.upload_key : await revisionUuid(item.id));
       historyToast(version + "의 UUID가 복사되었습니다.");
     } catch {
       historyToast("UUID를 복사하지 못했습니다. 클립보드 권한을 확인하세요.");
@@ -7878,14 +7884,15 @@ function appendRevisionDetails(info, item, title, preview = false) {
     delta.className = "history-delta " + (item.delta > 0 ? "revision-plus" : item.delta < 0 ? "revision-minus" : "");
     delta.title = "글자 수 변화 " + amount + "자";
   }
-  const request = /^편집 요청 #(\d+) 승인:\s*(.*)$/.exec(item.summary || "");
+  const request = !item.is_upload && /^편집 요청 #(\d+) 승인:\s*(.*)$/.exec(item.summary || "");
   if (request) {
     const tag = addText(info, "a", "(편집 요청)");
     tag.href = "#/discussion-request/" + request[1];
     tag.title = "편집 요청 #" + request[1];
     tag.className = "history-action";
   }
-  if (item.editor) {
+  if (item.is_anonymous) addText(info, "span", "비회원");
+  else if (item.editor) {
     const author = addText(info, "a", item.editor);
     author.className = "history-author";
     author.href = recentRoute("all", item.editor);
@@ -7896,7 +7903,7 @@ function appendRevisionDetails(info, item, title, preview = false) {
       author.append(badge);
     }
   } else addText(info, "span", "알 수 없음");
-  const automatic = item.is_deleted ? item.summary === "문서 삭제" : restored || action === item.summary;
+  const automatic = !item.is_upload && (item.is_deleted ? item.summary === "문서 삭제" : restored || item.moved_to || action === item.summary);
   const summary = acl ? acl.reason : automatic ? "" : request ? request[2] : item.summary || "";
   if (summary || (preview && !acl)) addText(info, "span", "(" + summary + ")").className = "change-summary";
 }
@@ -7969,7 +7976,7 @@ function historyNavigation(body) {
   };
   bar.append(historyPagination(), search);
   body.append(bar);
-  if (rev && revMissing) $("record-status").textContent = "해당 리비전을 찾을 수 없습니다.";
+  if ((number || rev) && revMissing) $("record-status").textContent = "해당 리비전을 찾을 수 없습니다.";
 }
 function showHistoryList() {
   syncHistoryRoute();
@@ -7977,23 +7984,8 @@ function showHistoryList() {
   body.replaceChildren();
   $("record-status").textContent = "";
   historyNavigation(body);
-  const showUpload = () => {
-    const {type, upload, offset, total} = historyView;
-    if (type !== "history" || !upload || offset + historyItemsForCompare.length < total) return false;
-    const record = addText(body, "p", "");
-    record.className = "file-upload-record";
-    const date = addText(record,"time",discussionDate(upload.created_at));
-    date.dateTime = upload.created_at;
-    record.append("　");
-    const original = addText(record,"a","파일 올리기");
-    original.href = aonWikiMediaUrl(upload.key);
-    original.target = "_blank";
-    original.rel = "noopener noreferrer";
-    if (upload.summary) record.append("　" + upload.summary);
-    return true;
-  };
   if (!historyItemsForCompare.length) {
-    if (!showUpload()) addText(body, "p", "이 목록에 표시할 기록이 없습니다.").className = "empty-list";
+    addText(body, "p", "이 목록에 표시할 기록이 없습니다.").className = "empty-list";
     return;
   }
   const tools = document.createElement("div");
@@ -8018,6 +8010,7 @@ function showHistoryList() {
   historyItemsForCompare.forEach((item, index) => {
     const row = document.createElement("li");
     row.className = "history-version-row";
+    if (item.is_upload) row.classList.add("file-upload-record");
     const controls = document.createElement("div");
     controls.className = "history-select";
     for (const side of ["A", "B"]) {
@@ -8039,14 +8032,13 @@ function showHistoryList() {
     }
     const previousId = item.previous_id === undefined ? historyItemsForCompare[index + 1]?.id : item.previous_id;
     row.append(historyItemDetails(item, previousId, false, controls));
-    if (item.id === historyView.rev) {
+    if (item.id === historyView.rev || item.rev_no === historyView.number) {
       row.classList.add("history-target");
       row.tabIndex = -1;
     }
     list.append(row);
   });
   syncSelection();
-  showUpload();
   body.append(historyPagination());
   const target = list.querySelector(".history-target");
   if (target) {
@@ -8071,7 +8063,10 @@ async function restoreRevision(id) {
   const item = historyItemsForCompare.find(value => Number(value.id) === Number(id));
   const title = historyDocumentTitle || currentTitle;
   const version = (item ? revisionLabel(item) : "선택한") + " 판" + (item ? " (" + formatRevisionDate(item.created_at) + "에 수정)" : "");
-  if (!window.confirm("'" + title + "' 문서를 " + version + "으로 되돌리시겠습니까?\n현재 문서 내용은 역사에 보존되며 ACL은 그대로 유지됩니다.")) return;
+  const note = id === -1 ? "파일 설명이 비워집니다. 이미지 원본과 업로드 정보, 편집 이력, 권한은 유지됩니다."
+    : title.startsWith("파일:") ? "파일 설명만 복원합니다. 파일명과 이미지 원본, 편집 이력, 권한은 유지됩니다."
+    : "현재 문서 내용은 역사에 보존되며 ACL은 그대로 유지됩니다.";
+  if (!window.confirm("'" + title + "' 문서를 " + version + "으로 되돌리시겠습니까?\n" + note)) return;
   try {
     await api("/api/revision/restore", { method: "POST", body: JSON.stringify({ id: Number(id), title }) });
     invalidateNamuDatabaseCache();
@@ -8155,9 +8150,19 @@ async function renderRevisionPage(revision, requestId) {
   });
   if (historyCanRestore) menuAction("이 리비전으로 되돌리기", "rotate-ccw", () => restoreRevision(id));
   const article = $("article");
-  addText(article, "p", "문서를 불러오는 중…").setAttribute("role", "status");
-  const metadata = await renderNamuMarkup(content, article, title, null, current);
-  if (current() && metadata) renderDocumentMetadata(article, metadata, title, content);
+  if (!revision.image || content) {
+    addText(article, "p", "문서를 불러오는 중…").setAttribute("role", "status");
+    const metadata = await renderNamuMarkup(content, article, title, null, current);
+    if (current() && metadata) renderDocumentMetadata(article, metadata, title, content);
+  }
+  if (current() && revision.image) renderFilePanel(revision.image);
+}
+// A file's binary and upload information are separate from its editable text.
+function emptyFileSource(host, revision) {
+  const message = addText(host, "p", "이 판에는 작성된 파일 설명이 없습니다. ");
+  message.className = "file-empty-source";
+  const link = addText(message, "a", "이미지와 파일 정보 보기");
+  link.href = historyRoute(revision.title, {to: revision.id, display: "render"});
 }
 // Walk backwards only while a line from the selected revision is still unattributed.
 // Keep line numbers across insertions and deletions; never retain entire older sources.
@@ -8273,6 +8278,10 @@ async function showRevisionBlame(id) {
       status.textContent = !lines.length ? "내용이 없는 리비전입니다." :
         pending.size ? "이전 기여를 더 확인해야 하는 줄이 " + pending.size + "개 있습니다." : "";
       if (lines.length) showLines();
+      else if (title.startsWith("파일:")) {
+        status.textContent = "";
+        emptyFileSource(root, selected);
+      }
     } catch (error) {
       if (root.isConnected) status.textContent = error.message;
     }
@@ -8291,6 +8300,7 @@ async function displayRevisions(ids, mode) {
   const body = $("record-body");
   const status = $("record-status");
   const back = makeHistoryButton("역사 목록", showHistoryList, "history", "history-back");
+  status.textContent = "";
   body.replaceChildren();
   const loading = addText(body, "p", "문서 이력을 불러오는 중…");
   loading.className = "compare-intro";
@@ -8320,7 +8330,7 @@ async function displayRevisions(ids, mode) {
   toolbar.append(sourceButton, renderButton);
   const [a, b] = revisions;
   const copy = makeHistoryButton("원문 복사", () => copyRevisionSource(String(a.content || ""), status), "copy");
-  if (!comparing) toolbar.append(copy);
+  if (!comparing && (!a.image || a.content)) toolbar.append(copy);
   if (!comparing && historyCanRestore && !a.is_deleted) toolbar.append(makeHistoryButton("이 리비전으로 되돌리기", () => restoreRevision(a.id), "rotate-ccw"));
   toolbar.append(back);
   const source = document.createElement("div");
@@ -8339,7 +8349,8 @@ async function displayRevisions(ids, mode) {
       button.setAttribute("aria-pressed", String(active));
     }
     if (!preview && !source.childElementCount) {
-      if (comparing) renderSourceDiff(source, a.content, b.content, revisionLabel(a), revisionLabel(b), Boolean(a.acl_change || b.acl_change));
+      if (comparing) renderSourceDiff(source, a.content, b.content, revisionLabel(a), revisionLabel(b), Boolean(a.acl_change || b.acl_change || a.moved_to || b.moved_to));
+      else if (a.image && !a.content) emptyFileSource(source, a);
       else {
         const code = addText(source, "pre", String(a.content || ""));
         code.className = "revision-source-code";
@@ -8361,6 +8372,17 @@ async function displayRevisions(ids, mode) {
         pane.append(heading, categories, article);
         rendered.append(pane);
         if (revision.is_deleted) return addText(article, "p", revision.acl_change ? "삭제된 문서의 ACL을 변경한 판입니다." : "문서가 삭제된 판입니다.");
+        if (revision.image) {
+          const original = addText(pane, "a", "");
+          original.href = heading.querySelector("a").href;
+          original.className = "revision-picture";
+          const image = document.createElement("img");
+          image.src = aonWikiMediaUrl(revision.image.key);
+          image.alt = revision.title + " " + revisionLabel(revision);
+          original.append(image);
+          pane.insertBefore(original, article);
+          if (!revision.content) return;
+        }
         addText(article, "p", "미리보기를 불러오는 중…").setAttribute("role", "status");
         const metadata = await renderNamuMarkup(revision.content, article, revision.title);
         if (metadata) renderDocumentMetadata(article, metadata, revision.title, revision.content);
@@ -8377,7 +8399,8 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
   const params = view || (push ? {} : Object.fromEntries(new URLSearchParams(location.hash.split("?")[1])));
   const type = Object.hasOwn(historyTypes, params.type) ? params.type : "history";
   const positive = key => Number.isSafeInteger(+params[key]) && +params[key] > 0 ? +params[key] : 0;
-  const offset = positive("offset"), rev = positive("rev"), number = positive("number");
+  const offset = positive("offset"), number = positive("number");
+  const rev = title.startsWith("파일:") && params.rev === "-1" ? -1 : positive("rev");
   const limit = Math.min(historyPageSize, positive("limit") || historyPageSize);
   const query = new URLSearchParams({title, type, offset, limit});
   if (rev) query.set("rev", rev);
@@ -8396,7 +8419,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     body.classList.toggle("deleted-page-history", historyDeleted);
     status.textContent = "";
     historyItemsForCompare = (data.revisions || []).map(item => ({...item, id: Number(item.id)}));
-    historyView = {type, upload:data.upload, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, number, limit, revMissing: data.revMissing};
+    historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, number, limit, revMissing: data.revMissing};
     if (!view?.keepSelection) {
       revisionA = previousId || null;
       revisionB = previousId ? revisionId : null;
@@ -8693,8 +8716,10 @@ function mountImageUpload(host, destination = null, initialFile = null) {
   license.target = "_blank";
   license.rel = "noopener";
   policy.append("와 원본의 이용 조건을 확인하고, 확인된 라이선스만 선택해 주세요.");
-  if (!loggedInName && !isWikiAdmin) {
-    addText(fields, "p", "비로그인 상태로 올리면 IP 주소가 업로더로 기록됩니다. 비회원은 올린 파일의 이름을 변경할 수 없습니다.").className = "upload-anonymous";
+  if (loggedInName || isWikiAdmin) {
+    policy.append(" 파일 역사에 계정 이름과 업로드 요약이 공개됩니다.");
+  } else {
+    addText(fields, "p", "비로그인 상태로 올리면 IP 주소가 서버에 기록됩니다. 파일 역사에는 비회원으로 표시되며 파일 이름을 변경할 수 없습니다.").className = "upload-anonymous";
   }
   const status = modal ? $("dialog-status") : addText(form, "p", "");
   if (!modal) {

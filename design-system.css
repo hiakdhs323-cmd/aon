@@ -5289,7 +5289,8 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
 #document-view:has(#file-panel) #document-updated { font-size: .95rem; }
 #document-view:has(#file-panel) #wiki-categories { margin-bottom: 24px; }
 #document-view:has(#file-panel) .wiki-categories { font-size: .9rem; }
-#record-body .file-upload-record { border-top: 1px solid var(--wiki-border); padding: 13px 0; overflow-wrap: anywhere; }
+#record-body .file-empty-source { margin: 0 0 12px; padding: 12px; color: var(--wiki-muted); background: var(--wiki-subtle); font-size: .9rem; }
+#record-body .revision-picture img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; margin: 12px auto; }
 :is(#search,#search-page-form) .search-suggestions .search-file-preview {
   flex: none; width: 30px; height: 30px; display: grid; place-items: center;
   overflow: hidden; border-radius: 3px;

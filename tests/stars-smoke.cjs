@@ -194,11 +194,12 @@ async function test() {
   await rename(first, renamed);
   assert.equal(titleOf(originalThread.id), renamed);
   assert.deepEqual(await get(first,image), {title:renamed,count:1,starred:true});
-  assert.deepEqual(history(renamed), []);
+  assert.deepEqual(history(renamed).map(r => [r.content, r.editor]), [["", "하나"]]);
   assert.equal(db.prepare("SELECT count(*) AS n FROM pages WHERE title = ?").get(renamed).n, 0);
   await save(renamed);
   const authored = history(renamed);
-  assert.equal(authored.length, 1);
+  assert.equal(authored.length, 2);
+  assert.equal(authored[1].content, "본문");
   const oldNameThread = await topic(image);
   assert.equal(titleOf(oldNameThread.id), renamed);
   await save("파일:중복.png");
@@ -215,12 +216,17 @@ async function test() {
   assert.deepEqual(history(renamed), authored);
   assert.deepEqual(await get(first,image), {title:renamed,count:1,starred:true});
   await rename(first, final);
-  assert.deepEqual(history(final), authored);
+  const forward = history(final);
+  assert.deepEqual(forward.slice(0, -1), authored);
+  assert.equal(forward.at(-1).content, "본문");
+  assert.equal(forward.at(-1).editor, "하나");
   assert.deepEqual(history(renamed), []);
   assert.equal(titleOf(oldNameThread.id), final);
   assert.deepEqual(await get(first,renamed), {title:final,count:1,starred:true});
   await rename(first, renamed);
-  assert.deepEqual(history(renamed), authored);
+  assert.deepEqual(history(renamed).slice(0, -1), forward);
+  assert.deepEqual(db.prepare("SELECT old_title, new_title FROM file_moves ORDER BY revision_id").all()
+    .map(row => [row.old_title, row.new_title]), [[image, renamed], [renamed, final], [final, renamed]]);
   assert.equal(titleOf(originalThread.id), renamed);
   await api("acl", admin, "PUT", {title:renamed, scope:"document", permission:"move",
     version:0, rules:[{condition:"everyone",action:"deny"}]});
