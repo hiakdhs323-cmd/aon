@@ -28,21 +28,23 @@ function commons(item) {
   };
 }
 
+// A reuser credits the source. Only the issuing institution applies KOGL marks.
+// https://www.kogl.or.kr/info/faqList.do?dataGroup=2&mstIdx=KOGL_005 (FAQ 8)
 function government(item) {
   const type = Number(item.name.match(/\d/)[0]);
   const commercial = [0,1,3].includes(type);
   const changes = type < 3;
   return {
-    key:"img_opentype0" + (type || 9) + (type ? ".jpg" : ".png"), width:type === 4 ? 148 : type === 1 ? 100 : 125, color:"#00ac92",
-    heading:"이 이미지는 " + link(item.url, escape(item.name)) + " 조건으로 배포됩니다.",
+    color:"#00ac92",
+    heading:"원자료 이용 조건 · " + link(item.url, escape(item.name)),
     content:paragraph(escape(item.label)) +
       paragraph(row("공유", "원본을 복제하거나 온·오프라인으로 배포할 수 있습니다."),
         commercial && row("영리적 이용", "상업적인 용도로도 사용할 수 있습니다."),
         changes && row("변경", "수정하거나 가공한 자료를 공유할 수 있습니다.")) +
-      paragraph(type ? "다음 조건을 지켜 주세요." : "출처 표시 의무는 없습니다. 저작인격권은 존중해 주세요.") +
-      (type ? paragraph(row("출처 표시", "제공 기관과 저작자, 원본 자료명을 표시하고 가능하면 원본 링크를 함께 남겨 주세요."),
+      (type ? paragraph(row("출처 표시", "제공 기관 또는 원저작자와 원본 자료명을 밝혀 주세요. 온라인에서 원본으로 연결할 수 있으면 링크도 함께 표시하세요."),
         !commercial && row("상업적 이용금지", "영리 목적의 이용은 허용되지 않습니다."),
-        !changes && row("변경금지", "내용과 형식을 바꾸지 말고 원본 그대로 사용하세요.")) : "")
+        !changes && row("변경금지", "내용과 형식을 바꾸지 말고 원본 그대로 사용하세요."))
+        : paragraph("출처 표시 의무는 없습니다. 저작인격권은 존중해 주세요."))
   };
 }
 
@@ -54,9 +56,11 @@ function notice(name) {
     const zero = item.name === "CC0" || item.name === "CC-0";
     const logo = item.name === "PD-textlogo";
     return {
-      key:zero ? "cc-zero" : logo ? "pd" : "publicdomain",
-      width:logo ? 32 : 100, color:"#800080",
-      heading:"이 이미지에는 " + link(item.url, escape(item.name)) + " 표시가 있습니다.",
+      // PD-textlogo is a Wikimedia template, not a CC Public Domain Mark.
+      key:logo ? null : zero ? "cc-zero" : "publicdomain",
+      width:100, color:"#800080",
+      heading:logo ? "단순한 글자·도형 로고 · " + link(item.url, escape(item.name))
+        : "이 이미지에는 " + link(item.url, escape(item.name)) + " 표시가 있습니다.",
       content:paragraph(escape(item.terms)) +
         paragraph(row("출처 확인", "원본 자료에서 공개 근거와 이미지에 적용되는 조건을 확인해 주세요."))
     };
@@ -78,11 +82,22 @@ function notice(name) {
         (restricted ? "3. " : "1. ") + source)
   };
 }
+// Return plain text only. The view escapes it or uses a text node.
+export function fileAttribution(source, license) {
+  const original = String(source ?? "").trim();
+  const item = imageLicense(license);
+  const hint = "(가능한 경우 남겨주세요)";
+  if (item?.group !== "공공누리") return original || hint;
+  if (original && original !== hint) return original;
+  return item.name === "공공누리 제0유형" ? "미기재"
+    : "미기재 · 재사용 전에 제공 기관 또는 원저작자와 원본 자료를 확인해 주세요.";
+}
+
 export function fileLicenseNotice(value) {
   const name = String(value || "").trim();
   const {key, width, color, heading, content} = notice(name);
-  const image = '<img class="media-license-mark" width="' + width + '" src="' + licenseMarks[key] +
-    '" alt="' + escape(name || unknownImageLicense) + '">';
+  const image = key ? '<img class="media-license-mark" width="' + width + '" src="' + licenseMarks[key] +
+    '" alt="' + escape(name || unknownImageLicense) + '">' : "";
   return '<aside class="media-license" aria-label="파일 이용 조건" style="border-top-color:' + color + '">' +
     image + '<p class="media-license-heading">' + heading + '</p>' + content + '</aside>';
 }

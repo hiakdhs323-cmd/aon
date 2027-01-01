@@ -6172,7 +6172,7 @@ details:is(.namumark_legacy_TOC,.wiki-fold,.wiki-folding,.wiki-macro-toc,.edit-r
 }
 
 /* Attribution is separate from the community-edited document. */
-:is(#article, #discussion-view) .nbs-notice {
+:is(#article, #discussion-view) :is(.nbs-notice, .asset-notice) {
   margin-block: 1rem 1.5rem;
   padding: clamp(12px, 2vw, 20px);
   border: 1px solid var(--wiki-border);
@@ -6197,3 +6197,11 @@ details:is(.namumark_legacy_TOC,.wiki-fold,.wiki-folding,.wiki-macro-toc,.edit-r
     border: 1px solid var(--wiki-border);
   }
 }
+
+:is(#article, #discussion-view) .asset-notice {
+  & p { word-break: keep-all; }
+  & a { display: inline-block; max-width: 100%; }
+  & h3 { font-size: 1rem; margin: 1rem 0 .4rem; padding: 0; border: 0; }
+  & details + details { margin-block-start: .35rem; }
+}
+.upload-license-preview .media-source { white-space: pre-wrap; overflow-wrap: anywhere; }

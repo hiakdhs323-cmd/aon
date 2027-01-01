@@ -1,9 +1,10 @@
 import { mountProfile, updateAvatar } from "./src/profile.js";
+import { assetNotices } from "./src/asset-notices.js";
 import nbsLicense from "./src/nbs-license.txt";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { prepareTableColors } from "./worker/src/table-colors.js";
-import { imageLicenses } from "./worker/src/image-licenses.js";
-import { fileLicenseNotice } from "./worker/src/file-license-notice.js";
+import { imageLicense, imageLicenses } from "./worker/src/image-licenses.js";
+import { fileAttribution, fileLicenseNotice } from "./worker/src/file-license-notice.js";
 import { initialFileSource } from "./worker/src/file-source.js";
 import { renderPictures } from "./worker/src/picture-article.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
@@ -4155,11 +4156,10 @@ async function showBlockHistory(article, params, requestId, notice) {
     retry.onclick = () => refresh();
   }
 }
-// Keep the skin notice outside the editable CC-licensed document source.
-// The reader and special page coexist in the DOM, so move one disclosure between them.
-function nbsNotice() {
-  const existing = document.querySelector("section[data-nbs-notice]");
-  if (existing) return existing;
+// Keep both notices out of user-editable text and revision snapshots.
+let credits;
+function siteNotices() {
+  if (credits) return credits;
   const notice = document.createElement("section");
   notice.className = "nbs-notice";
   notice.dataset.nbsNotice = "";
@@ -4174,7 +4174,10 @@ function nbsNotice() {
   const details = addText(notice, "details", "");
   addText(details, "summary", "MIT 라이선스 전문");
   addText(details, "pre", nbsLicense).lang = "en";
-  return notice;
+  credits = document.createElement("div");
+  credits.className = "site-notices";
+  credits.append(notice, assetNotices());
+  return credits;
 }
 async function loadSpecialPage(type, pushRoute = true, params = new URLSearchParams(), notice = "") {
   if (!Object.hasOwn(SPECIAL_PAGE_CONFIG, type)) return showHome(pushRoute);
@@ -4206,7 +4209,7 @@ async function loadSpecialPage(type, pushRoute = true, params = new URLSearchPar
     return;
   }
   if (type === "license") {
-    article.append(nbsNotice());
+    article.append(siteNotices());
     const live = () => requestId === pageNavigationSequence && article.isConnected;
     const status = addText(article, "p", "라이선스를 불러오고 있습니다.");
     status.setAttribute("role", "status");
@@ -4677,7 +4680,7 @@ async function renderCategoryPage(name, offset = 0, articleHost = $("article"), 
   }
 }
 function renderDocumentMetadata(article, metadata, docTitle, categorySource = null) {
- if (docTitle === LICENSE_TITLE && article === $("article") && !currentRevisionId) article.prepend(nbsNotice());
+ if (docTitle === LICENSE_TITLE && article === $("article") && !currentRevisionId) article.prepend(siteNotices());
  const normalizeCategoryName=value=>{
   let name=String(value||"").trim();
   while(/^(?:분류|category):/i.test(name))name=name.replace(/^(?:분류|category):/i,"").trim();
@@ -7213,7 +7216,7 @@ function renderFilePanel(image, details = null, target = $("article")) {
     const sourceLine = addText(article, "p", "");
     sourceLine.className = "media-source";
     sourceLine.append("출처: ");
-    const source = image.source || "(가능한 경우 남겨주세요)";
+    const source = fileAttribution(image.source, image.license);
     if (/^https?:\/\/[^\s]+$/i.test(source)) {
       const link = addText(sourceLine, "a", source);
       link.href = source;
@@ -9147,10 +9150,28 @@ function mountImageUpload(host, destination = null, initialFile = null) {
   const licensePreview = addText(fields, "div", "");
   licensePreview.className = "upload-license-preview";
   licensePreview.hidden = true;
+  const originalPrompt = source.placeholder;
+  const sourcePreview = document.createElement("p");
+  sourcePreview.className = "media-source";
+  const previewSource = () => {
+    if (sourcePreview.parentNode === licensePreview) {
+      sourcePreview.textContent = "출처: " + fileAttribution(source.value, licenseMenu.value);
+    }
+  };
+  source.addEventListener("input", previewSource);
   licenseMenu.addEventListener("change", () => {
     licensePreview.hidden = !licenseMenu.value;
     licensePreview.replaceChildren();
     if (licenseMenu.value) licensePreview.insertAdjacentHTML("beforeend", fileLicenseNotice(licenseMenu.value));
+    const item = imageLicense(licenseMenu.value);
+    source.placeholder = originalPrompt;
+    if (item?.group === "공공누리") {
+      if (item.name !== "공공누리 제0유형") {
+        source.placeholder = "제공 기관 또는 저작자, 자료명, 원본 주소를 적어 주세요.";
+      }
+      licensePreview.append(sourcePreview);
+      previewSource();
+    }
   });
   menu("category", "분류", ["사진", "그림", "지도", "도표", "로고", "아이콘", "스크린샷", "기타"]);
   control("summary", "요약", "input", 200, "업로드에 대한 간단한 설명 (선택)");

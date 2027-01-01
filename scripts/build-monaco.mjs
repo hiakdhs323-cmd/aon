@@ -40,7 +40,7 @@ if (/\/skins\/nbs\/assets\/codicon-/i.test(uploadedExtraCss)) {
   throw new Error("Monaco extra CSS must not reference the external NBS Codicon font.");
 }
 const codiconCss = await readFile(`${outputDirectory}/monaco.css`, "utf8");
-await writeFile(`${outputDirectory}/monaco.css`, uploadedEditorCss + "\n" + uploadedExtraCss + "\n" + codiconCss);
+await writeFile(`${outputDirectory}/monaco.css`, "/*! Codicons by Microsoft Corporation and contributors. https://github.com/microsoft/vscode-codicons | CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ | TTF embedded in CSS as a data URI. */\n" + uploadedEditorCss + "\n" + uploadedExtraCss + "\n" + codiconCss);
 
 await copyFile("node_modules/monaco-editor/LICENSE", `${outputDirectory}/LICENSE.monaco.txt`);
 
