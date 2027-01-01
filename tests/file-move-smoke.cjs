@@ -55,10 +55,19 @@ async function test() {
   const move = title => api("file", "PATCH", {id, filename:title.slice(3), editor:"forged"});
   const image = () => db.prepare("SELECT id, owner, filename FROM images WHERE id = ?").get(id);
   const history = (title, type="all") => api("history?" + new URLSearchParams({title, type, include:"content"}));
+  async function fileLinkTarget(name) {
+    const result = await api("render", "POST", {title:"아온", content:"[[" + name + "|alt=다른 이름]]"});
+    const map = result.clientRender?.imageMap || result.imageMap;
+    assert.equal(map["name:" + name.slice(3).toLowerCase()], id);
+    return map["filename:" + id];
+  }
+  assert.equal(await fileLinkTarget(first), "First.png");
   const stale = image();
   await move(first);
   assert.equal((await history(first)).total, 1);
   await move(second);
+  assert.equal(await fileLinkTarget(first), second.slice(3));
+  assert.equal(await fileLinkTarget(second), second.slice(3));
   const initial = (await history(second)).revisions;
   assert.deepEqual(initial.map(row => [row.rev_no, row.content, row.delta]), [[2,"",0],[1,"",0]]);
   assert.equal(initial[1].summary, "파일 First.png을 올림");

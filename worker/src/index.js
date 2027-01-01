@@ -1265,7 +1265,8 @@ async function buildNamuServerDatabase(env, title, content) {
       const [images, aliases] = await Promise.all([
         env.DB.prepare("SELECT id, filename FROM images WHERE filename COLLATE NOCASE IN (" + placeholders + ")")
           .bind(...batch).all(),
-        env.DB.prepare("SELECT alias, image_id FROM image_aliases WHERE alias COLLATE NOCASE IN (" + placeholders + ")")
+        env.DB.prepare("SELECT a.alias, a.image_id, i.filename FROM image_aliases a JOIN images i ON i.id = a.image_id " +
+          "WHERE a.alias COLLATE NOCASE IN (" + placeholders + ")")
           .bind(...batch).all()
       ]);
       imageRows.push(...(images.results || []));
@@ -1304,6 +1305,9 @@ async function buildNamuServerDatabase(env, title, content) {
     if (row.filename && row.id) {
       imageMap.set(imageFileHash(base).toLowerCase() + "." + ext, row.id);
       imageMap.set("name:" + value.toLocaleLowerCase(), row.id);
+      // The alt text may be customized. Keep the exact stored spelling for
+      // file-page links without another lookup per image.
+      imageMap.set("filename:" + row.id, row.filename);
     }
   }
   for (const row of imageAliasRows) {
@@ -1315,6 +1319,7 @@ async function buildNamuServerDatabase(env, title, content) {
     if (row.alias && row.image_id) {
       if (!imageMap.has(key)) imageMap.set(key, row.image_id);
       imageMap.set("name:" + value.toLocaleLowerCase(), row.image_id);
+      imageMap.set("filename:" + row.image_id, row.filename);
     }
   }
 
@@ -1670,7 +1675,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
   }
   const sourceDigest = namuFileHash(sourceText + "\n" + JSON.stringify(colors));
   const includeVersion = /\[include\(|\|\|/i.test(sourceText) ? ":table-colors-v2" : "";
-  const cacheKey = "namutest-main-v7-include-category-isolation:pictures-v1:" + String(title) + ":" + sourceDigest + includeVersion;
+  const cacheKey = "namutest-main-v7-include-category-isolation:pictures-v2:" + String(title) + ":" + sourceDigest + includeVersion;
   // This key omits transcluded sources. Never reuse old output after an ACL
   // change, or store per-viewer link lookups in a shared cache.
   const shared = !env.acl?.restricted;

@@ -195,7 +195,7 @@ assert.match(app, /if\(currentTitle===FRONT_PAGE\)canEdit=Boolean\(isWikiAdmin\)
 
 
 assert.match(worker, /SELECT id, filename FROM images/, "image resolver must load image IDs");
-assert.match(worker, /SELECT alias, image_id FROM image_aliases/, "image alias resolver must load image IDs");
+assert.match(worker, /SELECT a\.alias, a\.image_id, i\.filename FROM image_aliases/, "image alias resolver must load image IDs");
 assert.match(worker, /imageMap/, "client fallback payload must include image mappings");
 assert.match(app, /rewriteClientNamuImageUrls/, "browser fallback must rewrite NamuMark image cache URLs");
 assert.match(app, /wiki-link-external/, "browser fallback must flatten nested external image links");

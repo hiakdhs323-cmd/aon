@@ -1304,9 +1304,15 @@ function applyFinalWikiTypographyAndLinkColors(root){
   });
   root.dataset.aonFinalPresentation="applied";
 }
-// Keep the image destination and the file page as siblings. In particular,
-// never put the file-info link inside an author's document or external link.
-function addArticlePictureLinks(root) {
+// On touch screens reveal one file control at a time. A tap elsewhere
+// dismisses it without swallowing the user's next action.
+function dismissPictureInfo(event) {
+  const frame = document.querySelector(".aon-picture.is-revealed");
+  if (frame && !frame.contains(event.target)) frame.classList.remove("is-revealed");
+}
+document.addEventListener("pointerdown", dismissPictureInfo, true);
+document.addEventListener("focusin", dismissPictureInfo);
+function addArticlePictureLinks(root, imageMap) {
   for (const image of root.querySelectorAll("img[src]")) {
     let url;
     try { url = new URL(image.src); } catch { continue; }
@@ -1337,30 +1343,37 @@ function addArticlePictureLinks(root) {
       frame.style.width = width;
       image.style.width = "100%";
     }
+    frame.append(primary);
+    // Preserve links supplied by the author. Only the renderer's automatic
+    // original-image link gets an independent link to the file document.
+    if (link && (link.origin !== url.origin || link.pathname !== url.pathname)) continue;
+    const filename = imageMap?.["filename:" + key] || key;
     const info = document.createElement("a");
     info.className = "wiki-image-info-btn aon-file-info";
-    info.href = wikiFileRoute(key);
-    info.title = "파일 문서 보기";
-    info.setAttribute("aria-label", (image.alt || "이미지") + " 파일 문서 보기");
-    frame.append(primary, info);
-    // Hide controls that would cover small icons. Re-evaluate on responsive
-    // reflow and when a folded section or a lazy image becomes visible.
-    const size = () => {
-      info.hidden = !image.naturalWidth || image.clientWidth < 48 || image.clientHeight < 40;
-    };
-    info.hidden = true;
-    if (typeof ResizeObserver === "function") new ResizeObserver(size).observe(image);
-    image.addEventListener("load", size);
-    if (image.complete) requestAnimationFrame(size);
-    image.addEventListener("error", () => { info.hidden = true; }, {once:true});
+    info.href = wikiFileRoute(filename);
+    info.rel = "nofollow noopener";
+    info.setAttribute("aria-label", (filename === key && path[1] ? image.alt || "이미지" : filename) + " 파일 문서 보기");
+    info.hidden = !image.naturalWidth;
+    image.addEventListener("load", () => { info.hidden = false; });
+    image.addEventListener("error", () => { info.hidden = true; });
+    frame.append(info);
+    // Keep the original URL for a second tap, keyboard activation, and
+    // browser commands such as opening or copying the original in a new tab.
+    primary.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey || info.hidden || frame.classList.contains("is-revealed")) return;
+      if (event.pointerType !== "touch" && !(event.detail && matchMedia("(hover: none)").matches)) return;
+      event.preventDefault();
+      frame.classList.add("is-revealed");
+    });
   }
 }
 
-function prepareServerRenderedMarkup(root,docTitle){
+function prepareServerRenderedMarkup(root,docTitle,imageMap){
   root.classList.add("namumark-wasm-content");
   sanitizeNamuOutput(root,docTitle);
   decorateExternalLinks(root);
-  addArticlePictureLinks(root);
+  addArticlePictureLinks(root,imageMap);
   const tableScrollSelector=".table_safe,.wiki-table-scroll,.wiki-table,.wiki-table-wrap";
   root.querySelectorAll("table").forEach(table=>{
     if(table.closest("td,th"))return;
@@ -1512,7 +1525,7 @@ async function renderClientParsedDocument(clientRender, target, docTitle, catego
  html=result?.html||"";
  appendSanitizedServerHtml(target, renderPictures(html, source, clientRender?.imageMap, aonWikiMediaUrl));
  rewriteClientNamuImageUrls(target, clientRender?.imageMap);
- prepareServerRenderedMarkup(target,docTitle);
+ prepareServerRenderedMarkup(target,docTitle,clientRender?.imageMap);
  // Rebuild the TOC only when the engine did not emit one and the source
  // explicitly asks for it.
  ensureClientDocumentToc(target, source);
@@ -1641,7 +1654,7 @@ async function renderNamuMarkup(source, target, docTitle = currentTitle || "대�
     } else {
       appendSanitizedServerHtml(staging, data.html);
       rewriteClientNamuImageUrls(staging, data.imageMap);
-      prepareServerRenderedMarkup(staging, docTitle);
+      prepareServerRenderedMarkup(staging, docTitle, data.imageMap);
     }
     if (stale()) return;
     target.replaceChildren(...staging.childNodes);
@@ -9307,7 +9320,7 @@ if (publicEntry) {
    if(location.hash.startsWith("#/"))requestAnimationFrame(readRoute);
    else requestAnimationFrame(()=>loadPage(currentTitle,false,location.hash?location.hash.slice(1):""));
   }else{
-    prepareServerRenderedMarkup($("article"),currentTitle);
+    prepareServerRenderedMarkup($("article"),currentTitle,initialSsrState.metadata?.imageMap);
     ensureClientDocumentToc($("article"), initialSsrState.content, true);
     renderDocumentMetadata($("article"),initialSsrState?.metadata,currentTitle,initialSsrState?.content||"");
    activateAonWikiInteractions($("article")).catch(error => console.warn("초기 문서 상호작용 초기화 실패",error));

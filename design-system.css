@@ -9,6 +9,7 @@ html[data-theme] {
   --wiki-subtle: var(--wiki-panel-soft);
   --wiki-ink: var(--wiki-text);
   --wiki-accent: light-dark(#1764d6, #92bcff);
+  --wiki-dark-link: #ec9f19;
   --wiki-body-link: var(--wiki-link);
   --wiki-body-link-hover: var(--wiki-link-hover);
   --aon-focus: var(--wiki-accent);
@@ -45,7 +46,7 @@ html[data-theme="dark"] {
   --wiki-muted: #b3b3b3;
   --wiki-border: #555;
   --wiki-border-strong: #696969;
-  --wiki-link: #ec9f19;
+  --wiki-link: var(--wiki-dark-link);
   --wiki-link-hover: #ffbd4c;
   --wiki-danger: #ff8585;
   --wiki-warning-bg: #393323;
@@ -5175,43 +5176,61 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   vertical-align: middle;
 }
 .namumark-wasm-content .aon-picture > a.aon-file-info {
-  display: grid;
-  place-items: center;
   position: absolute;
-  top: 0;
-  right: 0;
+  display: block;
+  inset: 0 clamp(0px, 100% - 16px, 6px) auto auto;
   box-sizing: border-box;
-  width: 28px;
-  height: 28px;
+  width: 16px;
+  height: 26px;
+  max-height: 100%;
+  padding: 0;
+  margin: 0;
   color: #ffb330 !important;
   background: transparent;
   text-decoration: none;
   opacity: 0;
   pointer-events: none;
-  border-radius: 50%;
-  filter: drop-shadow(0 1px 1px #0009);
 }
 .namumark-wasm-content .aon-picture > a.aon-file-info[hidden] { display: none; }
 .namumark-wasm-content .aon-picture > a.aon-file-info::before {
-  font-size: 16px;
+  position: absolute;
+  top: clamp(0px, 100% - 16px, 5px);
+  right: 0;
+  width: 16px;
+  height: 16px;
   margin: 0;
+  background: currentColor;
+  content: "";
+  mask: var(--aon-icon-info) center / contain no-repeat;
 }
-.namumark-wasm-content .aon-picture:is(:hover,:focus-within) > a.aon-file-info {
+@media (hover: hover) {
+  .namumark-wasm-content .aon-picture:hover > a.aon-file-info {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.namumark-wasm-content .aon-picture:is(.is-revealed,:has(:focus-visible)) > a.aon-file-info {
   opacity: 1;
   pointer-events: auto;
 }
 .namumark-wasm-content .aon-picture > a.aon-file-info:is(:focus-visible,:hover) {
-  background: #111a;
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
+  color: var(--wiki-dark-link) !important;
+  text-decoration: none;
 }
-@media (hover: none), (any-pointer: coarse) {
+.namumark-wasm-content .aon-picture > a.aon-file-info:is(:focus-visible,:hover)::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.15' fill='none' stroke='black' stroke-width='1.7'/%3E%3Ccircle cx='8' cy='4.55' r='1'/%3E%3Cpath d='M6.6 7H8.3V11.5M6.5 11.5H10' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.namumark-wasm-content .aon-picture > a.aon-file-info:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (any-pointer: coarse) {
   .namumark-wasm-content .aon-picture > a.aon-file-info {
-    width: 34px;
-    height: 34px;
-    opacity: 1;
-    pointer-events: auto;
+    right: 0;
+    width: min(40px,100%);
+    height: 40px;
   }
+  .namumark-wasm-content .aon-picture > a.aon-file-info::before { right: clamp(0px, 100% - 16px, 6px); }
 }
 
 /* File documents and image results share the same media URLs. */
