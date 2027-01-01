@@ -5178,11 +5178,12 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
 .namumark-wasm-content .aon-picture > a.aon-file-info {
   position: absolute;
   display: block;
-  inset: 0 clamp(0px, 100% - 16px, 6px) auto auto;
+  /* Match the mouse target to the painted circle, including its corners. */
+  inset: clamp(0px, 100% - 16px, 5px) clamp(0px, 100% - 16px, 6px) auto auto;
   box-sizing: border-box;
-  width: 16px;
-  height: 26px;
-  max-height: 100%;
+  width: min(16px, 100%);
+  height: min(16px, 100%);
+  border-radius: 50%;
   padding: 0;
   margin: 0;
   color: #ffb330 !important;
@@ -5194,10 +5195,11 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
 .namumark-wasm-content .aon-picture > a.aon-file-info[hidden] { display: none; }
 .namumark-wasm-content .aon-picture > a.aon-file-info::before {
   position: absolute;
-  top: clamp(0px, 100% - 16px, 5px);
+  top: 0;
   right: 0;
-  width: 16px;
-  height: 16px;
+  width: min(16px, 100%);
+  height: min(16px, 100%);
+  pointer-events: none;
   margin: 0;
   background: currentColor;
   content: "";
@@ -5214,7 +5216,7 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   pointer-events: auto;
 }
 .namumark-wasm-content .aon-picture > a.aon-file-info:is(:focus-visible,:hover) {
-  color: var(--wiki-dark-link) !important;
+  color: light-dark(#5b72da, var(--wiki-dark-link)) !important;
   text-decoration: none;
 }
 .namumark-wasm-content .aon-picture > a.aon-file-info:is(:focus-visible,:hover)::before {
@@ -5224,13 +5226,16 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
-@media (any-pointer: coarse) {
-  .namumark-wasm-content .aon-picture > a.aon-file-info {
-    right: 0;
-    width: min(40px,100%);
-    height: 40px;
-  }
-  .namumark-wasm-content .aon-picture > a.aon-file-info::before { right: clamp(0px, 100% - 16px, 6px); }
+/* Expand only the revealed touch control, never a mouse hover target. */
+.namumark-wasm-content .aon-picture.is-revealed > a.aon-file-info {
+  inset: 0 0 auto auto;
+  width: min(40px, 100%);
+  height: min(40px, 100%);
+  border-radius: 0;
+}
+.namumark-wasm-content .aon-picture.is-revealed > a.aon-file-info::before {
+  top: clamp(0px, 100% - 16px, 5px);
+  right: clamp(0px, 100% - 16px, 6px);
 }
 
 /* File documents and image results share the same media URLs. */
