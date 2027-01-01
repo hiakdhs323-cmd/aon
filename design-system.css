@@ -5222,7 +5222,7 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   color: light-dark(#5b72da, var(--wiki-dark-link)) !important;
   text-decoration: none;
 }
-.namumark-wasm-content .aon-picture > a.aon-file-info:is(:focus-visible,:hover)::before {
+.namumark-wasm-content .aon-picture > a.aon-file-info:focus-visible:not(:hover)::before {
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7.15' fill='none' stroke='black' stroke-width='1.7'/%3E%3Ccircle cx='8' cy='4.55' r='1'/%3E%3Cpath d='M6.6 7H8.3V11.5M6.5 11.5H10' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 .namumark-wasm-content .aon-picture > a.aon-file-info:focus-visible {
