@@ -5215,26 +5215,8 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
 }
 
 /* File documents and image results share the same media URLs. */
-#discussion-view .media-detail {
+#document-view #file-panel {
   min-width: 0;
-  & .media-detail-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  & .media-detail-heading h1 {
-    min-width: 0;
-    font: 700 1.8rem/1.4 var(--ui-font);
-    letter-spacing: -.035em;
-    color: var(--wiki-ink);
-    margin: 0;
-    padding: 0;
-    border: 0;
-    overflow-wrap: anywhere;
-  }
-  & .article-namespace { box-shadow: inset 0 -.23em var(--wiki-border); }
   & :is(.media-actions,.media-markup) {
     display: flex; align-items: stretch; min-width: 0;
     & :is(a,button) {
@@ -5254,26 +5236,34 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
     color: var(--wiki-muted); font-size: .875rem; margin: 9px 0 20px;
     & > * + *::before { content: "·"; margin: 0 8px; }
   }
-  & .media-category {
-    padding: 4px 9px; border: 1px solid var(--wiki-border); border-radius: 4px;
-    font-size: .875rem; background: var(--wiki-panel-soft); margin: 0 0 18px;
-    & :is(a,span) { margin-inline-start: 8px; }
-  }
   & .media-full-image {
     display: block; width: fit-content; max-width: 100%;
     padding: 0; margin: 0 0 20px; cursor: zoom-in;
     & img {
-      display: block; height: auto; width: auto; max-width: 100%; max-height: 85vh;
+      display: block; height: auto; width: auto; max-width: 100%; max-height: none;
       object-fit: contain; object-position: top left;
     }
   }
-  & .media-description {
-    display: grid; grid-template-columns: max-content minmax(0,1fr);
-    padding: 0; margin: 0 0 20px; border-top: 1px solid var(--wiki-border);
-    & :is(dt,dd) { margin: 0; padding: 11px 14px; border-bottom: 1px solid var(--wiki-border); }
-    & dt { font-weight: 600; background: var(--wiki-panel-soft); }
-    & dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+  overflow-wrap: anywhere; color: var(--wiki-text); margin: 0 0 20px;
+  & .media-license {
+    display: flow-root; padding: 12px 14px 16px; margin: 18px 0 14px;
+    border: 1px solid light-dark(#aaa,#808080);
+    border-top: 5px solid light-dark(#ccc,#353535);
+    background: var(--wiki-panel); line-height: 1.55;
+    & strong { font-size: 1.25rem; font-weight: 600; }
+    & p { margin: 1.1rem 0 0; font-size: .95rem; }
+    & > span {
+      float: right; display: grid; place-items: center;
+      font: 700 4rem/1 Arial, sans-serif; width: 78px; height: 78px;
+      color: light-dark(#586472,#c4c8cd); margin: 3px 4px 7px 18px;
+      border: 2px solid var(--wiki-border); border-radius: 50%;
+    }
   }
+  & .media-source { white-space: pre-wrap; margin: 8px 0; line-height: 1.55; }
+  & .media-extra { margin: 16px 0 0; padding: 0; border: 0; background: none; }
+  & summary { width: fit-content; cursor: pointer; font-size: .95rem; color: var(--wiki-link); }
+  & .media-markup { margin-top: 12px; max-width: 570px; }
+  & .media-actions { flex-wrap: wrap; }
   & .media-markup input {
     flex: 1; min-width: 0; padding: 6px 10px; background: var(--wiki-subtle);
     border: 1px solid var(--record-control-border,var(--wiki-border)); border-right: none;
@@ -5286,25 +5276,32 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   background: var(--wiki-panel-soft); border: 1px solid var(--wiki-border);
   &:hover { border-color: var(--wiki-link); }
 }
-#search-view .search-file-row .search-result-title { display: block; }
-#search-view .search-file-row .article-namespace { box-shadow: inset 0 -.2em var(--wiki-border); }
-#search-view .search-file-row .search-result-snippet { margin-top: 8px; }
 #search-view .search-file-row .search-result-meta a { color: var(--wiki-link); }
-#search-view .search-file-row .search-result-meta { align-items: baseline; }
+#search-view .search-result-main > h3 { padding: 0; margin: 0; border: 0; }
+#search-view .search-result-summary { background: light-dark(#f5f5f5,#292929); }
+#search-view #search-result-count { display: flow-root; }
+#search-view #search-result-count, #search-view .search-result-row { border-color: light-dark(#aaa,#ddd); }
+#search-view .search-result-title .aon-ui-icon { width: 32px; height: 28px; padding: 4px; border-radius: 14px; background: #555; }
+#search-view #search-page-form :is(.search-input-row,select) { background: light-dark(#fff,#000); border-color: light-dark(#777,#ccc); }
+#search-view #search-page-form .search-page-submit { background: #006fca; border-color: #006fca; }
+#search-view #search-page-form .search-page-submit:hover { background: #005eaf; }
+#document-view:has(#file-panel) .article-titlebar h1 { font-size: 1.9rem; line-height: 1.5; overflow-wrap:anywhere; }
+#document-view:has(#file-panel) #document-updated { font-size: .95rem; }
+#document-view:has(#file-panel) #wiki-categories { margin-bottom: 24px; }
+#document-view:has(#file-panel) .wiki-categories { font-size: .9rem; }
+#record-body .file-upload-record { border-top: 1px solid var(--wiki-border); padding: 13px 0; overflow-wrap: anywhere; }
 :is(#search,#search-page-form) .search-suggestions .search-file-preview {
   flex: none; width: 30px; height: 30px; display: grid; place-items: center;
   overflow: hidden; border-radius: 3px;
   & img { display: block; max-width: 100%; width: 100%; height: 30px; object-fit: contain; }
 }
 @media(max-width: 640px) {
-  #discussion-view .media-detail {
-    & .media-detail-heading h1 { font-size: 1.45rem; }
+  #document-view #file-panel {
     & .media-actions a { padding: 7px; font-size: .875rem; }
-    & p.media-facts time { width: 100%; }
-    & p.media-facts time + span::before { display: none; }
-    & .media-description :is(dt,dd) { padding: 8px; }
+    & .media-license > span { width: 64px; height: 64px; font-size: 3.25rem; margin-inline: 10px 0; }
     & .media-markup input { font-size: 1rem; }
   }
+  #search-view #search-only-images { margin-left: 6px; font-size: .85rem; }
   #search-view .search-result-row .search-file-preview { width: 70px; height: 70px; }
 }
 

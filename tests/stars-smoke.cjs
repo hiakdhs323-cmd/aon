@@ -171,6 +171,71 @@ async function test() {
   await remove(moved);
   assert.deepEqual((await list(first)).map(item => item.title), [front]);
   assert.equal((await list(second))[0].deleted, true);
+  // A real image supports document actions without a placeholder page.
+  const id = crypto.randomUUID();
+  const image = "파일:연습.png", renamed = "파일:나무.png", final = "파일:열매.png";
+  db.prepare("INSERT INTO images (id, filename, content_type, data_base64, owner, created_at) VALUES(?, ?, 'image/png', '', '하나', ?)")
+    .run(id, image.slice(3), new Date().toISOString());
+  const rename = (actor, name, status) => api("file", actor, "PATCH", {id, filename:name.slice(3)}, status);
+  const topic = (pageTitle, status = 201) => api("discussions", first, "POST",
+    {pageTitle, title:"파일 토론", body:"첫 글"}, status);
+  const titleOf = id => db.prepare("SELECT page_title FROM discussions WHERE id = ?").get(id).page_title;
+  const history = name => db.prepare("SELECT id, content, editor FROM revisions WHERE title = ? ORDER BY id").all(name);
+  const current = () => "파일:" + db.prepare("SELECT filename FROM images WHERE id = ?").get(id).filename;
+  await put(first, "파일:누락.png", true, 404);
+  await topic("파일:누락.png", 404);
+  assert.deepEqual(await put(first, "File:연습.PNG", true), {title:image,count:1,starred:true});
+  assert.equal((await list(first)).find(item => item.title === image).deleted, false);
+  const originalThread = await topic(image);
+  const another = await topic(front);
+  await api("discussion", admin, "PATCH", {id:another.id, action:"move", pageTitle:image});
+  assert.equal(titleOf(another.id), image);
+  await rename(second, renamed, 403);
+  await rename(first, renamed);
+  assert.equal(titleOf(originalThread.id), renamed);
+  assert.deepEqual(await get(first,image), {title:renamed,count:1,starred:true});
+  assert.deepEqual(history(renamed), []);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM pages WHERE title = ?").get(renamed).n, 0);
+  await save(renamed);
+  const authored = history(renamed);
+  assert.equal(authored.length, 1);
+  const oldNameThread = await topic(image);
+  assert.equal(titleOf(oldNameThread.id), renamed);
+  await save("파일:중복.png");
+  await rename(first, "파일:중복.png", 409);
+  assert.equal(current(), renamed);
+  assert.equal(titleOf(oldNameThread.id), renamed);
+  // A failure at the last write must roll back the title, the old name
+  // reservation, edits, existing threads and subscriptions together.
+  db.exec("CREATE TRIGGER stop_move BEFORE UPDATE OF filename ON images BEGIN SELECT RAISE(ABORT,'simulated rename failure'); END");
+  await rename(first, final, 500);
+  db.exec("DROP TRIGGER stop_move");
+  assert.equal(current(), renamed);
+  assert.equal(titleOf(oldNameThread.id), renamed);
+  assert.deepEqual(history(renamed), authored);
+  assert.deepEqual(await get(first,image), {title:renamed,count:1,starred:true});
+  await rename(first, final);
+  assert.deepEqual(history(final), authored);
+  assert.deepEqual(history(renamed), []);
+  assert.equal(titleOf(oldNameThread.id), final);
+  assert.deepEqual(await get(first,renamed), {title:final,count:1,starred:true});
+  await rename(first, renamed);
+  assert.deepEqual(history(renamed), authored);
+  assert.equal(titleOf(originalThread.id), renamed);
+  await api("acl", admin, "PUT", {title:renamed, scope:"document", permission:"move",
+    version:0, rules:[{condition:"everyone",action:"deny"}]});
+  await rename(first, final, 403);
+  assert.equal(current(), renamed);
+  await rename(admin, final);
+  await rename(first, renamed, 403);
+  assert.equal(current(), final);
+  assert.equal(titleOf(originalThread.id), final);
+  await api("acl", admin, "PUT", {title:final, scope:"document", permission:"read",
+    version:0, rules:[{condition:"user",value:"둘째",action:"allow"}]});
+  await get(first, image, 403);
+  await topic(image, 403);
+  assert.equal((await list(first)).some(item => item.title === final), false);
+  console.log("File stars, threads, aliases, title collisions, authorization and description history passed.");
   await api("logout", first, "POST", {});
   await api("stars", first, "GET", undefined, 401);
   await put(first, front, false, 401);

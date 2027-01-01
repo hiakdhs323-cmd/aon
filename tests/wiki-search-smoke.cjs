@@ -99,9 +99,27 @@ async function main() {
   sqlite.prepare("INSERT INTO images(id, filename, content_type, created_at, data_base64) VALUES(?,?,?,?,?)").run("two", "실험.png", "image/png", "2026-01-01", "");
   const first = await search("실험", "all", {page:"1"});
   const second = await search("실험", "all", {page:"2"});
-  assert.deepEqual([first.pages.length,first.files.length,first.has_more], [5,0,true]);
-  assert.deepEqual([second.pages.length,second.files.length,second.has_more], [1,1,false]);
-  assert.equal(second.files[0].id, "two");
+  const ordered = data => [...data.pages, ...data.files].sort((a,b) => a.search_position - b.search_position);
+  assert.deepEqual([first.pages.length,first.files.length,first.has_more], [4,1,true]);
+  assert.deepEqual([second.pages.length,second.files.length,second.has_more], [2,0,false]);
+  assert.equal(first.files[0].id, "two");
+  assert.deepEqual(ordered(first).map(item => item.search_position), [0,1,2,3,4]);
+  assert.deepEqual(ordered(second).map(item => item.search_position), [0,1]);
+  assert.deepEqual(ordered(first).slice(0,3).map(item => item.title || item.filename),
+    ["실험", "실험.png", "실험:예시"]);
+  assert.equal(first.files_has_more, false);
+  assert.equal(first.pages_has_more, true);
+  assert.equal(second.file_offset, 1);
+  assert.equal(first.total, 7);
+  const beyond = await search("실험", "all", {page:"5"});
+  assert.deepEqual([beyond.total,beyond.pages,beyond.files,beyond.has_more], [7,[],[],false]);
+  const independent = await search("실험", "title", {page_offset:"3", file_offset:"1"});
+  assert.deepEqual([independent.pages.length,independent.files.length,independent.total], [3,0,7]);
+  const alias = await search("이전지도.PNG", "title", {page:"1",resolve:"1"});
+  assert.equal(alias.direct_file, "아온 지도.png");
+  assert.equal(alias.files[0].id, "one");
+  assert.equal((await search("이전지도.PNG", "content")).file_total, 0);
+  assert.equal((await search("이전지도.PNG", "all", {namespace:"문서"})).file_total, 0);
   // Existing databases need the poll index even if the initial schema lacked it.
   sqlite.exec("DROP INDEX IF EXISTS idx_pages_created_at");
   insert.run("새 글", "", "2026-01-02", "2026-01-02");
@@ -155,12 +173,25 @@ async function main() {
     checkMetadata(image, publicFields);
   }
   for (const q of ["파일:봄.풍경.png", "File: 유채꽃", "직접촬영", "CC BY-SA", "제주풍경", "풍경 20%_!", '파일:"제주 풍경"', '"File:제주 풍경"']) {
-    const data = await search(q, "title", q.includes(":") ? {} : {namespace:"파일"});
+    const data = await search(q, "all", q.includes(":") ? {} : {namespace:"파일"});
     assert.equal(data.page_total, 0);
     assert.equal(data.file_total, 1, q);
     assert.equal(data.files[0].id, key);
     checkMetadata(data.files[0], publicFields);
   }
+  const doc = "파일:봄.풍경.v2.png";
+  const categoryName = "파일/제주 풍경";
+  const category = await (await api("category?" + new URLSearchParams({name:categoryName}))).json();
+  assert.deepEqual(category.pages.map(page => page.title), [doc]);
+  assert.equal((await (await api("categories")).json()).categories.find(row => row.name === categoryName).count, 1);
+  const rendered = await (await api("render?" + new URLSearchParams({title:doc}))).json();
+  assert.equal(rendered.page, null);
+  assert.equal(rendered.image.key, key);
+  assert.equal(rendered.image.categoryTitle, categoryName);
+  const history = await (await api("history?" + new URLSearchParams({title:doc}))).json();
+  assert.equal(history.total, 0);
+  assert.equal(history.upload.key, key);
+  assert.equal(history.upload.summary, publicFields.summary);
   assert.equal((await search("유채꽃", "all")).files[0].id, key);
   assert.equal((await search("유채꽃", "title")).file_total, 0);
   assert.equal(sqlite.prepare("SELECT count(*) n FROM pages WHERE title LIKE '파일:%'").get().n, 0);
@@ -202,6 +233,8 @@ async function main() {
   for (const scope of ["title", "all"]) {
     assert.ok((await search("미리보기", scope)).pages.every(row => !("thumbnail_id" in row)));
   }
+  const textResults = await search("미리보기", "title", {snippets:"1",thumbnails:"0",page:"1"});
+  assert.ok(textResults.pages.length && textResults.pages.every(row => !("thumbnail_id" in row)));
   assert.equal(thumbnailQueries, 0);
   const results = await search("미리보기", "title", {snippets:"1"});
   assert.deepEqual(results.pages.map(p => p.title), ["미리보기1", "미리보기2", "미리보기3", "미리보기4"]);
@@ -225,6 +258,59 @@ async function main() {
   assert.deepEqual(remaining.files.map(file => file.filename), ["나.png", "다.png"]);
   assert.equal(remaining.has_more, false);
   assert.deepEqual(remaining.files, (await search("File:", "all", {page:"2"})).files);
+  // Scopes also apply within the file namespace. Searchable descriptions
+  // belong to the existing upload and must never produce duplicate results.
+  for (const namespace of ["", "파일", "File"]) {
+    assert.equal((await search("유채꽃", "title", {namespace})).file_total, 0);
+    assert.equal((await search("유채꽃", "content", {namespace})).file_total, 1);
+    assert.equal((await search("20%_!", "raw", {namespace})).file_total, 1);
+    assert.equal((await search("봄.풍경", "title", {namespace})).file_total, 2);
+    assert.equal((await search("봄.풍경", "content", {namespace})).file_total, 0);
+  }
+  insert.run("파일:아온 지도.png", "[[분류:사진]]\n비행 경로를 표시한 지도.", "2025-01-01", "2026-01-10");
+  insert.run("파일:남은 설명", "업로드 없이 남은 지도 설명", "2025-01-01", "2026-01-01");
+  insert.run("File:실험.png", "영어 이름공간", "2025-01-01", "2026-01-02");
+  for (const q of ["아온 지도.png","파일:아온 지도.png","File:이전지도.png"]) {
+    const data = await search(q, "title", {page:"1",snippets:"1",resolve:"1"});
+    assert.deepEqual([data.page_total, data.file_total, data.total], [0,1,1]);
+    assert.equal(data.files[0].document_title, "파일:아온 지도.png");
+    assert.equal(data.files[0].updated_at, "2026-01-10");
+    assert.equal(data.files[0].snippet, "비행 경로를 표시한 지도.");
+    assert.equal(data.direct_file, "아온 지도.png");
+  }
+  // Explicitly authored File: pages are distinct from the canonical 파일: document.
+  assert.equal((await search("영어 이름공간", "content", {namespace:"파일"})).pages[0].title, "File:실험.png");
+  assert.equal((await search("비행 경로", "title", {namespace:"파일"})).total, 0);
+  assert.equal((await search("비행 경로", "content", {namespace:"파일"})).files[0].id, "one");
+  assert.match((await search("분류:사진", "raw", {namespace:"파일"})).files[0].snippet, /\[\[분류:사진\]\]/);
+  assert.equal((await search("파일:남은 설명", "title")).pages[0].title, "파일:남은 설명");
+  const listingWithDocs = await search("", "all", {namespace:"파일", page:"1"});
+  assert.deepEqual([listingWithDocs.file_total, listingWithDocs.page_total], [7,2]);
+  sqlite.prepare("INSERT INTO wiki_acl VALUES('document','파일:이전 지도.png','read',?,1,'[]')")
+    .run(JSON.stringify([{condition:"everyone",action:"deny"}]));
+  assert.equal((await search("이전지도", "title")).file_total, 0);
+  assert.equal((await search("아온지도", "title")).files[0].aliases, null);
+  sqlite.prepare("INSERT INTO wiki_acl VALUES('document','파일:아온 지도.png','read',?,1,'[]')")
+    .run(JSON.stringify([{condition:"everyone",action:"deny"}]));
+  for (const q of ["아온 지도.png", "이전지도", "비행 경로"]) {
+    const hidden = await search(q, "all", {namespace:"파일",page:"1",snippets:"1",resolve:"1"});
+    assert.deepEqual([hidden.total, hidden.files, hidden.direct_title, hidden.direct_file], [0,[],null,null]);
+  }
+  insert.run("숨긴 자료 링크", "[[파일:이전 지도.png]]", "2026-01-01", "2026-01-01");
+  assert.equal((await search("숨긴 자료 링크", "title", {snippets:"1"})).pages[0].thumbnail_id, undefined);
+  insert.run("새 이름으로 연결", "[[https://example.org|[[File:봄.풍경.png|width=80]]]] [[파일:봄.풍경.v2.png]]", "2026-01-01", "2026-01-01");
+  const links = await (await api("backlinks?" + new URLSearchParams({title:doc}))).json();
+  assert.equal(links.backlinks.find(row => row.title === "새 이름으로 연결").count, 2);
+  sqlite.prepare("INSERT INTO page_aliases(alias, title, created_at) VALUES(?,?,?)").run("파일:옛문서.png", "사진 안내", "2026-01-01");
+  assert.equal((await (await upload("옛문서")).json()).filename,"옛문서 (2).png");
+  sqlite.prepare("INSERT INTO wiki_acl VALUES('namespace','파일','read',?,1,'[]')")
+    .run(JSON.stringify([{condition:"everyone",action:"deny"}]));
+  const denied = await search("", "all", {namespace:"파일", page:"1"});
+  assert.deepEqual([denied.total, denied.files, denied.pages], [0,[],[]]);
+  for (const route of ["file?name=" + key, "backlinks?title=" + encodeURIComponent(doc), "render?title=" + encodeURIComponent(doc)]) {
+    assert.equal((await api(route)).status, 403, route);
+  }
+  console.log("Mixed search order, paging, file scopes, merged descriptions and ACL passed.");
   console.log("Upload metadata, atomicity, file search, alias lookup, ACL and batched thumbnails passed.");
   console.log("Wiki search ranking, phrases, aliases, namespaces, scopes and pagination passed.");
 }

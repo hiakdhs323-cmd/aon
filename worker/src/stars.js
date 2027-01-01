@@ -1,3 +1,5 @@
+import { documentSource } from "./image-document.js";
+
 // Stars belong to an account and a document's title. There is deliberately no
 // foreign key to pages: deleting a document leaves its history and stars intact.
 const initialized = new WeakSet();
@@ -27,9 +29,10 @@ export async function setStar(db, title, user, starred) {
   if (starred) {
     // A concurrent move or deletion must not leave a new, orphaned star.
     // Retrying the same PUT preserves the original timestamp.
+    const source = documentSource(title);
     await db.prepare(`INSERT OR IGNORE INTO page_stars (user_id, title, starred_at)
-      SELECT ?, title, ? FROM pages WHERE title = ?`)
-      .bind(user.id, new Date().toISOString(), title).run();
+      SELECT ?, title, ? FROM (${source.sql})`)
+      .bind(user.id, new Date().toISOString(), ...source.args).run();
   } else {
     await db.prepare("DELETE FROM page_stars WHERE user_id = ? AND title = ?").bind(user.id, title).run();
   }
@@ -42,10 +45,11 @@ export async function listStars(env, user) {
   // there is no live row. Do not issue one D1 request per saved title.
   const { results } = await db.prepare(`SELECT s.title, s.starred_at AS starredAt,
     COALESCE(p.updated_at, (SELECT created_at FROM revisions
-      WHERE title = s.title AND acl_change IS NULL ORDER BY id DESC LIMIT 1), s.starred_at) AS updatedAt,
-    p.title IS NULL AS deleted,
+      WHERE title = s.title AND acl_change IS NULL ORDER BY id DESC LIMIT 1), i.created_at, s.starred_at) AS updatedAt,
+    (p.title IS NULL AND i.id IS NULL) AS deleted,
     (SELECT count(*) FROM page_stars other WHERE other.title = s.title) AS count
     FROM page_stars s LEFT JOIN pages p ON p.title = s.title
+    LEFT JOIN images i ON substr(s.title,1,3) = '파일:' AND i.filename = substr(s.title,4)
     WHERE s.user_id = ?
     ORDER BY updatedAt DESC, starredAt DESC, s.title`).bind(user.id).all();
   return results

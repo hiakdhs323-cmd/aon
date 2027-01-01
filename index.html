@@ -29,7 +29,7 @@
 <!-- AonWiki styles are served from the GitHub Pages origin; do not request the blocked p-e.kr host. -->
 <link rel="stylesheet" href="namumark-aon.css?v=20261229-fold-v2">
 <link rel="stylesheet" href="namumark-interactions-aon.css?v=20261130-footnote-tap">
-<link rel="stylesheet" href="design-system.css?v=20270101-picture-v1">
+<link rel="stylesheet" href="design-system.css?v=20270101-search-v2">
 <style id="aonwiki-shell-styles">
 #wiki-categories .uncategorized-notice, #editor-preview-categories .uncategorized-notice {
   padding: 9px 12px; color: var(--wiki-ink); font: inherit; line-height: 1.5;
@@ -820,13 +820,13 @@ body[data-workspace=directory] #article {
   border: 0; border-radius: 0; box-shadow: none;
 }
 #search-view #search-heading {
-  margin: 0 0 27px; padding: 0; border: 0; color: var(--wiki-text); font: 700 1.8rem/1.5 var(--ui-font);
+  margin: 0 0 24px; padding: 0; border: 0; color: var(--wiki-text); font: 700 1.9rem/1.5 var(--ui-font);
   letter-spacing: -.045em; overflow-wrap: anywhere; outline: none;
 }
 #search-view :is(button,a,select):focus-visible { outline: 2px solid var(--wiki-accent); outline-offset: -2px; }
 #search-view button { cursor: pointer; }
 #search-page-form {
-  display: flex; align-items: center; width: min(100%, 598px); gap: 0; margin: 0 0 16px; padding: 0; border: 0;
+  display: flex; align-items: center; width: min(100%, 580px); gap: 0; margin: 0 0 16px; padding: 0; border: 0; font-size: .9rem;
   border-radius: 0; background: transparent; box-shadow: none;
 }
 #search-page-form :is(.search-input-row, select) {
@@ -834,8 +834,8 @@ body[data-workspace=directory] #article {
   border: 1px solid var(--wiki-border-strong); border-radius: 0; box-shadow: none;
   background: var(--wiki-panel); color: var(--wiki-text); font: inherit;
 }
-#search-page-form select { width: 125px; padding: 0 8px; cursor: pointer; }
-#search-page-form #search-page-scope { width: 100px; }
+#search-page-form select { width: 116px; padding: 0 8px; cursor: pointer; }
+#search-page-form #search-page-scope { width: 94px; }
 #search-page-form .search-input-row { flex: 1; padding: 0; height: 31px; }
 #search-page-form :is(.search-input-row,select):focus-within {
   z-index: 2; border-color: var(--wiki-accent); box-shadow: 0 0 0 2px var(--ui-soft-blue);
@@ -855,7 +855,7 @@ body[data-workspace=directory] #article {
 #search-page-form #search-clear:hover { color: var(--wiki-text); }
 #search-page-form .search-page-submit {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  width: 53px; min-width: 0; height: 30px; min-height: 0; margin: 0; padding: 2px 9px; border: 1px solid var(--ui-primary);
+  width: 50px; min-width: 0; height: 30px; min-height: 0; margin: 0; padding: 2px 9px; border: 1px solid var(--ui-primary);
   border-radius: 0; background: var(--ui-primary); color: white; font: inherit; white-space: nowrap;
 }
 #search-page-form .search-page-submit .aon-ui-icon { display: none; }
@@ -903,13 +903,13 @@ body[data-workspace=directory] #article {
   background: var(--wiki-panel-soft); color: var(--wiki-link);
 }
 #search-view .search-result-row {
-  display: flex; align-items: start; gap: 12px; min-height: 0; margin: 0; padding: 24px 0 18px;
+  display: flex; align-items: start; gap: 12px; min-height: 0; margin: 0; padding: 21px 0 18px;
   border: 0; border-bottom: 1px solid var(--wiki-border); border-radius: 0; background: transparent;
 }
 #search-view .search-result-main { display: block; flex: 1; min-width: 0; }
 #search-view .search-result-title {
   display: flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%; color: var(--wiki-text);
-  font: 700 1.375rem/1.4 var(--ui-font); letter-spacing: -.03em;
+  font: 700 1.5rem/1.5 var(--ui-font); letter-spacing: -.03em;
   overflow-wrap: anywhere; white-space: normal; text-decoration: none;
 }
 #search-view .search-result-title:hover { text-decoration: underline; }
@@ -918,8 +918,8 @@ body[data-workspace=directory] #article {
   background: light-dark(#555, #60646c); place-items: center;
 }
 #search-view .search-result-snippet {
-  display: -webkit-box; margin: 15px 0 0; max-width: none; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
-  color: var(--wiki-text); font-size: .9375rem; line-height: 1.55; overflow-wrap: anywhere;
+  display: -webkit-box; margin: 15px 0 0; max-width: none; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  color: var(--wiki-text); font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere;
 }
 #search-view .search-result-meta {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px;
@@ -957,11 +957,11 @@ body[data-workspace=directory] #article {
 #search-pagination a[aria-current=page] { background: var(--ui-primary); border-color: var(--ui-primary); color: white; position: relative; }
 @media (max-width: 760px) {
   #search-view .search-page { padding: 16px 14px 24px; }
-  #search-view #search-heading { margin-bottom: 16px; font-size: 1.65rem; }
+  #search-view #search-heading { margin-bottom: 16px; font-size: 1.9rem; }
   #search-view .search-result-row { gap: 10px; padding-block: 17px; }
-  #search-view .search-result-title { font-size: 1.15rem; }
+  #search-view .search-result-title { font-size: 1.5rem; }
   #search-view .search-result-title .aon-ui-icon { width: 27px; height: 27px; }
-  #search-view .search-result-snippet { -webkit-line-clamp: 4; }
+  #search-view .search-result-snippet { -webkit-line-clamp: unset; }
   #search-page-form #search-page-query { font-size: 1rem; }
   #search-page-form .search-suggestions [role=option] { min-height: 40px; }
   #search-pagination a { min-width: 32px; min-height: 38px; padding: 4px 8px; }
@@ -1094,12 +1094,12 @@ body[data-workspace=directory] #article {
             <select id="search-namespace" name="namespace" aria-label="이름공간">
               <option value="">전체</option>
               <option>문서</option>
-              <option>아온위키</option>
               <option>틀</option>
               <option>분류</option>
-              <option>도움말</option>
-              <option>사용자</option>
               <option>파일</option>
+              <option>사용자</option>
+              <option>아온위키</option>
+              <option>도움말</option>
             </select>
             <select id="search-page-scope" name="scope" aria-label="검색 대상">
               <option value="all">제목/내용</option>
@@ -1626,5 +1626,5 @@ hover-dark: #a5d6ff
 </dialog>
 <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script type="module" src="app.bundle.js?v=20270101-pages-picture-v9"></script>
+<script type="module" src="app.bundle.js?v=20270101-pages-search-v10"></script>
 </body></html>

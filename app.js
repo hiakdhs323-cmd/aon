@@ -242,11 +242,11 @@ function syncDocumentEditControls(){
  else canEdit=true;
  if(hasDocument){
   if (!$("edit").disabled) {
-    $("document-raw").hidden = $("document-blame").hidden = false;
+    $("document-raw").hidden = $("document-blame").hidden = Boolean(documentRights.virtualImage);
     $("document-move").hidden = !authenticated || !canEdit || contributionBlocked ||
       currentTitle === FRONT_PAGE || currentTitle === LICENSE_TITLE || documentRights.canMove === false;
   }
-  $("new-edit-request").hidden=!canEdit || documentRights.canRequest === false;
+  $("new-edit-request").hidden=Boolean(documentRights.virtualImage) || !canEdit || documentRights.canRequest === false;
   const element=$("edit");
   element.hidden=false;
   if(canEdit){setAonIconLabel(element,"doc-edit","편집");element.classList.remove("edit-request-button");element.onclick=()=>editPage(currentTitle,currentContent);}
@@ -313,8 +313,8 @@ async function refreshIdentity(){
  $("upload").hidden=false;
   const protectionButton=$("page-protection");
   const isArticleView=!$("document-view").hidden&&!$("backlinks-tab").hidden&&!$("message").querySelector(".missing-page-panel")&&!/^(?:분류|category):/i.test(currentTitle);
-  $("official-document").hidden = !isWikiAdmin || currentTitle === FRONT_PAGE || !isArticleView;
-  if(protectionButton)protectionButton.hidden=!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||currentTitle===LICENSE_TITLE||!isArticleView;
+  $("official-document").hidden = !isWikiAdmin || currentTitle === FRONT_PAGE || !isArticleView || Boolean(documentRights.virtualImage);
+  if(protectionButton)protectionButton.hidden=Boolean(documentRights.virtualImage)||!isWikiAdmin||!currentTitle||currentTitle===FRONT_PAGE||currentTitle===LICENSE_TITLE||!isArticleView;
   identityResolved=true;
   syncDocumentEditControls();
   for (const notice of document.querySelectorAll("#discussion-view .discussion-ip-notice")) updateDiscussionIdentity(notice);
@@ -584,6 +584,7 @@ function applyWorkspaceTheme(name) {
   document.body.classList.toggle("editor-active", name === "editor");
 }
 function setWorkspace(name, currentNav = null) {
+  if (!name || name === "directory") $("file-panel")?.remove();
   $("history-toast")?.remove();
   if (name && name !== "member") currentRevisionId = null;
   if (name !== "editor" && name !== "member" && !$("editor-view").hidden) {
@@ -647,7 +648,8 @@ function readRoute(){
    let name;
    try { name = decodeURIComponent(hash.slice(7)); } catch { name = ""; }
    if (!name) return loadSearchPage("", "title", false, "파일");
-   return loadWikiFile(name);
+   history.replaceState(null,"",wikiFileRoute(name));
+   return loadPage("파일:" + name, false);
   }
   if (hash === "#/edit" && location.pathname.startsWith("/w/")) {
     let title;
@@ -4515,14 +4517,27 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   const data=await getRenderedDocument(title);
   if(requestId!==pageNavigationSequence)return;
   $("edit").disabled=false;
+  if(data.image && !data.page) {
+   const canonical = "파일:" + data.image.filename;
+   if (canonical !== title) {
+    history.replaceState(null, "", routeFor(canonical,anchor));
+    return loadPage(canonical,false,anchor);
+   }
+   currentContent = "";
+   currentProtection = {level:"none",reason:""};
+   currentOfficial = false;
+   currentCanEdit = data.canCreate !== false;
+   documentRights = {virtualImage:true, canMove:false, canRequest:false, canDelete:false};
+   $("official-document").hidden = true;
+   $("discussion-tab").hidden = false;
+   $("message").replaceChildren();
+   syncReaderDetails(data.image.created_at, data);
+   syncDocumentEditControls();
+   renderFilePanel(data.image);
+   return;
+  }
   if(!data.page){
    currentContent="";currentProtection={level:"none",reason:""};currentOfficial=false;currentCanEdit=null;
-   if (!data.deleted && /^(?:파일|file):./i.test(title)) {
-    const name = title.slice(title.indexOf(":") + 1);
-    const file = await api("/api/file?name=" + encodeURIComponent(name)).catch(() => null);
-    if (requestId !== pageNavigationSequence) return;
-    if (file?.image) return loadWikiFile(name, false, file.image);
-   }
    $("page-protection").hidden=true;$("official-document").hidden=true;
    $("message").replaceChildren();
    await showMissingDocument(title, data.deleted === true, requestId, data.canCreate !== false);
@@ -4535,7 +4550,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   if (data.refreshStar) refreshStar();
   currentContent=data.page.content||"";
   currentProtection={level:data.page.protectionLevel||"none",reason:data.page.protectionReason||""};
-  documentRights = {canDelete:data.page.canDelete, canMove:data.page.canMove, canRequest:data.page.canRequest};
+  documentRights = {canDelete:data.page.canDelete, canMove:data.image ? false : data.page.canMove, canRequest:data.page.canRequest};
   currentCanEdit=typeof data.page.canEdit==="boolean" ? data.page.canEdit : null;
   syncDocumentEditControls();
   currentOfficial=Boolean(data.page.official);
@@ -4553,6 +4568,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   const renderMetadata = await renderNamuMarkup(currentContent, article, data.page.title || title, data, () => requestId === pageNavigationSequence);
   if(requestId!==pageNavigationSequence || !renderMetadata)return;
   renderDocumentMetadata(article, renderMetadata, data.page.title || title, data.page.content || null);
+  if (data.image) renderFilePanel(data.image);
   requestAnimationFrame(()=>{
    if(requestId!==pageNavigationSequence)return;
    if(anchor)scrollToAnchor(anchor);
@@ -5328,6 +5344,7 @@ let editingLicensePage = false;
 let editorOriginalSource = "";
 let editorReturnTitle = "";
 let editorIsNew = false;
+let creatingFileDescription = false;
 let editorDraftTimer = 0;
 let editorSavePending = false;
 const EDITOR_CONSENT_REQUIRED = "저장하려면 CC0 기여 조건에 동의해 주세요.";
@@ -5414,6 +5431,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   requestRedirected = Boolean(options.redirected);
   const navigationId = ++pageNavigationSequence;
   editorOriginalTitle = String(title || "");
+  creatingFileDescription = false;
   let revisionId = null;
   // Refresh the source even when arriving from server-rendered or deferred markup.
   if (editorOriginalTitle) {
@@ -5421,6 +5439,12 @@ async function editPage(title = currentTitle, content = currentContent, options 
       const latest = await api("/api/page?title=" + encodeURIComponent(editorOriginalTitle) + "&revision=1");
       if (navigationId !== pageNavigationSequence) return;
       if (!latest.page && latest.canCreate === false) return showNoPermission(title, true);
+      if (latest.image && !latest.page) {
+        editorOriginalTitle = currentTitle = "파일:" + latest.image.filename;
+        documentRights = {canMove:false, canDelete:false, canRequest:false, virtualImage:true};
+        creatingFileDescription = true;
+        content = "";
+      }
       if (latest.page && typeof latest.page.content === "string") {
         editorBaseUpdatedAt = latest.page.updated_at || "";
         revisionId = latest.page.revisionId;
@@ -5430,7 +5454,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
         editorOriginalTitle = currentTitle;
         currentProtection = {level: latest.page.protectionLevel || "none", reason: latest.page.protectionReason || ""};
         currentCanEdit = latest.page.canEdit;
-        documentRights = {canDelete:latest.page.canDelete, canMove:latest.page.canMove, canRequest:latest.page.canRequest};
+        documentRights = {canDelete:latest.page.canDelete, canMove:latest.image ? false : latest.page.canMove, canRequest:latest.page.canRequest};
         if ((editorRequestMode && latest.page.canRequest === false) || (!editorRequestMode && latest.page.canEdit === false)) {
           if (editorRequestMode && options.routed) { history.replaceState(null, "", aclRoute(title, "document", "edit_request")); readRoute(); }
           else if (documentRights.canRequest === false) showNoPermission(title);
@@ -5440,6 +5464,16 @@ async function editPage(title = currentTitle, content = currentContent, options 
       }
     } catch (error) {
       if (error.code === "READ_DENIED") { loadPage(editorOriginalTitle, false); return; }
+      if (/^(?:파일|file):/i.test(editorOriginalTitle)) {
+        // Never fall back to an empty draft if the first description was
+        // created by another editor while the file was open.
+        const target = editorOriginalTitle;
+        history.replaceState(null, "", routeFor(target));
+        await loadPage(target, false);
+        if (currentTitle === target && !$("document-view").hidden && !$("message").textContent)
+          $("message").textContent = "최신 파일 설명을 확인하지 못했습니다. 편집을 다시 눌러 주세요.";
+        return;
+      }
       console.warn("편집 원문 새로 불러오기 실패:", error);
     }
   }
@@ -5541,7 +5575,7 @@ async function editPage(title = currentTitle, content = currentContent, options 
   // setEditorMode below paints the complete source once the editor is visible.
   $("editor-counter").textContent = editorText.length.toLocaleString("ko-KR") + " / 200,000자";
   $("editor-summary").value = editorProposal?.summary || "";
-  $("editor-status").textContent = "";
+  $("editor-status").textContent = creatingFileDescription ? "이미지는 본문 위에 자동으로 표시됩니다. 설명과 분류를 입력하세요." : "";
   $("editor-preview").replaceChildren();
   $("editor-comparison").replaceChildren();
   setEditorMode("write", { render: false });
@@ -5796,7 +5830,7 @@ $("editor-form").onsubmit = async event => {
     const saveNavigationId = pageNavigationSequence;
     const saved = await api("/api/page", {
       method: "PUT",
-      body: JSON.stringify({ title, originalTitle: editorIsNew ? "" : editorOriginalTitle, content, summary, createOnly: editorIsNew, consent: true })
+      body: JSON.stringify({ title, originalTitle: editorIsNew || creatingFileDescription ? "" : editorOriginalTitle, content, summary, createOnly: editorIsNew || creatingFileDescription, consent: true })
     });
     invalidateNamuDatabaseCache();
     if (saveNavigationId !== pageNavigationSequence || $("editor-view").hidden) return;
@@ -6781,128 +6815,119 @@ function appendSearchDate(meta, value) {
   time.dateTime = date.toISOString();
   time.title = date.toLocaleString("ko-KR");
 }
-// Image metadata belongs to the media record, including when the file has been renamed.
+// All entry points, including the old hash links and inline UUIDs, resolve
+// through the normal reader. Canonicalization uses the stored file name.
 function wikiFileRoute(name) {
-  return "#/file/" + encodeURIComponent(name);
+  return routeFor("파일:" + name);
 }
 function fileKind(type) {
   return ({"image/png":"PNG", "image/jpeg":"JPG", "image/webp":"WebP", "image/gif":"GIF", "image/svg+xml":"SVG"})[type] || "이미지";
 }
-async function loadWikiFile(name, push = false, known = null) {
-  const requestId = prepareDiscussionView(wikiFileRoute(name), push, $("special-menu-toggle"));
-  const view = $("discussion-view");
+function fileLicenseText(image) {
+  return image.license ? "등록된 라이선스는 " + image.license + "입니다." : "이 파일에는 라이선스가 등록되지 않았습니다.";
+}
+function renderFilePanel(image) {
+  const label = "파일:" + image.filename;
+  const url = aonWikiMediaUrl(image.key);
   const article = document.createElement("section");
-  article.className = "special-page media-detail";
-  const title = addText(article, "h1", "파일");
-  const status = addText(article, "p", "파일을 불러오는 중입니다…");
-  status.setAttribute("role", "status");
-  view.append(article);
-  document.title = "파일 - 아온위키";
-  view.setAttribute("aria-label", "파일 정보");
-  try {
-    const image = known || (await api("/api/file?name=" + encodeURIComponent(name))).image;
-    if (requestId !== pageNavigationSequence) return;
-    if (!image?.key || !image.filename) throw new Error("파일을 찾을 수 없습니다.");
-    const label = "파일:" + image.filename;
-    const url = aonWikiMediaUrl(image.key);
-    document.title = label + " - 아온위키";
-    view.setAttribute("aria-label", label);
-    title.textContent = label;
-    markArticleNamespace(title);
-    status.remove();
-    const head = document.createElement("div");
-    head.className = "media-detail-heading";
-    article.prepend(head);
-    head.append(title);
-    const controls = document.createElement("div");
-    controls.className = "media-actions";
-    const original = addText(controls, "a", "원본 보기");
-    original.href = url;
-    original.target = "_blank";
-    original.rel = "noopener noreferrer";
-    original.prepend(createAonUiIcon("file-image"));
-    const upload = addText(controls, "a", "파일 올리기");
-    upload.href = "#/special/upload";
-    upload.prepend(createAonUiIcon("upload"));
-    const allFiles = searchResultLink(controls, "파일 목록", searchPageUrl("", "title", "파일"),
-      () => loadSearchPage("", "title", true, "파일"));
-    allFiles.className = "media-all-files";
-    head.append(controls);
-    const facts = addText(article, "p", "");
-    facts.className = "media-facts";
-    if (image.created_at) {
-      const when = addText(facts, "time", "올린 시각 " + discussionDate(image.created_at));
-      when.dateTime = image.created_at;
-    }
-    addText(facts, "span", fileKind(image.content_type));
-    if (image.size > 0) addText(facts, "span", image.size.toLocaleString("ko-KR") + " 바이트");
-    const category = addText(article, "div", "분류");
-    category.className = "media-category";
-    if (image.category) {
-      const categoryLink = addText(category, "a", image.category);
-      categoryLink.href = searchPageUrl(image.category, "title", "파일");
-      categoryLink.onclick = event => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
-        event.preventDefault();
-        loadSearchPage(image.category, "title", true, "파일");
-      };
-    } else addText(category, "span", "미지정");
-    const picture = document.createElement("a");
-    picture.className = "media-full-image";
-    picture.href = url;
-    picture.target = "_blank";
-    picture.rel = "noopener noreferrer";
-    picture.setAttribute("aria-label", label + " 원본 보기");
-    const preview = document.createElement("img");
-    preview.alt = label;
-    preview.decoding = "async";
-    preview.onload = () => {
-      if (requestId !== pageNavigationSequence) return;
-      if (image.content_type !== "image/svg+xml" && preview.naturalWidth) {
-        addText(facts, "span", preview.naturalWidth + " × " + preview.naturalHeight + " px");
-      }
-    };
-    preview.onerror = () => { picture.textContent = "미리보기를 불러오지 못했습니다. 원본 보기"; };
-    preview.src = url;
-    picture.append(preview);
-    article.append(picture);
-    const details = document.createElement("dl");
-    details.className = "media-description";
-    for (const [field,value] of [["출처 및 설명",image.source],["라이선스",image.license],["요약",image.summary]]) {
-      if (!value && field === "요약") continue;
-      addText(details, "dt", field);
-      addText(details, "dd", value || (field === "라이선스" ? "미지정" : "미등록"));
-    }
-    article.append(details);
-    const markup = addText(article, "div", "");
-    markup.className = "media-markup";
-    const source = document.createElement("input");
-    source.value = "[[파일:" + image.filename + "]]";
-    source.readOnly = true;
-    source.setAttribute("aria-label", "문서에 넣을 파일 문법");
-    source.onclick = () => source.select();
-    const copy = makeHistoryButton("문법 복사", async () => {
-      try {
-        await navigator.clipboard.writeText(source.value);
-        setAonIconLabel(copy, "check", "복사 완료");
-      } catch {
-        source.focus();
-        source.select();
-        setAonIconLabel(copy, "copy", "선택 완료");
-      }
-    }, "copy");
-    markup.append(source,copy);
-  } catch (error) {
-    if (requestId !== pageNavigationSequence) return;
-    status.textContent = error.message;
-    const back = addText(article,"a","파일 검색");
-    back.href = searchPageUrl(name, "title", "파일");
-    back.onclick = event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
-      event.preventDefault();
-      loadSearchPage(name,"title",true,"파일");
-    };
+  article.id = "file-panel";
+  article.className = "media-detail";
+  article.setAttribute("aria-label", "파일 정보");
+  const host = $("wiki-categories");
+  let category = host.querySelector(".wiki-categories");
+  if (!category) {
+    host.hidden = false;
+    category = document.createElement("div");
+    category.className = "wiki-categories";
+    addText(category, "span", "분류:").className = "wiki-categories-label";
+    host.replaceChildren(category);
   }
+  if (image.categoryTitle && !Array.from(category.querySelectorAll("a")).some(a => a.textContent === image.categoryTitle)) {
+    if (category.querySelector("a")) addText(category, "span", "|").className = "wiki-categories-separator";
+    const title = "분류:" + image.categoryTitle;
+    searchResultLink(category, image.categoryTitle, routeFor(title), () => openPage(title)).className = "media-category";
+  } else if (!category.querySelector("a")) {
+    addText(category, "span", "미지정");
+  }
+  const picture = document.createElement("a");
+  picture.className = "media-full-image";
+  picture.href = url;
+  picture.target = "_blank";
+  picture.rel = "noopener noreferrer";
+  picture.setAttribute("aria-label", label + " 원본 보기");
+  const preview = document.createElement("img");
+  preview.alt = label;
+  preview.decoding = "async";
+  preview.onerror = () => { picture.textContent = "미리보기를 불러오지 못했습니다. 원본 보기"; };
+  picture.append(preview);
+  article.append(picture);
+  const license = document.createElement("aside");
+  license.className = "media-license";
+  license.setAttribute("aria-label", "파일 이용 조건");
+  addText(license, "span", "©").setAttribute("aria-hidden","true");
+  addText(license, "strong", fileLicenseText(image));
+  addText(license, "p", image.license
+    ? "이 파일을 사용할 때는 원본 출처와 라이선스에서 정한 이용 조건을 확인해 주세요."
+    : "이 파일을 다시 사용하려면 원본 출처와 이용 조건을 확인해 주세요. 아온위키 문서의 이용 조건은 이미지와 다를 수 있습니다.");
+  article.append(license);
+  const sourceLine = addText(article, "p", "");
+  sourceLine.className = "media-source";
+  addText(sourceLine, "strong", "출처 및 설명");
+  sourceLine.append("　");
+  const source = image.source || "미등록";
+  if (/^https?:\/\/[^\s]+$/i.test(source)) {
+    const link = addText(sourceLine, "a", source);
+    link.href = source;
+    link.rel = "noopener noreferrer nofollow ugc";
+    link.target = "_blank";
+  } else sourceLine.append(source);
+  if (image.summary) addText(article, "p", "업로드 요약　" + image.summary).className = "media-source";
+  const more = document.createElement("details");
+  more.className = "media-extra";
+  addText(more,"summary","파일 정보 및 문서 삽입");
+  const facts = addText(more, "p", "");
+  facts.className = "media-facts";
+  addText(facts, "span", fileKind(image.content_type));
+  if (image.size > 0) addText(facts, "span", image.size.toLocaleString("ko-KR") + " 바이트");
+  preview.onload = () => {
+    if (image.content_type !== "image/svg+xml" && preview.naturalWidth) {
+      addText(facts, "span", preview.naturalWidth + " × " + preview.naturalHeight + " px");
+    }
+  };
+  preview.src = url;
+  const controls = document.createElement("div");
+  controls.className = "media-actions";
+  const original = addText(controls, "a", "원본 보기");
+  original.href = url;
+  original.target = "_blank";
+  original.rel = "noopener noreferrer";
+  original.prepend(createAonUiIcon("file-image"));
+  const upload = addText(controls, "a", "파일 올리기");
+  upload.href = "#/special/upload";
+  upload.prepend(createAonUiIcon("upload"));
+  searchResultLink(controls, "파일 목록", searchPageUrl("", "all", "파일"),
+    () => loadSearchPage("", "all", true, "파일")).className = "media-all-files";
+  more.append(controls);
+  const markup = addText(more, "div", "");
+  markup.className = "media-markup";
+  const syntax = document.createElement("input");
+  syntax.value = "[[" + label + "]]";
+  syntax.readOnly = true;
+  syntax.setAttribute("aria-label", "문서에 넣을 파일 문법");
+  syntax.onclick = () => syntax.select();
+  const copy = makeHistoryButton("문법 복사", async () => {
+    try {
+      await navigator.clipboard.writeText(syntax.value);
+      setAonIconLabel(copy, "check", "복사 완료");
+    } catch {
+      syntax.focus();
+      syntax.select();
+      setAonIconLabel(copy, "copy", "선택 완료");
+    }
+  }, "copy");
+  markup.append(syntax,copy);
+  article.append(more);
+  $("article").before(article);
 }
 
 function searchImage(row, id, title, openFile, name = id) {
@@ -6925,60 +6950,58 @@ function searchImage(row, id, title, openFile, name = id) {
   row.append(preview);
   return preview;
 }
-function makeSearchResultRow(page,query,scope){
- const row=document.createElement("article");row.className="search-result-row";
- const body=document.createElement("div");body.className="search-result-main";
- const link=document.createElement("a");link.className="search-result-title";link.href=routeFor(page.title);
- link.append(createAonUiIcon("file"), page.title);
- link.addEventListener("click",event=>{
-  if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-  event.preventDefault();openPage(page.title);
- });
- body.append(link);
- if(page.snippet){
-  const snippet=document.createElement("p");snippet.className="search-result-snippet";
-  if(scope==="raw")snippet.classList.add("search-raw");
-  appendSearchHighlighted(snippet,page.snippet,query);body.append(snippet);
- }
- if (page.thumbnail_id) searchImage(row, page.thumbnail_id, page.title, true);
- row.append(body);return row;
+function orderedHits(data) {
+  return [...(data.pages || []), ...(data.files || [])]
+    .sort((a,b) => (a.search_position ?? 0) - (b.search_position ?? 0));
 }
-function makeSearchFileRow(file, query) {
+
+function makeSearchResultRow(item, query, scope, fileSearch) {
+  const file = Boolean(item.filename);
+  const title = file ? item.document_title || "파일:" + item.filename : item.title;
   const row = document.createElement("article");
-  row.className = "search-result-row search-file-row";
-  const label = "파일:" + file.filename;
-  const preview = searchImage(row, file.id, label, true, file.filename);
+  row.className = "search-result-row" + (file ? " search-file-row" : "");
+  // A normal search is a text list. Only explicit file searches fetch previews.
+  if (fileSearch && file) searchImage(row, item.id, title, true, item.filename);
   const body = document.createElement("div");
   body.className = "search-result-main";
-  const link = document.createElement("a");
+  const heading = document.createElement("h3");
+  const link = searchResultLink(heading, title, routeFor(title), () => openPage(title));
   link.className = "search-result-title";
-  link.href = preview.href;
-  link.textContent = label;
-  markArticleNamespace(link);
-  body.append(link);
-  const meta = addText(body, "div", "");
-  meta.className = "search-result-meta";
-  addText(meta, "span", fileKind(file.content_type) + " 파일");
-  appendSearchDate(meta, file.created_at);
-  if (file.category) addText(meta,"span","· " + file.category);
-  if (file.license) addText(meta,"span","· " + file.license);
-  const raw = addText(meta, "a", "원본 보기");
-  raw.href = aonWikiMediaUrl(file.id);
-  raw.rel = "noopener noreferrer";
-  raw.target = "_blank";
-  if (file.source || file.summary) {
-    const snippet = addText(body,"p","");
+  link.prepend(createAonUiIcon("file"));
+  body.append(heading);
+  const description = file ? [
+    item.snippet, item.summary, item.source, item.category && "분류 " + item.category,
+    item.license || (!item.snippet && !item.source && !item.summary ? fileLicenseText(item) : "")
+  ].filter(Boolean).join(" · ") : item.snippet;
+  if (description) {
+    const snippet = addText(body, "p", "");
     snippet.className = "search-result-snippet";
-    appendSearchHighlighted(snippet, [file.summary,file.source].filter(Boolean).join(" · ").slice(0,300), query);
+    if (scope === "raw") snippet.classList.add("search-raw");
+    const lead = description.slice(0, 150);
+    const match = description.toLowerCase().indexOf(query.toLowerCase());
+    const from = match > 125 ? Math.max(0, match - 55) : 0;
+    const excerpt = from ? "…" + description.slice(from, from + 150) : lead;
+    appendSearchHighlighted(snippet, excerpt + (description.length > from + 150 ? "…" : ""), query);
   }
-  if (file.aliases) {
-    const alias = addText(body, "span", "이전 이름: ");
-    alias.className = "search-result-meta search-file-aliases";
-    appendSearchHighlighted(alias, file.aliases, query);
+  if (fileSearch && file) {
+    const meta = addText(body, "div", "");
+    meta.className = "search-result-meta";
+    addText(meta, "span", fileKind(item.content_type) + " 파일");
+    appendSearchDate(meta, item.created_at);
+    const raw = addText(meta, "a", "원본 보기");
+    raw.href = aonWikiMediaUrl(item.id);
+    raw.rel = "noopener noreferrer";
+    raw.target = "_blank";
+    if (item.aliases) {
+      const alias = addText(body, "span", "이전 이름: ");
+      alias.className = "search-result-meta search-file-aliases";
+      appendSearchHighlighted(alias, item.aliases, query);
+    }
   }
   row.append(body);
   return row;
 }
+
 function renderSearchState(host,title,description,action){
  const state=$("search-state-template").content.cloneNode(true);
  state.querySelector("h3").textContent=title;
@@ -7007,7 +7030,7 @@ function searchResultLink(host, label, href, action) {
 }
 
 function showDirectSearchResult(query, namespace, title) {
-  if (namespace === "파일") {
+  if (namespace === "파일" && !title) {
     const direct = $("search-direct").parentElement;
     direct.hidden = false;
     $("search-direct-text").textContent = "찾는 파일이 없나요? 새 파일을 올릴 수 있습니다.";
@@ -7040,7 +7063,8 @@ function renderSearchPages(query, scope, namespace, current, total) {
   const nav = $("search-pagination");
   const last = Math.min(5000, Math.ceil(total / searchLimit));
   if (last < 2) return;
-  const start = Math.max(1, Math.min(current - 2, last - 4));
+  const windowSize = window.matchMedia("(max-width: 640px)").matches ? 5 : 10;
+  const start = Math.max(1, Math.min(current - Math.floor(windowSize / 2), last - windowSize + 1));
   const add = (page, label, icon) => {
     const link = searchResultLink(nav, label, searchPageUrl(query, scope, namespace, page), () => {
       if (page === current) return;
@@ -7053,7 +7077,7 @@ function renderSearchPages(query, scope, namespace, current, total) {
     else link.setAttribute("aria-label", label + "페이지");
   };
   if (current > 1) add(current - 1, "이전", "arrow-left");
-  for (let page = start; page <= Math.min(start + 4, last); page++) add(page, String(page));
+  for (let page = start; page <= Math.min(start + windowSize - 1, last); page++) add(page, String(page));
   if (current < last) add(current + 1, "다음", "arrow-right");
   nav.hidden = false;
 }
@@ -7063,11 +7087,11 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
   const term = /^"(.+)"$/.exec(q)?.[1]?.trim() || q;
   // Legacy scope=files bookmarks use the same media search as the file namespace.
   const fileQuery = !namespace && !["content","raw"].includes(scope) && /^(?:파일|file):/i.test(term);
-  if (scope === "files" || fileQuery) namespace = "파일";
+  if (scope === "files" || fileQuery || /^file$/i.test(namespace)) namespace = "파일";
   searchNamespace.value = namespace;
   namespace = searchNamespace.value;
   const files = namespace === "파일";
-  const selectedScope = files ? "title" : ["title","content","raw"].includes(scope) ? scope : "all";
+  const selectedScope = ["title","content","raw"].includes(scope) ? scope : "all";
   const pageNumber = Math.min(5000, Math.max(1, Number.parseInt(page, 10) || 1));
   const url = searchPageUrl(q, selectedScope, namespace, pageNumber);
   if (push && location.pathname + location.search !== url) history.pushState(null, "", url);
@@ -7075,9 +7099,9 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
   const request = new AbortController();
   activeSearchRequest = request;
   showSearchView(q);
-  $("query").value = searchPageInput.value = q;
+  $("query").value = "";
+  searchPageInput.value = q;
   searchPageForm.elements.scope.value = selectedScope;
-  searchPageForm.elements.scope.disabled = files;
   $("search-clear").hidden = !q;
   const canSearch = files || Boolean(q);
   $("search-results").hidden = !canSearch;
@@ -7098,12 +7122,12 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
   if (!canSearch) return;
   try {
     const params = new URLSearchParams({
-      q, scope:selectedScope, namespace, page:String(pageNumber), limit:String(searchLimit), snippets:"1", resolve:"1"
+      q, scope:selectedScope, namespace, page:String(pageNumber), limit:String(searchLimit), snippets:"1", thumbnails:"0", resolve:"1"
     });
     const started = performance.now();
     const data = await api("/api/pages?" + params, {signal:request.signal});
     const elapsed = ((performance.now() - started) / 1000).toFixed(3);
-    if (request.signal.aborted) return;
+    if (request.signal.aborted || $("search-view").hidden) return;
     const pageTotal = Number(data.page_total ?? data.pages?.length ?? 0);
     const fileTotal = Number(data.file_total ?? data.files?.length ?? 0);
     const total = pageTotal + fileTotal;
@@ -7112,22 +7136,22 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
       return loadSearchPage(q, selectedScope, false, namespace);
     }
     const counts = [];
-    if (!files) counts.push("문서 "+pageTotal.toLocaleString("ko-KR")+"건");
+    if (!files || pageTotal) counts.push("문서 "+pageTotal.toLocaleString("ko-KR")+"건");
     if (files || fileTotal) counts.push("파일 "+fileTotal.toLocaleString("ko-KR")+"개");
     count.textContent = "전체 " + total.toLocaleString("ko-KR") + "건 / 처리 시간 " + elapsed + "초";
     count.setAttribute("aria-label", count.textContent + " (" + counts.join(" · ") + ")");
-    showDirectSearchResult(term, namespace, data.direct_title);
+    showDirectSearchResult(term, namespace, data.direct_title || (data.direct_file && "파일:" + data.direct_file));
     if (!files && fileTotal) {
       const only = searchResultLink(count, "파일 " + fileTotal.toLocaleString("ko-KR") + "개 보기",
-        searchPageUrl(q, "title", "파일"), () => loadSearchPage(q, "title", true, "파일"));
+        searchPageUrl(q, selectedScope, "파일"), () => loadSearchPage(q, selectedScope, true, "파일"));
       only.id = "search-only-images";
     }
     if (!total) {
       renderSearchState(host, "검색 결과가 없습니다.", "검색어나 검색 범위를 변경해 보세요.");
       return;
     }
-    for (const item of data.pages || []) host.append(makeSearchResultRow(item, term, selectedScope));
-    for (const item of data.files || []) host.append(makeSearchFileRow(item, term));
+    const hits = orderedHits(data);
+    for (const item of hits) host.append(makeSearchResultRow(item, term, selectedScope, files));
     renderSearchPages(q, selectedScope, namespace, pageNumber, total);
   } catch {
     if (request.signal.aborted) return;
@@ -7197,7 +7221,7 @@ function attachSearchSuggestions(form, input, host, getScope) {
     if (pending?.query === query && pending.scope === scope && pending.namespace === namespace) return pending;
     pending?.controller.abort();
     const controller = new AbortController();
-    const params = new URLSearchParams({q:query, scope:"title", namespace, limit:isHeader ? "8" : "6"});
+    const params = new URLSearchParams({q:query, scope:"title", namespace, page:"1", limit:isHeader ? "10" : "6"});
     if (isHeader) params.set("resolve", "1");
     const result = api("/api/pages?" + params, {signal: controller.signal});
     pending = {query, scope, controller, result, namespace};
@@ -7215,15 +7239,10 @@ function attachSearchSuggestions(form, input, host, getScope) {
       try {
         const data = await request.result;
         if (pending !== request || request.navigating || document.activeElement !== input) return;
-        if (request.namespace === "파일" || /^(?:파일|file):/i.test(query)) {
-          for (const file of data.files || []) {
-            addOption(query, "파일:" + file.filename, "file-image", wikiFileRoute(file.filename),
-              () => loadWikiFile(file.filename, true), false, file.id);
-          }
-        } else {
-          for (const page of data.pages || []) {
-            addOption(query, page.title, "file-text", routeFor(page.title), () => openPage(page.title));
-          }
+        for (const item of orderedHits(data)) {
+          const title = item.filename ? item.document_title || "파일:" + item.filename : item.title;
+          const fileSearch = request.namespace === "파일" || /^(?:파일|file):/i.test(query);
+          addOption(query, title, "file-text", routeFor(title), () => openPage(title), false, fileSearch ? item.id : "");
         }
         addOption(query, "‘" + query + "’ 검색", "search", searchPageUrl(query, scope, request.namespace),
           () => submitQuery(query, scope, request.namespace), true);
@@ -7261,9 +7280,10 @@ function attachSearchSuggestions(form, input, host, getScope) {
     const key = value => value.normalize("NFC").replace(/\s+/g, "").toLocaleLowerCase("ko-KR");
     const pages = data?.pages || [];
     const match = pages.find(page => page.title === query) || pages.find(page => key(page.title) === key(query));
+    if (!match && !data?.direct_title && data?.direct_file) return openPage("파일:" + data.direct_file);
     if (!match && !data?.direct_title && /^(?:파일|file):/i.test(query)) {
       const exact = data?.files?.find(file => key(file.filename) === key(query.slice(query.indexOf(":") + 1)));
-      if (exact) return loadWikiFile(exact.filename, true);
+      if (exact) return openPage("파일:" + exact.filename);
       return submitQuery(query, "title", "파일");
     }
     if (data?.direct_title || match || forceGo) openPage(data?.direct_title || match?.title || query);
@@ -7361,7 +7381,6 @@ document.addEventListener("focusout", () => requestAnimationFrame(updateMobileNa
 searchPageForm.addEventListener("change", event => {
   if (!["scope", "namespace"].includes(event.target.name)) return;
   closePageSuggestions();
-  loadSearchPage(searchPageInput.value, searchPageForm.elements.scope.value, true, searchNamespace.value);
 });
 searchPageInput.addEventListener("input", () => { $("search-clear").hidden = !searchPageInput.value; });
 $("search-clear").onclick = () => {
@@ -7612,8 +7631,9 @@ async function editLatestDocument(title, button, status) {
   const requestId = pageNavigationSequence;
   button.disabled = true;
   try {
-    const {page, canCreate} = await api("/api/page?title=" + encodeURIComponent(title));
+    const {page, canCreate, image} = await api("/api/page?title=" + encodeURIComponent(title));
     if (requestId !== pageNavigationSequence) return;
+    if (!page && image && canCreate !== false) return editPage("파일:" + image.filename, "");
     if (!page) return canCreate === false ? showNoPermission(title, true) : editPage("", "", {initialTitle:title});
     if (page.canEdit === false) {
       if (page.canRequest === false) return showNoPermission(title);
@@ -7957,8 +7977,23 @@ function showHistoryList() {
   body.replaceChildren();
   $("record-status").textContent = "";
   historyNavigation(body);
+  const showUpload = () => {
+    const {type, upload, offset, total} = historyView;
+    if (type !== "history" || !upload || offset + historyItemsForCompare.length < total) return false;
+    const record = addText(body, "p", "");
+    record.className = "file-upload-record";
+    const date = addText(record,"time",discussionDate(upload.created_at));
+    date.dateTime = upload.created_at;
+    record.append("　");
+    const original = addText(record,"a","파일 올리기");
+    original.href = aonWikiMediaUrl(upload.key);
+    original.target = "_blank";
+    original.rel = "noopener noreferrer";
+    if (upload.summary) record.append("　" + upload.summary);
+    return true;
+  };
   if (!historyItemsForCompare.length) {
-    addText(body, "p", "이 목록에 표시할 기록이 없습니다.").className = "empty-list";
+    if (!showUpload()) addText(body, "p", "이 목록에 표시할 기록이 없습니다.").className = "empty-list";
     return;
   }
   const tools = document.createElement("div");
@@ -8011,7 +8046,8 @@ function showHistoryList() {
     list.append(row);
   });
   syncSelection();
-  list.after(historyPagination());
+  showUpload();
+  body.append(historyPagination());
   const target = list.querySelector(".history-target");
   if (target) {
     target.focus({preventScroll: true});
@@ -8360,7 +8396,7 @@ async function openPageHistory(title, previousId = null, revisionId = null, push
     body.classList.toggle("deleted-page-history", historyDeleted);
     status.textContent = "";
     historyItemsForCompare = (data.revisions || []).map(item => ({...item, id: Number(item.id)}));
-    historyView = {type, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, number, limit, revMissing: data.revMissing};
+    historyView = {type, upload:data.upload, offset: data.offset ?? offset, total: data.total ?? historyItemsForCompare.length, rev, number, limit, revMissing: data.revMissing};
     if (!view?.keepSelection) {
       revisionA = previousId || null;
       revisionB = previousId ? revisionId : null;
@@ -8827,7 +8863,11 @@ if (publicEntry) {
     link.textContent = "요청한 문서 열기";
   }
 } else if(document.body.dataset.ssrPage==="true"){
- if(initialSsrState?.exists){
+ if(initialSsrState?.image){
+  // Reapply the same controls and metadata as a search or intra-wiki navigation.
+  currentTitle="";
+  readRoute();
+ }else if(initialSsrState?.exists){
   markArticleNamespace($("title"));
   syncReaderDetails(initialSsrState.updatedAt, initialSsrState);
   syncDocumentEditControls();

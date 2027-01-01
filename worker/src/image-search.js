@@ -35,35 +35,118 @@ export async function lookupImage(db, name) {
     || db.prepare(select + "id = (SELECT image_id FROM image_aliases WHERE alias = ? COLLATE NOCASE)").bind(name).first();
 }
 
-export async function searchImages(db, patterns, compact, ranking, rankValues, limit, offset) {
-  const columns = ["filename", ...fields.map(key => "m." + key)];
-  const args = [];
-  function condition(pattern, folded = false) {
-    const match = column => {
-      args.push(pattern);
-      return (folded ? `replace(${column}, ' ', '')` : column) + " LIKE ? ESCAPE '!'";
-    };
-    const values = columns.map(match);
-    values.push(`EXISTS (SELECT 1 FROM image_aliases a WHERE a.image_id = images.id AND ${match("a.alias")})`);
-    return "(" + values.join(" OR ") + ")";
+// Rank both collections first, then hydrate only the requested window. Sorting
+// whole pages or base64 data here makes even title autocomplete expensive.
+export async function searchWiki(db, {
+  q, terms, phrase, scope, namespace, namespaces, visibility, snippets,
+  numbered, pageOffset, fileOffset, limit
+}) {
+  const names = scope !== "raw" && scope !== "content";
+  const bodies = scope !== "title";
+  const includeFiles = !namespace || namespace === "파일";
+  const escape = value => value.replace(/[!%_]/g, "!$&");
+  const compact = q.replace(/\s+/g, "");
+  const args = [JSON.stringify(terms.map(word => "%" + escape(word) + "%")),
+    q, compact, escape(compact) + "%", "%" + escape(compact) + "%"];
+  // Aliases are searchable names too. Apply their ACL before both matching
+  // and collecting names to display alongside the canonical filename.
+  args.push(...visibility.values);
+  const filters = [visibility.sql];
+  args.push(...visibility.values);
+  if (namespace) {
+    const primary = namespace === "문서";
+    const prefixes = primary ? [...namespaces.values()].flat() : namespaces.get(namespace);
+    filters.push((primary ? "NOT (" : "(") + prefixes.map(() => "title LIKE ?").join(" OR ") + ")");
+    args.push(...prefixes.map(prefix => prefix + ":%"));
   }
-  const words = patterns.map(pattern => condition(pattern)).join(" AND ");
-  const filter = words && compact ? "(" + words + ") OR " + condition(compact, true) : words;
-  const query = fromImages + (filter ? " WHERE " + filter : "");
-  const order = filter ? ranking + " ELSE 4 END, " : "";
-  const [count, rows] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS total " + query).bind(...args).first(),
-    db.prepare(`SELECT id, filename, content_type, created_at, ${metadata},
-      (SELECT GROUP_CONCAT(alias, ' · ') FROM image_aliases WHERE image_id = images.id) AS aliases
-      ${query} ORDER BY ${order}created_at DESC, filename COLLATE NOCASE, id LIMIT ? OFFSET ?`)
-      .bind(...args, ...(filter ? rankValues : []), limit, offset).all()
-  ]);
-  return {files:rows.results || [], total:Number(count?.total || 0)};
+  // A file description is a real page. Return it with the upload once, or
+  // keep it as a normal search hit when the corresponding upload is absent.
+  if (includeFiles) {
+    filters.push("title NOT IN (SELECT title FROM library)");
+    args.push(...visibility.values);
+  }
+  const docName = namespace === "파일" ? "substr(title, instr(title, ':') + 1)" : "title";
+  const candidates = `
+    SELECT title, NULL AS image_id, ${docName} AS name, updated_at AS changed,
+      ${bodies ? "content" : "''"} AS body, '' AS source, '' AS license, '' AS category, '' AS summary
+    FROM pages WHERE ${filters.join(" AND ")}` + (includeFiles ? `
+    UNION ALL
+    SELECT p.title, l.id, l.filename, COALESCE(p.updated_at, l.uploaded),
+      ${bodies ? "COALESCE(content, '')" : "''"}, ${metadata}
+    FROM (SELECT * FROM library WHERE ${visibility.sql}) l
+    LEFT JOIN pages p ON p.title = l.title
+    LEFT JOIN image_metadata m ON m.image_id = l.id` : "");
+  const matches = (pattern, folded = false) => {
+    const like = column => (folded ? `replace(${column}, ' ', '')` : column) + ` LIKE ${pattern} ESCAPE '!'`;
+    const parts = names ? [like("c.name")] : [];
+    if (names && includeFiles) parts.push(`(c.image_id IS NOT NULL AND EXISTS
+      (SELECT 1 FROM visible_aliases a WHERE a.image_id = c.image_id AND ${like("a.alias")}))`);
+    if (bodies && !folded) parts.push(like("c.body"));
+    if (bodies && includeFiles) parts.push(...fields.map(like));
+    return "(" + parts.join(" OR ") + ")";
+  };
+  const match = q ? `NOT EXISTS (SELECT 1 FROM words WHERE NOT ${matches("words.value")})` +
+    (!phrase && names ? " OR " + matches("needle.contains", true) : "") : "1";
+  const rank = column => `CASE WHEN ${column} = needle.exact COLLATE NOCASE THEN 0
+    WHEN replace(${column}, ' ', '') = needle.compact COLLATE NOCASE THEN 1
+    WHEN replace(${column}, ' ', '') LIKE needle.prefix ESCAPE '!' THEN 2
+    WHEN replace(${column}, ' ', '') LIKE needle.contains ESCAPE '!' THEN 3
+    WHEN NOT EXISTS (SELECT 1 FROM words WHERE ${column} NOT LIKE words.value ESCAPE '!') THEN 4 ELSE 5 END`;
+  const score = !q || !names ? "5" : !includeFiles ? rank("c.name") :
+    `MIN(${rank("c.name")}, CASE WHEN c.image_id IS NULL THEN 5 ELSE COALESCE(
+      (SELECT MIN(${rank("a.alias")}) FROM visible_aliases a WHERE a.image_id = c.image_id), 5) END)`;
+  // Numbered searches have one global offset. Legacy consumers request
+  // independent windows for pages and files via page_offset/file_offset.
+  const window = numbered ? "?" : "CASE WHEN is_file THEN ? ELSE ? END";
+  args.push(pageOffset, ...(numbered ? [pageOffset] : [fileOffset, pageOffset]), limit);
+  const {results} = await db.prepare(`
+    WITH words AS (SELECT value FROM json_each(?)),
+    needle AS (SELECT ? AS exact, ? AS compact, ? AS prefix, ? AS contains),
+    visible_aliases AS (
+      SELECT alias, image_id FROM (SELECT alias, image_id, '파일:' || alias AS title FROM image_aliases)
+      WHERE ${visibility.sql}
+    ),
+    library AS (
+      SELECT id, filename, created_at AS uploaded, '파일:' || filename AS title FROM images
+    ),
+    candidates AS (${candidates}),
+    hits AS (
+      SELECT title, image_id, name, changed, image_id IS NOT NULL AS is_file,
+        ${score} AS score
+      FROM candidates c CROSS JOIN needle WHERE ${match}
+    ),
+    ranked AS (
+      SELECT *, row_number() OVER (${numbered ? "" : "PARTITION BY is_file"}
+        ORDER BY score, changed DESC, name COLLATE NOCASE, is_file, name, title, image_id) AS pos
+      FROM hits
+    ),
+    totals AS (
+      SELECT count(*) FILTER (WHERE NOT is_file) AS page_total,
+        count(*) FILTER (WHERE is_file) AS file_total,
+        count(*) FILTER (WHERE is_file AND pos <= ?) AS prior_files
+      FROM ranked
+    ),
+    selected AS (SELECT * FROM ranked WHERE pos - (${window}) BETWEEN 1 AND ?)
+    SELECT totals.*, s.pos, s.score, p.title, p.created_at, p.updated_at,
+      ${bodies || snippets ? "p.content," : ""}
+      i.id, i.filename, i.content_type, i.created_at AS uploaded, ${metadata},
+      (SELECT GROUP_CONCAT(alias, ' · ') FROM visible_aliases WHERE image_id = i.id) AS aliases
+    FROM totals LEFT JOIN selected s ON 1
+      LEFT JOIN pages p ON p.title = s.title
+      LEFT JOIN images i ON i.id = s.image_id
+      LEFT JOIN image_metadata m ON m.image_id = i.id
+    ORDER BY s.pos`).bind(...args).all();
+  const {page_total, file_total, prior_files} = results[0];
+  return {
+    rows:results.filter(row => row.pos != null),
+    pageTotal:page_total, fileTotal:file_total,
+    fileOffset:numbered ? prior_files : fileOffset
+  };
 }
 
 // Preserve source order, including tables and styled blocks. Skip code,
 // comments, escapes and nested includes. Never use a remote URL as a preview.
-function imageReferences(text) {
+export function imageReferences(text) {
   const tokens = /\\[\s\S]|\{\{\{|\}\}\}|^[ \t]*##|<!--|\[include\(|\[\[(?:파일|file):([^[\]|#\r\n]+)(?:#[^[\]|\r\n]*)?(?:\|[^[\]\r\n]*)?\]\]/gim;
   const refs = [];
   let depth = 0, match;
@@ -134,10 +217,14 @@ export async function addPageThumbnails(env, sourceRows, pages) {
   if (!files.size) return;
   // A single JSON parameter avoids one DB call per result or attachment.
   const {results} = await env.DB.prepare(`WITH wanted AS (SELECT value FROM json_each(?))
-    SELECT filename AS name, id FROM images WHERE filename COLLATE NOCASE IN (SELECT value FROM wanted)
-    UNION ALL SELECT a.alias AS name, i.id FROM image_aliases a JOIN images i ON i.id = a.image_id
+    SELECT filename AS name, id, filename FROM images WHERE filename COLLATE NOCASE IN (SELECT value FROM wanted)
+    UNION ALL SELECT a.alias AS name, i.id, i.filename FROM image_aliases a JOIN images i ON i.id = a.image_id
       WHERE a.alias COLLATE NOCASE IN (SELECT value FROM wanted)`).bind(JSON.stringify([...files])).all();
-  const ids = new Map(results.map(row => [row.name.toLowerCase(), row.id]));
+  const ids = new Map();
+  for (const row of results) {
+    if (env.acl && (!env.acl.canRead("파일:" + row.filename) || !env.acl.canRead("파일:" + row.name))) continue;
+    ids.set(row.name.toLowerCase(), row.id);
+  }
   lists.forEach((candidates, index) => {
     for (const candidate of candidates) {
       const id = ids.get(candidate.toLowerCase());

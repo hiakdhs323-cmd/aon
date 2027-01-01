@@ -5,13 +5,14 @@ import { renderPictures, imageFileHash } from "./picture-article.js";
 import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
 import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
+import { documentSource, imageTitle, moveImageDocument } from "./image-document.js";
 import { ensureStars, listStars, setStar, starSummary } from "./stars.js";
 import { activeBlock, blockHistory, changeBlock, publicReason, ensureBlocks } from "./blocks.js";
 import { ensureAccountSchema, readProfile, validateProfileChange, saveProfile,
   validateRename, renameAccount, validateDeletion, deleteAccount } from "./account.js";
 import { securityStatus, checkOtp, handleSecurity, clearSecurity } from "./security.js";
 import { moderatePost } from "./discussion-moderation.js";
-import { uploadMetadata, lookupImage, searchImages, addPageThumbnails } from "./image-search.js";
+import { uploadMetadata, lookupImage, searchWiki, imageReferences, addPageThumbnails } from "./image-search.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
@@ -581,13 +582,14 @@ async function addDiscussionPreviews(env, topics) {
 // one transaction. Only actual replies change reply_count. The assignment
 // expressions below are fixed SQL supplied by this module, never the request.
 async function changeThread(db, thread, actor, now, assignment, values, message, type, status = "") {
-  const moveTarget = type === "move" ? " AND EXISTS (SELECT 1 FROM pages WHERE title = ?)" : "";
+  const destination = type === "move" ? documentSource(values[0]) : null;
+  const moveTarget = destination ? " AND EXISTS (" + destination.sql + ")" : "";
   const [changed, posted] = await db.batch([
     db.prepare(`UPDATE discussions SET ${assignment}, updated_at = ?, last_post_at = ?
       WHERE id = ? AND deleted_at = '' AND page_title = ? AND title = ? AND author = ?
         AND status = ? AND is_paused = ? AND updated_at = ?${moveTarget}`)
       .bind(...values, now, now, thread.id, thread.page_title, thread.title, thread.author,
-        thread.status, thread.is_paused, thread.updated_at, ...(type === "move" ? [values[0]] : [])),
+        thread.status, thread.is_paused, thread.updated_at, ...(destination?.args || [])),
     db.prepare(`INSERT INTO discussion_posts (discussion_id, body, author, created_at, event_type, status_event)
       SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1`).bind(thread.id, message, actor, now, type, status)
   ]);
@@ -977,6 +979,30 @@ async function categoryReader(env) {
     visibility.set(key, visibility.get(key) !== false && canReadPage(env, title));
   }
   return name => visibility.get(normalizeNamuLookupKey("분류:" + name)) ?? canReadPage(env, "분류:" + name);
+}
+
+// Include upload classifications in the category index without generating
+// markup from contributor input or counting a saved description twice.
+function uploadCategory(value) {
+  if (!value) return "";
+  return (value.startsWith("파일/") ? value : "파일/" + value).slice(0, 117);
+}
+async function addUploadCategories(env, rows, category = "") {
+  if (category && !category.startsWith("파일/")) return;
+  await ensureImageSchema(env);
+  const {results} = await env.DB.prepare(`SELECT '파일:' || i.filename AS title,
+    i.created_at AS updated_at, m.category FROM image_metadata m
+    JOIN images i ON i.id = m.image_id WHERE m.category <> ''`).all();
+  if (!results.length) return;
+  const byTitle = new Map(rows.map(page => [page.title, page]));
+  for (const file of results) {
+    const name = uploadCategory(file.category);
+    if (!canReadPage(env, file.title) || (category && name.toLowerCase() !== category.toLowerCase())) continue;
+    const page = byTitle.get(file.title);
+    if (page) page.uploadCategory = name;
+    else rows.push({title:file.title, updated_at:file.updated_at, content:"", uploadCategory:name});
+  }
+  if (category) rows.sort((a,b) => a.title.localeCompare(b.title, "ko"));
 }
 
 async function specialPages(request, env, params, cors) {
@@ -2019,12 +2045,28 @@ async function pageForViewer(request, env, page, viewer) {
     officialUpdatedAt: official?.updated_at || ""
   };
 }
+// An upload has a document URL even before anyone writes its description.
+// Never insert placeholder pages or attribute an edit to the original uploader.
+async function documentImage(env, title, hasDescription = false) {
+  const name = /^(?:파일|file):(.+)$/i.exec(title)?.[1].trim();
+  if (!name || !canReadPage(env, title)) return null;
+  await ensureImageSchema(env);
+  const image = await lookupImage(env.DB, name);
+  if (!image) return null;
+  const canonical = "파일:" + image.filename;
+  if (!canReadPage(env, canonical) || (hasDescription && canonical !== title)) return null;
+  const category = uploadCategory(image.category);
+  if (category && (await categoryReader(env))(category)) image.categoryTitle = category;
+  return image;
+}
 async function viewerDocument(request, env, title, data) {
+  const image = await documentImage(env, data.page?.title || title, Boolean(data.page));
+  if (image) data = {...data, image};
   const viewer = await currentUser(request, env);
   if (!data.page) {
     const [denied, stars] = await Promise.all([
       checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title),
-      data.deleted ? starSummary(env.DB, title, viewer) : {starCount:0, starred:false}
+      data.deleted || image ? starSummary(env.DB, title, viewer) : {starCount:0, starred:false}
     ]);
     return {...data, ...stars, canCreate:!denied};
   }
@@ -2172,7 +2214,12 @@ function shouldDeferHeavyWikiSSR(title, source, configuredLimit) {
 }
 
 async function renderFullWikiDocument(request, env, title) {
-  const [{ shell }, page] = await Promise.all([loadFrontendShell(env), findWikiPage(env, title)]);
+  const [{ shell }, storedPage] = await Promise.all([loadFrontendShell(env), findWikiPage(env, title)]);
+  const image = await documentImage(env, storedPage?.title || title, Boolean(storedPage));
+  if (image && !storedPage && title !== "파일:" + image.filename) {
+    return Response.redirect(new URL("/w/" + encodeURIComponent("파일:" + image.filename), request.url), 302);
+  }
+  const page = storedPage || (image && {title, content:"", created_at:image.created_at, updated_at:image.created_at});
   const articleSlot = '<article id="article" class="namumark-content-host"></article>';
   if (!shell.includes(articleSlot)) throw new Error("프런트엔드 문서 본문 슬롯을 찾을 수 없습니다.");
   const found = Boolean(page);
@@ -2190,7 +2237,7 @@ async function renderFullWikiDocument(request, env, title) {
   const sourceText = found ? String(page.content || "") : "";
   let rendered = { html: "", metadata: {} };
   let clientRenderPending = false;
-  if (found) {
+  if (storedPage) {
     const cacheOnly = shouldDeferHeavyWikiSSR(actualTitle, sourceText, env.SSR_MAX_SOURCE_LENGTH);
     try {
       const result = await renderNamuMarkupOnWorker(env, actualTitle, sourceText, linkColors, cacheOnly);
@@ -2224,7 +2271,7 @@ async function renderFullWikiDocument(request, env, title) {
     ? buildWikiTextFallbackHtml(sourcePreviewText)
     : "";
   const description = found
-    ? (renderedPreviewText || sourcePreviewText || actualTitle + " 문서").replace(/\s+/g, " ").slice(0, 240)
+    ? (renderedPreviewText || sourcePreviewText || image?.summary || image?.source || actualTitle + " 문서").replace(/\s+/g, " ").slice(0, 240)
     : missingMessage;
   const siteUrl = new URL(request.url).origin + "/";
   const canonicalUrl = new URL(request.url).origin + "/w/" + encodeURIComponent(actualTitle);
@@ -2255,11 +2302,16 @@ async function renderFullWikiDocument(request, env, title) {
     canDelete: actualTitle !== LICENSE_PAGE && !!ssrUser && !ssrEditDenied && (!env.acl || env.acl.allowed(actualTitle, "delete")),
     canRequest: !env.acl || env.acl.allowed(actualTitle, "edit_request"),
     exists: found,
+    ...(image ? {image, virtualImage:!storedPage, canMove:false} : {}),
     deleted,
     clientRenderPending
   };
   const indexable = found && (!env.acl || (env.acl.publicRead(title) && env.acl.publicRead(actualTitle)));
+  const pictureUrl = image ? new URL("/media/" + encodeURIComponent(image.key), request.url).href : "";
+  const filePreview = image ? '<a class="media-full-image" href="' + escapeHtml(pictureUrl) +
+    '"><img src="' + escapeHtml(pictureUrl) + '" alt="' + escapeHtml(actualTitle) + '" style="max-width:100%"></a>' : "";
   const pageSeoTags = [
+    ...(pictureUrl ? ['<meta property="og:image" content="' + escapeHtml(pictureUrl) + '">'] : []),
     '<meta name="description" content="' + escapeHtml(description) + '">',
     '<meta name="robots" content="' + (indexable ? "index,follow,max-snippet:-1,max-image-preview:large" : "noindex,follow") + '">',
     '<meta property="og:type" content="article">',
@@ -2302,7 +2354,7 @@ async function renderFullWikiDocument(request, env, title) {
     .replace('<span id="template-status" class="template-status" hidden>공식 틀 문서</span>', state.official && /^(?:틀|template):/i.test(actualTitle) ? '<span id="template-status" class="template-status">공식 틀 문서</span>' : '<span id="template-status" class="template-status" hidden>공식 틀 문서</span>')
     .replace('<span id="official-status" class="official-status" hidden>공식 문서</span>', state.official ? '<span id="official-status" class="official-status">공식 문서</span>' : '<span id="official-status" class="official-status" hidden>공식 문서</span>')
     .replace('<div id="message" class="notice" role="status"></div>', '<div id="message" class="notice" role="status">' + (found ? "" : missingMessage) + '</div>')
-    .replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + (rendered.html || textFallbackHtml) + '</article>')
+    .replace(articleSlot, () => '<article id="article" class="namumark-wasm-content"' + (clientRenderPending ? ' data-client-render-pending="true"' : '') + '>' + filePreview + (rendered.html || textFallbackHtml) + '</article>')
     .replace('id="edit" class="title-button" type="button" hidden>편집', () =>
       'id="edit" class="title-button" type="button"><span class="aon-ui-icon" aria-hidden="true" data-aon-icon="' +
       (!found ? "plus" : state.canEdit ? "doc-edit" : "doc-request") + '"></span><span class="aon-icon-label">' +
@@ -2382,8 +2434,9 @@ async function aclTitles(env, denied) {
     ).bind(JSON.stringify([...denied])).all();
     return results;
   }
-  await Promise.all([ensureRevisionSchema(env), ensurePageAliasSchema(env), ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
+  await Promise.all([ensureRevisionSchema(env), ensurePageAliasSchema(env), ensureDiscussionSchema(env), ensureEditRequestSchema(env), ensureImageSchema(env)]);
   const rows = await env.DB.prepare(`SELECT title, NULL AS alias FROM pages
+    UNION SELECT '파일:' || filename, NULL FROM images
     UNION SELECT title, NULL FROM revisions
     UNION SELECT page_title, NULL FROM discussions WHERE page_title <> ''
     UNION SELECT page_title, NULL FROM edit_requests
@@ -2434,7 +2487,7 @@ export default {
         await refreshSessionIdleTimeout(request, env);
       }
       if (url.pathname === "/api/account/rename" || url.pathname.startsWith("/w/") || url.pathname === "/offline-index" || url.pathname === "/sitemap.xml" ||
-          /^\/api\/(?:acl|page|pages|page-index|home|render|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
+          /^\/api\/(?:acl|page|pages|page-index|home|render|file|stars?|history|revision|recent|backlinks|categories|category|special-pages|discussions?|discussion-requests|edit-requests?)(?:\/|$)/.test(url.pathname)) {
         const acl = await loadAcl(env, request, pageNamespace, () => currentUser(request, env),
           denied => aclTitles(env, denied));
         env = {...env, acl};
@@ -2446,6 +2499,7 @@ export default {
         const viewer = await currentUser(request, env);
         if (!viewer?.id) return response({ error: "내 문서함을 보려면 회원 계정으로 로그인하세요." }, 401, cors);
         await ensureRevisionSchema(env);
+        await ensureImageSchema(env);
         return response({ items: await listStars(env, viewer) }, 200, cors);
       }
       if (url.pathname === "/api/star" && ["GET", "PUT"].includes(request.method)) {
@@ -2458,7 +2512,10 @@ export default {
         if (!title || title !== supplied) return response({ error: "문서명을 확인하세요." }, 400, cors);
         if (writing && typeof body.starred !== "boolean") return response({ error: "별표 상태를 확인하세요." }, 400, cors);
         if (!canReadPage(env, title)) return readDenied(cors);
-        const target = await starTitle(env, title);
+        const resolved = await starTitle(env, title);
+        if (!canReadPage(env, resolved)) return readDenied(cors);
+        if (pageNamespace(resolved) === "파일") await ensureImageSchema(env);
+        const target = await imageTitle(env.DB, resolved);
         if (!canReadPage(env, target)) return readDenied(cors);
         if (writing) await setStar(env.DB, target, viewer, body.starred);
         const { starCount, starred } = await starSummary(env.DB, target, viewer);
@@ -3089,17 +3146,24 @@ export default {
         const body = await readJsonBody(request);
         const title = String(body.title || "").trim().replace(/[\x00-\x1f\x7f]/g, "").slice(0, 120);
         const content = String(body.body || "").trim().slice(0, 10000);
-        const pageTitle = cleanTitle(body.pageTitle || "");
-        const denied = await checkRelatedWrite(env, pageTitle, "create_thread", cors);
+        const requested = cleanTitle(body.pageTitle || "");
+        const denied = await checkRelatedWrite(env, requested, "create_thread", cors);
         if (denied) return denied;
+        if (pageNamespace(requested) === "파일") await ensureImageSchema(env);
+        const pageTitle = await imageTitle(env.DB, requested);
+        if (pageTitle !== requested) {
+          const blocked = await checkRelatedWrite(env, pageTitle, "create_thread", cors);
+          if (blocked) return blocked;
+        }
         if (title.length < 2) return response({ error: "토론 제목은 2자 이상 입력하세요." }, 400, cors);
         if (!content) return response({ error: "토론 내용을 입력하세요." }, 400, cors);
-        if (pageTitle) {
-          const page = await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(pageTitle).first();
-          if (!page) return response({ error: "연결할 문서를 찾을 수 없습니다." }, 404, cors);
-        }
+        const source = pageTitle ? documentSource(pageTitle) : {sql:"SELECT '' AS title", args:[]};
         const now = new Date().toISOString();
-        const result = await env.DB.prepare("INSERT INTO discussions (page_title, title, body, author, created_at, updated_at, last_post_at, reply_count, status) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'open')").bind(pageTitle, title, content, user.username, now, now, now).run();
+        const result = await env.DB.prepare(`INSERT INTO discussions
+          (page_title, title, body, author, created_at, updated_at, last_post_at, reply_count, status)
+          SELECT title, ?, ?, ?, ?, ?, ?, 0, 'open' FROM (${source.sql})`)
+          .bind(title, content, user.username, now, now, now, ...source.args).run();
+        if (!result.meta.changes) return response({ error: "연결할 문서를 찾을 수 없습니다." }, 404, cors);
         return response({ ok: true, id: Number(result.meta?.last_row_id || 0), created_at: now }, 201, cors);
       }
       if (url.pathname === "/api/discussion/reply" && request.method === "POST") {
@@ -3154,7 +3218,7 @@ export default {
         const now = new Date().toISOString();
         const conflict = () => response({ error: "토론 상태가 변경되었습니다. 새로고침해 주세요." }, 409, cors);
         if (action === "move") {
-          const pageTitle = typeof body.pageTitle === "string" ? body.pageTitle.trim() : "";
+          let pageTitle = typeof body.pageTitle === "string" ? body.pageTitle.trim() : "";
           if (!pageTitle || pageTitle !== cleanTitle(pageTitle) || /[\u2028-\u202e\u2066-\u2069]/.test(pageTitle)) {
             return response({error:"이동할 문서명을 확인하세요."}, 400, cors);
           }
@@ -3165,7 +3229,15 @@ export default {
             return response({error:"공개 문서 간에만 토론을 이동할 수 있습니다."}, 403, cors);
           }
           target.requirePermission("create_thread");
-          if (!await env.DB.prepare("SELECT title FROM pages WHERE title = ?").bind(pageTitle).first()) {
+          if (pageNamespace(pageTitle) === "파일") {
+            await ensureImageSchema(env);
+            pageTitle = await imageTitle(env.DB, pageTitle);
+            const resolved = await relatedPageAccess(env, pageTitle);
+            if (!resolved.publicRead || !resolved.canRead) return readDenied(cors);
+            resolved.requirePermission("create_thread");
+          }
+          const destination = documentSource(pageTitle);
+          if (!await env.DB.prepare(destination.sql).bind(...destination.args).first()) {
             return response({error:"이동할 문서를 찾을 수 없습니다."}, 404, cors);
           }
           if (pageTitle === discussion.page_title) return response({ok:true, id, pageTitle, eventId:null}, 200, cors);
@@ -3315,14 +3387,13 @@ export default {
         const ns = url.searchParams.get("namespace");
         const quoted = /^"(.+)"$/.exec(query)?.[1]?.trim();
         const filePrefix = /^(?:파일|file):\s*(.*)$/i.exec(quoted || query);
-        const fileSearch = ns === "파일" || /^file$/i.test(ns || "") ||
+        const fileSearch = requestedScope === "files" || ns === "파일" || /^file$/i.test(ns || "") ||
           (!ns && filePrefix && !["content", "raw"].includes(requestedScope));
         const namespace = fileSearch ? "파일" : ns === "문서" || namespaces.has(ns) ? ns : "";
         const term = fileSearch && filePrefix ? filePrefix[1] : quoted || query;
         const phrase = quoted ? term : /^"(.+)"$/.exec(term)?.[1]?.trim();
         const q = phrase || term;
-        const scope = namespace === "파일" ? "files" :
-          ["title", "files", "content", "raw"].includes(requestedScope) ? requestedScope : "all";
+        const scope = ["title", "content", "raw"].includes(requestedScope) ? requestedScope : "all";
         const createdAfter = String(url.searchParams.get("created_after") || "").slice(0, 40);
         const limit = Math.min(50, Math.max(5, Number.parseInt(url.searchParams.get("limit") || "25", 10) || 25));
         // Numbered results form one list. Existing API clients may still page each collection independently.
@@ -3332,38 +3403,8 @@ export default {
           Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("page_offset") || "0", 10) || 0));
         let fileOffset = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("file_offset") || "0", 10) || 0));
         let result;
-        if (q || scope === "files") {
+        if (q || fileSearch) {
           const terms = phrase ? [phrase] : [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, 6);
-          const escapeLike = value => String(value).replace(/[!%_]/g, character => "!" + character);
-          const patterns = terms.map(term => "%" + escapeLike(term) + "%");
-          const compact = q.replace(/\s+/g, "");
-          const compactPattern = "%" + escapeLike(compact) + "%";
-          const compactPrefix = escapeLike(compact) + "%";
-          const shouldSearchPages = scope !== "files";
-          const shouldSearchFiles = scope === "files" || (scope === "all" && !namespace);
-          const contentOnly = scope === "content" || scope === "raw";
-          const titleWords = terms.map(() => "title LIKE ? ESCAPE '!'").join(" AND ");
-          const pageWords = scope === "title" ? titleWords : terms.map(() => contentOnly
-            ? "content LIKE ? ESCAPE '!'" : "(title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')"
-          ).join(" AND ");
-          let pageCondition = "(" + pageWords + ")";
-          const pageParameters = patterns.flatMap(pattern => scope === "all" ? [pattern, pattern] : [pattern]);
-          if (!phrase && !contentOnly) {
-            pageCondition = "(" + pageCondition + " OR replace(title, ' ', '') LIKE ? ESCAPE '!')";
-            pageParameters.push(compactPattern);
-          }
-          if (namespace && shouldSearchPages) {
-            const primary = namespace === "문서";
-            const prefixes = primary ? [...namespaces.values()].flat() : namespaces.get(namespace);
-            pageCondition += (primary ? " AND NOT (" : " AND (") + prefixes.map(() => "title LIKE ?").join(" OR ") + ")";
-            pageParameters.push(...prefixes.map(prefix => prefix + ":%"));
-          }
-          // Rank before applying the offset so suggestions and later result pages agree.
-          const rankName = column => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 " +
-            "WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 " +
-            "WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 2 " +
-            "WHEN replace(" + column + ", ' ', '') LIKE ? ESCAPE '!' THEN 3 ";
-          const rankParameters = [q, compact, compactPrefix, compactPattern];
           const makeSnippet = (source, titleMatch) => {
             if (!source) return "";
             // A short lead is enough for title hits. For a body hit, keep the matching context.
@@ -3391,56 +3432,37 @@ export default {
             const end = Math.min(plain.length, start + 230);
             return (start > 0 || offset ? "…" : "") + plain.slice(start, end) + (end < plain.length || offset + 2048 < source.length ? "…" : "");
           };
-          let pageTotal = 0;
-          let pages = [];
-          if (shouldSearchPages) {
-            pageCondition += " AND " + visibility.sql;
-            pageParameters.push(...visibility.values);
-            // Autocomplete only needs names. The first actual image in a
-            // result may follow its lead, so scan the whole selected document.
-            const snippets = url.searchParams.get("snippets") === "1";
-            const projection = scope !== "title" || snippets ? "content, " : "";
-            const columns = "title, " + projection + "created_at, updated_at";
-            const [count, rows] = await Promise.all([
-              env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE " + pageCondition).bind(...pageParameters).first(),
-              env.DB.prepare(
-                "SELECT " + columns + " FROM pages WHERE " + pageCondition +
-                " ORDER BY " + rankName("title") + "WHEN " + titleWords + " THEN 4 ELSE 5 END, updated_at DESC, title COLLATE NOCASE, title LIMIT ? OFFSET ?"
-              ).bind(...pageParameters, ...rankParameters, ...patterns, limit, pageOffset).all()
-            ]);
-            pageTotal = Number(count?.total || 0);
-            pages = (rows.results || []).map(page => {
-              const title = String(page.title || "");
-              const titleLower = title.toLocaleLowerCase("ko-KR");
-              const titleMatch = !contentOnly && ((!phrase && titleLower.replace(/ /g, "").includes(compact.toLocaleLowerCase("ko-KR"))) ||
-                terms.every(term => titleLower.includes(term.toLocaleLowerCase("ko-KR"))));
-              return {
-                title,
-                created_at: page.created_at,
-                updated_at: page.updated_at,
-                match_type: titleMatch ? "title" : "content",
-                snippet: makeSnippet(page.content, titleMatch)
-              };
-            });
-            if (snippets && pages.length) {
-              await ensureImageSchema(env);
-              await addPageThumbnails(env, rows.results, pages);
+          const snippets = url.searchParams.get("snippets") === "1";
+          await ensureImageSchema(env);
+          const search = await searchWiki(env.DB, {
+            q, terms, phrase, scope, namespace, namespaces, visibility, snippets,
+            numbered, pageOffset, fileOffset, limit
+          });
+          const {rows, pageTotal, fileTotal} = search;
+          fileOffset = search.fileOffset;
+          const pages = [], files = [], sources = [];
+          let directFile = null;
+          for (const row of rows) {
+            const position = numbered ? {search_position:row.pos - pageOffset - 1} : {};
+            const titleMatch = row.score < 5;
+            const snippet = makeSnippet(row.content, titleMatch);
+            if (row.id != null) {
+              const {id, filename, content_type, source, license, category, summary, aliases} = row;
+              const description = row.title ? {document_title:row.title, updated_at:row.updated_at, snippet} : {};
+              files.push({id, filename, content_type, created_at:row.uploaded, source, license, category,
+                summary, aliases, ...description, ...position});
+              if (!directFile && row.score <= 1) directFile = filename;
+            } else {
+              sources.push(row);
+              pages.push({title:row.title, created_at:row.created_at, updated_at:row.updated_at,
+                match_type:titleMatch ? "title" : "content", snippet, ...position});
             }
           }
-          let fileTotal = 0;
-          let files = [];
-          if (shouldSearchFiles) {
-            if (numbered) fileOffset = Math.max(0, pageOffset - pageTotal);
-            const fileLimit = numbered ? limit - pages.length : limit;
-            await ensureImageSchema(env);
-            const result = await searchImages(env.DB, patterns, phrase ? null : compactPattern,
-              rankName("filename"), rankParameters, fileLimit, fileOffset);
-            fileTotal = result.total;
-            files = result.files;
-          }
+          if (snippets && pages.length && url.searchParams.get("thumbnails") !== "0") await addPageThumbnails(env, sources, pages);
           const total = pageTotal + fileTotal;
           let directTitle = null;
-          if (shouldSearchPages && url.searchParams.get("resolve") === "1") {
+          const resolve = url.searchParams.get("resolve") === "1";
+          if (q && resolve) {
             const prefixes = namespaces.get(namespace);
             const wanted = prefixes && !prefixes.some(prefix => q.toLowerCase().startsWith(prefix.toLowerCase() + ":"))
               ? namespace + ":" + q : q;
@@ -3456,10 +3478,12 @@ export default {
               if (!canReadPage(env, wanted) || !canReadPage(env, directTitle)) directTitle = null;
             }
           }
-          const pagesHasMore = pageTotal > pageOffset + pages.length;
+          const priorPages = numbered ? pageOffset - fileOffset : pageOffset;
+          const pagesHasMore = pageTotal > priorPages + pages.length;
           const filesHasMore = fileTotal > fileOffset + files.length;
           return response({
             pages, files, total, page_total: pageTotal, file_total: fileTotal, scope, direct_title: directTitle,
+            direct_file:resolve ? directFile : null,
             limit, page_offset: pageOffset, file_offset: fileOffset,
             pages_has_more: pagesHasMore, files_has_more: filesHasMore,
             has_more: pagesHasMore || filesHasMore
@@ -3563,6 +3587,22 @@ export default {
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
         if (!await canReadRelatedPage(env, title)) return readDenied(cors);
         const visibility = await readableTitles(env);
+        const image = await documentImage(env, title, true);
+        if (image) {
+          const {results:aliases} = await env.DB.prepare("SELECT alias FROM image_aliases WHERE image_id = ?").bind(image.key).all();
+          const names = new Set([image.filename.toLowerCase(), image.key.toLowerCase()]);
+          for (const {alias} of aliases) if (canReadPage(env, "파일:" + alias)) names.add(alias.toLowerCase());
+          const rows = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE " + visibility.sql +
+            " AND (instr(content, '[[파일:') OR instr(lower(content), '[[file:')) ORDER BY updated_at DESC")
+            .bind(...visibility.values).all();
+          const backlinks = [];
+          for (const row of rows.results) {
+            if (row.title === title) continue;
+            const count = imageReferences(row.content).filter(name => typeof name === "string" && names.has(name.toLowerCase())).length;
+            if (count) backlinks.push({title:row.title, updated_at:row.updated_at, count});
+          }
+          return response({title, backlinks}, 200, cors);
+        }
         const candidate = await env.DB.prepare("SELECT title, content, updated_at FROM pages WHERE content LIKE ? AND " + visibility.sql + " ORDER BY updated_at DESC LIMIT 1000")
           .bind("%[[" + title + "%", ...visibility.values).all();
         const backlinks = [];
@@ -3582,11 +3622,14 @@ export default {
         const visibility = await readableTitles(env);
         const canReadCategory = await categoryReader(env);
         const result = await env.DB.prepare("SELECT title, content FROM pages WHERE " + visibility.sql + " ORDER BY title COLLATE NOCASE LIMIT 10000").bind(...visibility.values).all();
+        await addUploadCategories(env, result.results);
         const categories = new Map();
         for (const page of (result.results || [])) {
           const isCategoryPage = pageNamespace(page.title) === "분류";
           const seen = new Set();
-          for (const name of extractNamuCategoryNames(page.content)) {
+          const names = extractNamuCategoryNames(page.content);
+          if (page.uploadCategory) names.push(page.uploadCategory);
+          for (const name of names) {
             const key = name.toLocaleLowerCase();
             if (seen.has(key) || !canReadCategory(name)) continue;
             seen.add(key);
@@ -3623,8 +3666,9 @@ export default {
         const childItems = [], pages = [];
         const key = name.toLocaleLowerCase();
         let total = 0;
-        for (const {title, updated_at, content} of candidates.results || []) {
-          if (!extractNamuCategoryNames(content).some(category => category.toLocaleLowerCase() === key)) continue;
+        await addUploadCategories(env, candidates.results, name);
+        for (const {title, updated_at, content, uploadCategory} of candidates.results || []) {
+          if (!uploadCategory && !extractNamuCategoryNames(content).some(category => category.toLocaleLowerCase() === key)) continue;
           if (pageNamespace(title) === "분류") {
             if (childItems.length < 1000) childItems.push({title, name:title.slice(title.indexOf(":") + 1), updated_at});
           } else if (total++ >= offset && pages.length < limit) pages.push({title, updated_at});
@@ -3773,7 +3817,11 @@ export default {
         const canEdit = !(await checkPageEditPermission(env, viewer || anonymousEditorIdentity(request), title));
         const canRestore = Boolean(viewer) && canEdit && !(await activeBlock(request, env, viewer));
         const deleted = await wasPageDeleted(env, title);
-        return response({ revisions: (result.results || []).map(withAuthorRole), deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
+        const image = await documentImage(env, title);
+        const upload = image && title === "파일:" + image.filename
+          ? {created_at:image.created_at, summary:image.summary, key:image.key} : null;
+        return response({ revisions: (result.results || []).map(withAuthorRole), ...(upload ? {upload} : {}),
+          deleted, canEdit, canRestore, total, offset, revMissing }, 200, cors);
       }
       if (url.pathname === "/api/revision" && request.method === "GET") {
         const id = Number(url.searchParams.get("id"));
@@ -3834,6 +3882,16 @@ export default {
         const originalTitle = body.createOnly ? "" : cleanTitle(body.originalTitle || "");
         const content = String(body.content || "");
         if (!title) return response({ error: "문서 제목을 입력하세요." }, 400, cors);
+        if (originalTitle && originalTitle !== title &&
+            (await documentImage(env, originalTitle, true) || await documentImage(env, title))) {
+          return response({ error: "파일 문서의 이름은 파일 관리에서 변경하세요." }, 409, cors);
+        }
+        if (/^(?:파일|file):/i.test(title)) {
+          const image = await documentImage(env, title);
+          if (image && title !== "파일:" + image.filename && !await env.DB.prepare("SELECT 1 FROM pages WHERE title = ?").bind(title).first()) {
+            return response({error:"파일 이름이 바뀌었습니다. 현재 파일 문서를 다시 열어 주세요."}, 409, cors);
+          }
+        }
         if (user.isAnonymous && originalTitle && originalTitle !== title) {
           return response({ error: "비로그인 편집에서는 문서 제목을 변경할 수 없습니다." }, 403, cors);
         }
@@ -4110,12 +4168,14 @@ export default {
         const requestedName = cleanImageName(form.get("filename") || file.name || "image", file.type);
         const dot = requestedName.lastIndexOf(".");
         const base = requestedName.slice(0, dot), extension = requestedName.slice(dot);
+        await ensurePageAliasSchema(env);
         let storedFilename = requestedName;
         let suffix = 2;
-        while (
-          await env.DB.prepare("SELECT id FROM images WHERE filename = ? COLLATE NOCASE").bind(storedFilename).first() ||
-          await env.DB.prepare("SELECT image_id FROM image_aliases WHERE alias = ? COLLATE NOCASE").bind(storedFilename).first()
-        ) {
+        while (await env.DB.prepare(`SELECT 1 FROM images WHERE filename = ?1 COLLATE NOCASE
+          UNION ALL SELECT 1 FROM image_aliases WHERE alias = ?1 COLLATE NOCASE
+          UNION ALL SELECT 1 FROM page_aliases WHERE alias = ?2 COLLATE NOCASE
+          UNION ALL SELECT 1 FROM pages WHERE title = ?2 COLLATE NOCASE LIMIT 1`)
+          .bind(storedFilename, "파일:" + storedFilename).first()) {
           storedFilename = base + " (" + suffix++ + ")" + extension;
         }
         const now = new Date().toISOString();
@@ -4136,6 +4196,7 @@ export default {
         if (!name) return response({ error: "파일 이름을 입력하세요." }, 400, cors);
         const image = await lookupImage(env.DB, name);
         if (!image) return response({ error: "파일을 찾을 수 없습니다." }, 404, cors);
+        if (!canReadPage(env, "파일:" + image.filename) || !canReadPage(env, "파일:" + name)) return readDenied(cors);
         return response({ image: { ...image, url: new URL("/media/" + image.key, url.origin).href } }, 200, cors);
       }
       if (url.pathname === "/api/file" && request.method === "PATCH") {
@@ -4156,10 +4217,22 @@ export default {
         const aliasCollision = await env.DB.prepare("SELECT image_id FROM image_aliases WHERE alias = ? COLLATE NOCASE AND image_id <> ?").bind(newFilename, id).first();
         if (collision || aliasCollision) return response({ error: "이미 사용 중이거나 이전 이름으로 예약된 파일 이름입니다." }, 409, cors);
         if (newFilename !== image.filename) {
-          await env.DB.prepare("INSERT INTO image_aliases (alias, image_id, created_at) VALUES (?, ?, ?) ON CONFLICT(alias) DO NOTHING")
-            .bind(image.filename, id, new Date().toISOString()).run();
-          await env.DB.prepare("UPDATE images SET filename = ? WHERE id = ?").bind(newFilename, id).run();
-          await env.DB.prepare("DELETE FROM image_aliases WHERE alias = ? COLLATE NOCASE AND image_id = ?").bind(newFilename, id).run();
+          // A file rename is also a document move, including for a file
+          // with only subscriptions or a discussion and no description yet.
+          for (const title of ["파일:" + image.filename, "파일:" + newFilename]) {
+            if (title !== cleanTitle(title)) return response({error:"파일 문서 이름을 확인하세요."}, 400, cors);
+            const access = await relatedPageAccess(env, title);
+            const denied = await checkPageEditPermission(env, user, title);
+            if (denied || !access.canRead || !access.allowed("move")) {
+              return response({error:"파일 문서를 편집하고 이동할 권한이 있어야 파일 이름을 변경할 수 있습니다."}, 403, cors);
+            }
+          }
+          await Promise.all([ensureStars(env.DB), ensurePageAliasSchema(env), ensureRevisionSchema(env),
+            ensurePageLinkColorsSchema(env), ensureOfficialDocumentSchema(env),
+            ensureDiscussionSchema(env), ensureEditRequestSchema(env)]);
+          if (!await moveImageDocument(env.DB, image, newFilename)) {
+            return response({error:"다른 파일 문서나 기록, 권한 설정과 충돌합니다. 새로고침 후 다른 이름을 선택하세요."}, 409, cors);
+          }
           invalidateNamuServerIndexes();
           await clearPersistentNamuRenderCache(env);
         }
