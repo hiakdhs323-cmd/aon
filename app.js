@@ -1,6 +1,7 @@
 import { mountProfile, updateAvatar } from "./src/profile.js";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { prepareTableColors } from "./worker/src/table-colors.js";
+import { renderPictures } from "./worker/src/picture-article.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
 import { FRONT_PAGE, wikiShortcuts } from "./worker/src/front-page.js";
 import { applySpellingChanges, inspectSpelling } from "./worker/src/spelling-bot.js";
@@ -642,6 +643,12 @@ function readRoute(){
  if(hash.startsWith("#/")){
   if(hash==="#"||hash==="#/"||hash==="#/home"){showHome(false);return}
   if(hash==="#/new"){editPage("","");return}
+  if(hash.startsWith("#/file/")){
+   let name;
+   try { name = decodeURIComponent(hash.slice(7)); } catch { name = ""; }
+   if (!name) return loadSearchPage("", "title", false, "파일");
+   return loadWikiFile(name);
+  }
   if (hash === "#/edit" && location.pathname.startsWith("/w/")) {
     let title;
     try { title = decodeURIComponent(location.pathname.slice(3)); }
@@ -1260,10 +1267,63 @@ function applyFinalWikiTypographyAndLinkColors(root){
   });
   root.dataset.aonFinalPresentation="applied";
 }
+// Keep the image destination and the file page as siblings. In particular,
+// never put the file-info link inside an author's document or external link.
+function addArticlePictureLinks(root) {
+  for (const image of root.querySelectorAll("img[src]")) {
+    let url;
+    try { url = new URL(image.src); } catch { continue; }
+    if (url.origin !== apiBase()) continue;
+    const path = url.pathname.match(/^\/(?:media\/([a-f0-9-]{36})|files\/([^/]+))$/i);
+    if (!path || image.closest(".aon-picture")) continue;
+    let key;
+    try { key = path[1] || decodeURIComponent(path[2]); } catch { continue; }
+    const link = image.closest("a");
+    // Don't change the layout or hit target of inline text containing icons.
+    if (link && (link.textContent.trim() || link.querySelectorAll("img").length !== 1)) continue;
+    const frame = document.createElement("span");
+    frame.className = "aon-picture";
+    (link || image).before(frame);
+    const primary = link || document.createElement("a");
+    if (!link) {
+      primary.href = url.href;
+      primary.target = "_blank";
+      primary.rel = "noopener noreferrer";
+      primary.setAttribute("aria-label", (image.alt || "이미지") + " 원본 열기");
+      primary.append(image);
+    }
+    primary.classList.add("aon-picture-link");
+    // A percentage applies once, relative to the paragraph/table, not again
+    // to the intrinsic width of an inline wrapper.
+    const width = image.style.width || image.getAttribute("width") || "";
+    if (/^\d+(?:\.\d+)?%$/.test(width)) {
+      frame.style.width = width;
+      image.style.width = "100%";
+    }
+    const info = document.createElement("a");
+    info.className = "wiki-image-info-btn aon-file-info";
+    info.href = wikiFileRoute(key);
+    info.title = "파일 문서 보기";
+    info.setAttribute("aria-label", (image.alt || "이미지") + " 파일 문서 보기");
+    frame.append(primary, info);
+    // Hide controls that would cover small icons. Re-evaluate on responsive
+    // reflow and when a folded section or a lazy image becomes visible.
+    const size = () => {
+      info.hidden = !image.naturalWidth || image.clientWidth < 48 || image.clientHeight < 40;
+    };
+    info.hidden = true;
+    if (typeof ResizeObserver === "function") new ResizeObserver(size).observe(image);
+    image.addEventListener("load", size);
+    if (image.complete) requestAnimationFrame(size);
+    image.addEventListener("error", () => { info.hidden = true; }, {once:true});
+  }
+}
+
 function prepareServerRenderedMarkup(root,docTitle){
   root.classList.add("namumark-wasm-content");
   sanitizeNamuOutput(root,docTitle);
   decorateExternalLinks(root);
+  addArticlePictureLinks(root);
   const tableScrollSelector=".table_safe,.wiki-table-scroll,.wiki-table,.wiki-table-wrap";
   root.querySelectorAll("table").forEach(table=>{
     if(table.closest("td,th"))return;
@@ -1413,7 +1473,7 @@ async function renderClientParsedDocument(clientRender, target, docTitle, catego
  const prepared=prepareTableColors(source, callbacks);
  const result=consumeResult(renderer.renderWithMetadata(prepared.source,{options,callbacks:prepared.callbacks}));
  html=result?.html||"";
- appendSanitizedServerHtml(target,html);
+ appendSanitizedServerHtml(target, renderPictures(html, source, clientRender?.imageMap, aonWikiMediaUrl));
  rewriteClientNamuImageUrls(target, clientRender?.imageMap);
  prepareServerRenderedMarkup(target,docTitle);
  // Rebuild the TOC only when the engine did not emit one and the source
@@ -1461,109 +1521,17 @@ function ensureClientDocumentToc(root, source, forcePrepend=false){
  applyFinalWikiTypographyAndLinkColors(root);
 }
 function rewriteClientNamuImageUrls(root, imageMap) {
- const map = imageMap && typeof imageMap === "object" ? imageMap : {};
- if (!root) return;
- const hashImageName = value => {
-  let hash = 2166136261;
-  const input = String(value || "");
-  for (let i = 0; i < input.length; i++) {
-   hash ^= input.charCodeAt(i);
-   hash = Math.imul(hash, 16777619);
-  }
-  const parts = [];
-  for (let i = 0; i < 7; i++) {
-   const mixed = Math.imul(hash ^ (2654435769 * (i + 1)), 2246822507);
-   parts.push((mixed >>> 0).toString(16).padStart(8, "0"));
-  }
-  return parts.join("").slice(0, 56);
- };
- const decode = value => {
-  const area = document.createElement("textarea");
-  area.innerHTML = String(value || "");
-  return area.value;
- };
- const imageIdForFilename = rawValue => {
-  let filename = decode(rawValue).replace(/^\uD30C\uC77C:|^file:/i, "").trim();
-  try { filename = decodeURIComponent(filename); } catch {}
-  const dot = filename.lastIndexOf(".");
-  const base = dot > 0 ? filename.slice(0, dot) : filename;
-  const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : "jpg";
-  return {
-   filename,
-   id: map["name:" + filename.toLocaleLowerCase()] || map[hashImageName(base).toLowerCase() + "." + ext]
-  };
- };
- // Flatten the invalid nested-anchor output produced by
- // [[https://example|[[파일:icon.png|width=20]]]]. The external link must
- // remain the only anchor, with the file rendered directly as its image.
- root.querySelectorAll("a.wiki-link-external").forEach(external => {
-  const fileAnchor = external.querySelector('a.wiki-link-internal[title^="\uD30C\uC77C:"],a.wiki-link-internal[title^="file:"]');
-  if (!fileAnchor) return;
-  const resolved = imageIdForFilename(fileAnchor.getAttribute("title") || "");
-  const image = document.createElement("img");
-  image.className = "wiki-image";
-  image.src = resolved.id
-   ? aonWikiMediaUrl(resolved.id,resolved.filename)
-   : apiBase()+"/files/"+encodeURIComponent(resolved.filename)+"?aonwiki_image="+encodeURIComponent(resolved.filename);
-  image.alt = resolved.filename;
-  image.loading = "lazy";
-  image.decoding = "async";
-  const width = String(fileAnchor.textContent || "").match(/(?:^|[|&\s])width\s*=\s*(\d+(?:\.\d+)?)/i)?.[1];
-  if (width) image.style.width = width + "px";
-  fileAnchor.replaceWith(image);
- });
- root.querySelectorAll("img[src]").forEach(img => {
-  const src = String(img.getAttribute("src") || "");
-  const match = src.match(/\/image\/([a-f0-9]{56})\.([a-z0-9]+)\.cache_v[0-9]+(?:[?#].*)?$/i);
-  if (match) {
-   const id = map[(match[1] + "." + match[2]).toLowerCase()];
-   if (id) img.setAttribute("src", aonWikiMediaUrl(id,match[1]+"."+match[2]));
-   return;
-  }
-  const fileMatch = src.match(/\/files\/([^/?#]+)(?:[?#].*)?$/i);
-  if (!fileMatch) return;
-  let filename = fileMatch[1];
-  try { filename = decodeURIComponent(filename); } catch {}
-  const dot = filename.lastIndexOf(".");
-  const base = dot > 0 ? filename.slice(0, dot) : filename;
-  const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : "jpg";
-  const id = map["name:" + filename.toLocaleLowerCase()] || map[hashImageName(base).toLowerCase() + "." + ext];
-  if (id) {
-   img.setAttribute("src", aonWikiMediaUrl(id,filename));
-   return;
-  }
-  resolveWikiFile(filename).then(file => {
-   if (img.isConnected) img.setAttribute("src", file.url);
+ // Existing HTML may still use a file alias instead of a resolved media ID.
+ for (const image of root.querySelectorAll("img[src^='/files/']")) {
+  let filename;
+  try { filename = decodeURIComponent(image.getAttribute("src").slice(7).split(/[?#]/, 1)[0]); }
+  catch { continue; }
+  const id = imageMap?.["name:" + filename.toLocaleLowerCase()];
+  if (id) image.src = aonWikiMediaUrl(id, filename);
+  else resolveWikiFile(filename).then(file => {
+   if (image.isConnected) image.src = file.url;
   }).catch(() => {});
- });
- // Match the SSR fallback produced when [[파일:...]] was emitted as a
- // missing-document anchor instead of an <img>. The same imageMap is already
- // returned by the Worker, so no extra database request is needed.
- root.querySelectorAll('a.wiki-link-internal[title^="\uD30C\uC77C:"]').forEach(anchor => {
-  const raw = decode(anchor.getAttribute("title") || "").replace(/^\uD30C\uC77C:/i, "").trim();
-  const dot = raw.lastIndexOf(".");
-  const base = dot > 0 ? raw.slice(0, dot) : raw;
-  const ext = dot > 0 ? raw.slice(dot + 1).toLowerCase() : "jpg";
-  const id = map[(hashImageName(base).toLowerCase() + "." + ext)];
-  if (!id) return;
-  const span = document.createElement("span");
-  span.className = "wiki-image-align-normal";
-  const wrapper = document.createElement("span");
-  wrapper.className = "wiki-image-wrapper";
-  const link = document.createElement("a");
-  link.href = aonWikiMediaUrl(id,raw);
-  link.rel = "nofollow";
-  const img = document.createElement("img");
-  img.className = "wiki-image";
-  img.src = aonWikiMediaUrl(id,raw);
-  img.alt = raw;
-  img.loading = "lazy";
-  img.decoding = "async";
-  link.append(img);
-  wrapper.append(link);
-  span.append(wrapper);
-  anchor.replaceWith(span);
- });
+ }
 }
 function appendSanitizedServerHtml(target,html){
  const parsed=new DOMParser().parseFromString(String(html||""),"text/html");
@@ -3939,21 +3907,15 @@ async function loadSpecialPage(type, pushRoute = true, params = new URLSearchPar
   addText(article, "h1", config.title);
   if (type === "blocked") return showBlockHistory(article, params, requestId, notice);
   if (type === "upload") {
-    const field = document.createElement("div");
-    field.className = "special-filter";
-    const choose = addText(field, "button", "");
-    choose.type = "button";
-    setAonIconLabel(choose,"upload","파일 선택");
-    choose.onclick = () => $("file").click();
-    addText(field,"span","PNG, JPG, GIF, WebP · 최대 3MB");
-    article.append(field);
-    const message = addText(article,"p","");
-    message.id = "upload-status";
-    message.setAttribute("role","status");
+    if (!identityResolved) await initialIdentity;
+    if (requestId !== pageNavigationSequence) return;
     if (loggedInName) {
-      const files = addText(article,"a","파일 관리");
-      files.href = "#/files";
+      const manage = addText(article, "a", "파일 관리");
+      manage.href = "#/files";
+      manage.className = "upload-manage";
+      article.prepend(manage);
     }
+    mountImageUpload(article);
     return;
   }
   if (type === "license") {
@@ -4555,6 +4517,12 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   $("edit").disabled=false;
   if(!data.page){
    currentContent="";currentProtection={level:"none",reason:""};currentOfficial=false;currentCanEdit=null;
+   if (!data.deleted && /^(?:파일|file):./i.test(title)) {
+    const name = title.slice(title.indexOf(":") + 1);
+    const file = await api("/api/file?name=" + encodeURIComponent(name)).catch(() => null);
+    if (requestId !== pageNavigationSequence) return;
+    if (file?.image) return loadWikiFile(name, false, file.image);
+   }
    $("page-protection").hidden=true;$("official-document").hidden=true;
    $("message").replaceChildren();
    await showMissingDocument(title, data.deleted === true, requestId, data.canCreate !== false);
@@ -6813,6 +6781,150 @@ function appendSearchDate(meta, value) {
   time.dateTime = date.toISOString();
   time.title = date.toLocaleString("ko-KR");
 }
+// Image metadata belongs to the media record, including when the file has been renamed.
+function wikiFileRoute(name) {
+  return "#/file/" + encodeURIComponent(name);
+}
+function fileKind(type) {
+  return ({"image/png":"PNG", "image/jpeg":"JPG", "image/webp":"WebP", "image/gif":"GIF", "image/svg+xml":"SVG"})[type] || "이미지";
+}
+async function loadWikiFile(name, push = false, known = null) {
+  const requestId = prepareDiscussionView(wikiFileRoute(name), push, $("special-menu-toggle"));
+  const view = $("discussion-view");
+  const article = document.createElement("section");
+  article.className = "special-page media-detail";
+  const title = addText(article, "h1", "파일");
+  const status = addText(article, "p", "파일을 불러오는 중입니다…");
+  status.setAttribute("role", "status");
+  view.append(article);
+  document.title = "파일 - 아온위키";
+  view.setAttribute("aria-label", "파일 정보");
+  try {
+    const image = known || (await api("/api/file?name=" + encodeURIComponent(name))).image;
+    if (requestId !== pageNavigationSequence) return;
+    if (!image?.key || !image.filename) throw new Error("파일을 찾을 수 없습니다.");
+    const label = "파일:" + image.filename;
+    const url = aonWikiMediaUrl(image.key);
+    document.title = label + " - 아온위키";
+    view.setAttribute("aria-label", label);
+    title.textContent = label;
+    markArticleNamespace(title);
+    status.remove();
+    const head = document.createElement("div");
+    head.className = "media-detail-heading";
+    article.prepend(head);
+    head.append(title);
+    const controls = document.createElement("div");
+    controls.className = "media-actions";
+    const original = addText(controls, "a", "원본 보기");
+    original.href = url;
+    original.target = "_blank";
+    original.rel = "noopener noreferrer";
+    original.prepend(createAonUiIcon("file-image"));
+    const upload = addText(controls, "a", "파일 올리기");
+    upload.href = "#/special/upload";
+    upload.prepend(createAonUiIcon("upload"));
+    const allFiles = searchResultLink(controls, "파일 목록", searchPageUrl("", "title", "파일"),
+      () => loadSearchPage("", "title", true, "파일"));
+    allFiles.className = "media-all-files";
+    head.append(controls);
+    const facts = addText(article, "p", "");
+    facts.className = "media-facts";
+    if (image.created_at) {
+      const when = addText(facts, "time", "올린 시각 " + discussionDate(image.created_at));
+      when.dateTime = image.created_at;
+    }
+    addText(facts, "span", fileKind(image.content_type));
+    if (image.size > 0) addText(facts, "span", image.size.toLocaleString("ko-KR") + " 바이트");
+    const category = addText(article, "div", "분류");
+    category.className = "media-category";
+    if (image.category) {
+      const categoryLink = addText(category, "a", image.category);
+      categoryLink.href = searchPageUrl(image.category, "title", "파일");
+      categoryLink.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+        event.preventDefault();
+        loadSearchPage(image.category, "title", true, "파일");
+      };
+    } else addText(category, "span", "미지정");
+    const picture = document.createElement("a");
+    picture.className = "media-full-image";
+    picture.href = url;
+    picture.target = "_blank";
+    picture.rel = "noopener noreferrer";
+    picture.setAttribute("aria-label", label + " 원본 보기");
+    const preview = document.createElement("img");
+    preview.alt = label;
+    preview.decoding = "async";
+    preview.onload = () => {
+      if (requestId !== pageNavigationSequence) return;
+      if (image.content_type !== "image/svg+xml" && preview.naturalWidth) {
+        addText(facts, "span", preview.naturalWidth + " × " + preview.naturalHeight + " px");
+      }
+    };
+    preview.onerror = () => { picture.textContent = "미리보기를 불러오지 못했습니다. 원본 보기"; };
+    preview.src = url;
+    picture.append(preview);
+    article.append(picture);
+    const details = document.createElement("dl");
+    details.className = "media-description";
+    for (const [field,value] of [["출처 및 설명",image.source],["라이선스",image.license],["요약",image.summary]]) {
+      if (!value && field === "요약") continue;
+      addText(details, "dt", field);
+      addText(details, "dd", value || (field === "라이선스" ? "미지정" : "미등록"));
+    }
+    article.append(details);
+    const markup = addText(article, "div", "");
+    markup.className = "media-markup";
+    const source = document.createElement("input");
+    source.value = "[[파일:" + image.filename + "]]";
+    source.readOnly = true;
+    source.setAttribute("aria-label", "문서에 넣을 파일 문법");
+    source.onclick = () => source.select();
+    const copy = makeHistoryButton("문법 복사", async () => {
+      try {
+        await navigator.clipboard.writeText(source.value);
+        setAonIconLabel(copy, "check", "복사 완료");
+      } catch {
+        source.focus();
+        source.select();
+        setAonIconLabel(copy, "copy", "선택 완료");
+      }
+    }, "copy");
+    markup.append(source,copy);
+  } catch (error) {
+    if (requestId !== pageNavigationSequence) return;
+    status.textContent = error.message;
+    const back = addText(article,"a","파일 검색");
+    back.href = searchPageUrl(name, "title", "파일");
+    back.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+      event.preventDefault();
+      loadSearchPage(name,"title",true,"파일");
+    };
+  }
+}
+
+function searchImage(row, id, title, openFile, name = id) {
+  const preview = document.createElement(openFile ? "a" : "span");
+  preview.className = "search-file-preview";
+  if (openFile) {
+    preview.href = wikiFileRoute(name);
+    preview.setAttribute("aria-label", title + " 파일 정보");
+  } else preview.setAttribute("aria-hidden", "true");
+  const image = document.createElement("img");
+  image.alt = "";
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.onerror = () => {
+    if (openFile) preview.remove();
+    else preview.replaceChildren(createAonUiIcon("file-image"));
+  };
+  image.src = aonWikiMediaUrl(id);
+  preview.append(image);
+  row.append(preview);
+  return preview;
+}
 function makeSearchResultRow(page,query,scope){
  const row=document.createElement("article");row.className="search-result-row";
  const body=document.createElement("div");body.className="search-result-main";
@@ -6828,37 +6940,44 @@ function makeSearchResultRow(page,query,scope){
   if(scope==="raw")snippet.classList.add("search-raw");
   appendSearchHighlighted(snippet,page.snippet,query);body.append(snippet);
  }
+ if (page.thumbnail_id) searchImage(row, page.thumbnail_id, page.title, true);
  row.append(body);return row;
 }
-function makeSearchFileRow(file,query){
- const row=document.createElement("article");row.className="search-result-row search-file-row";
- const preview=document.createElement("span");preview.className="search-file-preview";
- preview.setAttribute("aria-hidden","true");
- preview.append(createAonUiIcon("file-image"));
- if(String(file.content_type||"").startsWith("image/")){
-  const image=document.createElement("img");
-  image.src=new URL("/media/"+encodeURIComponent(file.id),apiBase()).href;
-  image.alt="";image.loading="lazy";image.decoding="async";
-  image.addEventListener("error",()=>image.remove(),{once:true});
-  preview.append(image);
- }
- const body=document.createElement("div");body.className="search-result-main";
- const link=document.createElement("a");link.className="search-result-title";
- link.href=new URL("/media/"+encodeURIComponent(file.id),apiBase()).href;
- link.target="_blank";link.rel="noopener noreferrer";
- appendSearchHighlighted(link,file.filename,query);
- body.append(link);
- const meta=document.createElement("div");meta.className="search-result-meta";
- const type = String(file.content_type?.split("/").pop() || file.filename?.split(".").pop() || "").toUpperCase();
- addText(meta, "span", type && type.length <= 10 ? type + " 파일" : "파일");
- appendSearchDate(meta, file.created_at);
- body.append(meta);
- if(file.aliases){
-  const alias=addText(body,"span","이전 이름: ");
-  alias.className="search-result-meta search-file-aliases";
-  appendSearchHighlighted(alias,file.aliases,query);
- }
- row.append(preview,body);return row;
+function makeSearchFileRow(file, query) {
+  const row = document.createElement("article");
+  row.className = "search-result-row search-file-row";
+  const label = "파일:" + file.filename;
+  const preview = searchImage(row, file.id, label, true, file.filename);
+  const body = document.createElement("div");
+  body.className = "search-result-main";
+  const link = document.createElement("a");
+  link.className = "search-result-title";
+  link.href = preview.href;
+  link.textContent = label;
+  markArticleNamespace(link);
+  body.append(link);
+  const meta = addText(body, "div", "");
+  meta.className = "search-result-meta";
+  addText(meta, "span", fileKind(file.content_type) + " 파일");
+  appendSearchDate(meta, file.created_at);
+  if (file.category) addText(meta,"span","· " + file.category);
+  if (file.license) addText(meta,"span","· " + file.license);
+  const raw = addText(meta, "a", "원본 보기");
+  raw.href = aonWikiMediaUrl(file.id);
+  raw.rel = "noopener noreferrer";
+  raw.target = "_blank";
+  if (file.source || file.summary) {
+    const snippet = addText(body,"p","");
+    snippet.className = "search-result-snippet";
+    appendSearchHighlighted(snippet, [file.summary,file.source].filter(Boolean).join(" · ").slice(0,300), query);
+  }
+  if (file.aliases) {
+    const alias = addText(body, "span", "이전 이름: ");
+    alias.className = "search-result-meta search-file-aliases";
+    appendSearchHighlighted(alias, file.aliases, query);
+  }
+  row.append(body);
+  return row;
 }
 function renderSearchState(host,title,description,action){
  const state=$("search-state-template").content.cloneNode(true);
@@ -6888,7 +7007,13 @@ function searchResultLink(host, label, href, action) {
 }
 
 function showDirectSearchResult(query, namespace, title) {
-  if (namespace === "파일") return;
+  if (namespace === "파일") {
+    const direct = $("search-direct").parentElement;
+    direct.hidden = false;
+    $("search-direct-text").textContent = "찾는 파일이 없나요? 새 파일을 올릴 수 있습니다.";
+    searchResultLink(direct, "파일 올리기", "#/special/upload", () => loadSpecialPage("upload"));
+    return;
+  }
   if (query === "대문" && !namespace) title = FRONT_PAGE;
   const shortcut = !namespace && wikiShortcuts.get(query);
   const direct = $("search-direct").parentElement;
@@ -6937,7 +7062,8 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
   const q = String(query || "").normalize("NFC").trim().slice(0, 100);
   const term = /^"(.+)"$/.exec(q)?.[1]?.trim() || q;
   // Legacy scope=files bookmarks use the same media search as the file namespace.
-  if (scope === "files") namespace = "파일";
+  const fileQuery = !namespace && !["content","raw"].includes(scope) && /^(?:파일|file):/i.test(term);
+  if (scope === "files" || fileQuery) namespace = "파일";
   searchNamespace.value = namespace;
   namespace = searchNamespace.value;
   const files = namespace === "파일";
@@ -6953,21 +7079,23 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
   searchPageForm.elements.scope.value = selectedScope;
   searchPageForm.elements.scope.disabled = files;
   $("search-clear").hidden = !q;
-  $("search-results").hidden = !q;
-  $("search-start").hidden = Boolean(q);
+  const canSearch = files || Boolean(q);
+  $("search-results").hidden = !canSearch;
+  $("search-start").hidden = canSearch;
   $("search-create-page").hidden = true;
   const direct = $("search-direct").parentElement;
   direct.hidden = true;
   direct.querySelector("a")?.remove();
+  $("search-only-images")?.remove();
   $("search-pagination").hidden = true;
   $("search-pagination").replaceChildren();
   const host = $("search-result-groups"), count = $("search-result-count");
   host.replaceChildren();
-  host.setAttribute("aria-busy", String(Boolean(q)));
-  count.textContent = q ? "검색 중…" : "";
+  host.setAttribute("aria-busy", String(canSearch));
+  count.textContent = canSearch ? "검색 중…" : "";
   count.removeAttribute("aria-label");
   if (push) window.scrollTo({top:0, behavior:"instant"});
-  if (!q) return;
+  if (!canSearch) return;
   try {
     const params = new URLSearchParams({
       q, scope:selectedScope, namespace, page:String(pageNumber), limit:String(searchLimit), snippets:"1", resolve:"1"
@@ -6989,6 +7117,11 @@ async function loadSearchPage(query, scope="all", push=false, namespace="", page
     count.textContent = "전체 " + total.toLocaleString("ko-KR") + "건 / 처리 시간 " + elapsed + "초";
     count.setAttribute("aria-label", count.textContent + " (" + counts.join(" · ") + ")");
     showDirectSearchResult(term, namespace, data.direct_title);
+    if (!files && fileTotal) {
+      const only = searchResultLink(count, "파일 " + fileTotal.toLocaleString("ko-KR") + "개 보기",
+        searchPageUrl(q, "title", "파일"), () => loadSearchPage(q, "title", true, "파일"));
+      only.id = "search-only-images";
+    }
     if (!total) {
       renderSearchState(host, "검색 결과가 없습니다.", "검색어나 검색 범위를 변경해 보세요.");
       return;
@@ -7036,7 +7169,7 @@ function attachSearchSuggestions(form, input, host, getScope) {
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
   }
-  function addOption(query, label, icon, href, action, more = false) {
+  function addOption(query, label, icon, href, action, more = false, imageId = "") {
     const item = document.createElement(href ? "a" : "button");
     if (item.tagName === "A") item.href = href;
     else item.type = "button";
@@ -7045,7 +7178,8 @@ function attachSearchSuggestions(form, input, host, getScope) {
     item.tabIndex = -1;
     item.setAttribute("role", "option");
     item.setAttribute("aria-selected", "false");
-    item.append(createAonUiIcon(icon));
+    if (imageId) searchImage(item, imageId, label, false);
+    else item.append(createAonUiIcon(icon));
     const title = addText(item, "span", "");
     title.className = "search-suggestion-title";
     appendSearchHighlighted(title, label, query);
@@ -7081,9 +7215,10 @@ function attachSearchSuggestions(form, input, host, getScope) {
       try {
         const data = await request.result;
         if (pending !== request || request.navigating || document.activeElement !== input) return;
-        if (request.namespace === "파일") {
+        if (request.namespace === "파일" || /^(?:파일|file):/i.test(query)) {
           for (const file of data.files || []) {
-            addOption(query, file.filename, "file-image", aonWikiMediaUrl(file.id));
+            addOption(query, "파일:" + file.filename, "file-image", wikiFileRoute(file.filename),
+              () => loadWikiFile(file.filename, true), false, file.id);
           }
         } else {
           for (const page of data.pages || []) {
@@ -7126,6 +7261,11 @@ function attachSearchSuggestions(form, input, host, getScope) {
     const key = value => value.normalize("NFC").replace(/\s+/g, "").toLocaleLowerCase("ko-KR");
     const pages = data?.pages || [];
     const match = pages.find(page => page.title === query) || pages.find(page => key(page.title) === key(query));
+    if (!match && !data?.direct_title && /^(?:파일|file):/i.test(query)) {
+      const exact = data?.files?.find(file => key(file.filename) === key(query.slice(query.indexOf(":") + 1)));
+      if (exact) return loadWikiFile(exact.filename, true);
+      return submitQuery(query, "title", "파일");
+    }
     if (data?.direct_title || match || forceGo) openPage(data?.direct_title || match?.title || query);
     else submitQuery(query, "all");
   }
@@ -7168,7 +7308,7 @@ function attachSearchSuggestions(form, input, host, getScope) {
     if (composing) return;
     close();
     const query = input.value.trim();
-    if (query) submitQuery(query, getScope(), getNamespace());
+    if (query || getNamespace() === "파일") submitQuery(query, getScope(), getNamespace());
     else if (isHeader) {
       loadSearchPage("", "all", true);
       searchPageInput.focus();
@@ -8268,7 +8408,8 @@ async function openFileManager(push = true) {
    const row=document.createElement("div");row.className="file-manager-row";
    const image=document.createElement("img");image.src=apiBase()+"/media/"+file.id;image.alt=file.filename;image.loading="lazy";
    const info=document.createElement("div");info.className="file-manager-info";
-   addText(info,"strong",file.filename);
+   const detail = addText(info, "a", file.filename);
+   detail.href = wikiFileRoute(file.filename);
    const uploaded = file.created_at || file.uploaded_at;
    addText(info, "small", [file.content_type || "이미지", uploaded && new Date(uploaded).toLocaleDateString("ko-KR")].filter(Boolean).join(" · "));
    if(data.isAdmin&&file.owner)addText(info,"small","업로더: "+file.owner);
@@ -8341,49 +8482,329 @@ async function compressImageForUpload(file){
 }
 function formatImageSize(bytes){return bytes>=1024*1024?(bytes/1024/1024).toFixed(2)+"MB":Math.round(bytes/1024)+"KB"}
 
-$("file").onchange=async()=>{
- const file=$("file").files[0];$("file").value="";
- if(!file)return;
- if(file.size>MAX_RAW_IMAGE_BYTES||((file.type==="image/svg+xml"||/\.svg$/i.test(file.name))&&file.size>1024*1024)){
-  const message=(file.type==="image/svg+xml"||/\.svg$/i.test(file.name))?"SVG 파일은 1MB 이하만 업로드할 수 있습니다.":"이미지는 원본 3MB 이하만 업로드할 수 있습니다.";
-  if(!$("editor-view").hidden)$("editor-status").textContent=message;else ($("upload-status") || $("message")).textContent=message;
-  return
- }
- const defaultName=file.name.replace(/\.[^.]+$/,"");
- showDialog("이미지 업로드",[{id:"upload-filename",label:"파일 이름",value:defaultName}],async()=>{
-  $("dialog-status").textContent="이미지를 확인하고 압축하는 중…";
-  const compressed=await compressImageForUpload(file);
-  if(compressed.animatedGif&&!confirm("용량을 줄이기 위해 GIF의 첫 프레임을 정적 WebP 이미지로 변환합니다. 애니메이션은 유지되지 않습니다. 계속할까요?"))return;
-  if(compressed.compressed){
-   $("dialog-status").textContent="압축 완료: "+formatImageSize(compressed.originalSize)+" → "+formatImageSize(compressed.blob.size)+". 업로드 중…";
-  }else{$("dialog-status").textContent="업로드 중…"}
-  const form=new FormData();form.append("file",compressed.blob,compressed.filename);form.append("filename",$("upload-filename").value.trim());
-  const data=await api("/api/upload",{method:"POST",body:form});
-  invalidateNamuDatabaseCache();
-  const markup="[[파일:"+data.filename+"|width=500]]";
-  const compressionNote=compressed.isSvg?"SVG 벡터 이미지를 원본 형식으로 업로드했습니다.":compressed.compressed?"원본 "+formatImageSize(compressed.originalSize)+" → "+formatImageSize(compressed.blob.size)+"로 자동 압축했습니다.":"원본 파일을 그대로 업로드했습니다.";
-  if(document.body.dataset.workspace === "editor" && !$("editor-view").hidden){
-   const field=$("editor-content");field.setRangeText(markup,field.selectionStart,field.selectionEnd,"end");field.dispatchEvent(new Event("input",{bubbles:true}));focusAonWikiEditor();
-   $("editor-status").textContent=compressionNote;
-  }else if(currentTitle && !document.body.dataset.workspace){
-   $("dialog").close();
-   await editPage(currentTitle, currentContent, {
-    appendMarkup: markup,
-    request: $("edit").classList.contains("edit-request-button")
-   });
-   return;
-  }else{
-   $("dialog").close();
-   showDialog("이미지 업로드 완료",[{id:"uploaded-image-markup",label:"문서에 붙여넣을 나무마크",value:markup}],async()=>{$("dialog").close()},"닫기");
-   addText($("dialog-body"),"p",compressionNote+" 이미지는 파일 관리에서 확인할 수 있습니다.").className="dialog-help";
-   addText($("dialog-body"),"p","아래 문법을 복사해 대문이나 문서에 붙여넣으세요.").className="dialog-help";
-   const copy=document.createElement("button");copy.type="button";copy.className="button";setAonIconLabel(copy,"copy","문법 복사");
-   copy.onclick=async()=>{try{await navigator.clipboard.writeText(markup);setAonIconLabel(copy,"check","복사 완료")}catch{const field=$("uploaded-image-markup");field.focus();field.select();setAonIconLabel(copy,"check","선택 완료")}};
-   $("dialog-body").append(copy);return
+const uploadExtensions = {
+  "image/png":"png", "image/jpeg":"jpg", "image/gif":"gif", "image/webp":"webp", "image/svg+xml":"svg"
+};
+
+function imageUploadName(name, type) {
+  const base = name.trim().replace(/\.(?:png|jpe?g|gif|webp|svg)$/i, "").trim();
+  return base && base + "." + uploadExtensions[type];
+}
+
+function addUploadActions(host, filename, markup) {
+  const actions = addText(host, "span", "");
+  actions.className = "upload-actions";
+  const copy = addText(actions, "button", "");
+  copy.id = "upload-copy";
+  copy.type = "button";
+  setAonIconLabel(copy, "copy", "문법 복사");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(markup);
+      setAonIconLabel(copy, "check", "복사 완료");
+    } catch {
+      let field = host.querySelector("#uploaded-image-markup");
+      if (!field) {
+        field = addText(host, "input", "");
+        field.readOnly = true;
+        field.value = markup;
+        field.setAttribute("aria-label", "복사할 나무마크");
+      }
+      field.focus();
+      field.select();
+      setAonIconLabel(copy, "check", "선택 완료");
+    }
+  };
+  const detail = addText(actions, "a", "파일 상세");
+  detail.id = "upload-detail";
+  detail.href = wikiFileRoute(filename);
+  if (host === $("editor-status")) {
+    detail.target = "_blank";
+    detail.rel = "noopener";
+    detail.setAttribute("aria-label", "파일 상세 (새 탭)");
   }
-  $("dialog").close()
- },"업로드");
- addText($("dialog-body"),"p","PNG, JPG, GIF, WebP, SVG를 지원합니다. 원본 최대 3MB, 일반 이미지는 900KB 초과 시 WebP로 압축하며 SVG는 벡터 형식을 유지합니다.").className="dialog-help";
+}
+
+function showUploadedFile(form, filename, markup, note) {
+  const result = document.createElement("section");
+  result.className = "upload-result";
+  form.replaceWith(result);
+  const heading = addText(result, "h2", filename + " 업로드 완료");
+  heading.tabIndex = -1;
+  addText(result, "p", note);
+  addText(result, "label", "문서에 붙여넣을 나무마크").htmlFor = "uploaded-image-markup";
+  const field = addText(result, "input", "");
+  field.id = "uploaded-image-markup";
+  field.readOnly = true;
+  field.value = markup;
+  addUploadActions(result, filename, markup);
+  const again = addText(result, "button", "다른 파일 올리기");
+  again.id = "upload-again";
+  again.type = "button";
+  again.onclick = () => {
+    const host = result.parentElement;
+    result.remove();
+    mountImageUpload(host);
+    $("upload-choose").focus();
+  };
+  heading.focus();
+}
+
+// Capture the destination before opening a native picker. Never insert into a
+// different editor, or replace source text selected when the picker opened.
+function imageUploadDestination() {
+  const field = $("editor-content");
+  const editor = document.body.dataset.workspace === "editor" && !$("editor-view").hidden;
+  return {
+    requestId: pageNavigationSequence, editor, title: currentTitle,
+    content: editor ? field.value : currentContent,
+    caret: field.selectionDirection === "backward" ? field.selectionStart : field.selectionEnd,
+    scrollTop: $("editor-code-pane").scrollTop,
+    request: $("edit").classList.contains("edit-request-button")
+  };
+}
+
+async function insertUploadedFile(destination, filename, markup, note) {
+  const field = $("editor-content");
+  const status = $("editor-status");
+  const {editor, title, content, caret, scrollTop, request, requestId} = destination;
+  if (pageNavigationSequence !== requestId) return;
+  if (editor) {
+    if ($("editor-view").hidden || document.body.dataset.workspace !== "editor") return;
+    if (field.value !== content || field.disabled || field.readOnly || editorSavePending ||
+        field.value.length + markup.length > 200000) {
+      status.textContent = "파일은 업로드했지만 본문에 삽입하지 못했습니다. 문법을 복사해 주세요. ";
+      addUploadActions(status, filename, markup);
+      return;
+    }
+    if ($("editor-code-pane").hidden) setEditorMode("write", {render:false});
+    field.focus({preventScroll:true});
+    field.setSelectionRange(caret, caret);
+    if (!document.execCommand?.("insertText", false, markup)) {
+      field.setRangeText(markup, caret, caret, "end");
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    $("editor-code-pane").scrollTop = scrollTop;
+  } else {
+    if (!title || currentTitle !== title || document.body.dataset.workspace) return;
+    await editPage(title, content, {appendMarkup:markup, request});
+    if (pageNavigationSequence !== requestId + 1 || $("editor-view").hidden || editorOriginalTitle !== title) return;
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+  status.replaceChildren();
+  const success = addText(status, "span", "파일을 본문에 삽입했습니다. " + note + " ");
+  success.className = "upload-success";
+  addUploadActions(status, filename, markup);
+}
+
+function mountImageUpload(host, destination = null, initialFile = null) {
+  const modal = Boolean(destination);
+  const dialog = $("dialog");
+  const requestId = destination?.requestId ?? pageNavigationSequence;
+  // Navigation can leave an inactive workspace mounted.
+  document.querySelector("#discussion-view .upload-form, #discussion-view .upload-result")?.remove();
+  if ($("editor-view").hidden && $("editor-status").querySelector(".upload-actions")) $("editor-status").replaceChildren();
+  const form = document.createElement("form");
+  form.id = "upload-form";
+  form.className = "upload-form";
+  host.append(form);
+  const live = () => requestId === pageNavigationSequence && form.isConnected &&
+    (modal ? dialog.open : !$("discussion-view").hidden);
+  const fields = addText(form, "fieldset", "");
+  const drop = addText(fields, "div", "");
+  drop.id = "upload-drop";
+  const picker = addText(drop, "div", "");
+  picker.className = "upload-picker special-filter";
+  const display = addText(picker, "span", "여기에 이미지 한 장을 끌어다 놓으세요.");
+  const choose = addText(picker, "button", "");
+  choose.type = "button";
+  choose.id = "upload-choose";
+  setAonIconLabel(choose, "upload", "파일 선택");
+  choose.onclick = () => $("file").click();
+  const preview = addText(drop, "div", "");
+  preview.id = "upload-preview";
+  preview.hidden = true;
+  const hint = addText(drop, "p", "PNG, JPG, GIF, WebP는 원본 3MB까지, SVG는 1MB까지 올릴 수 있습니다. 900KB를 넘는 일반 이미지는 WebP로 압축합니다.");
+  hint.id = "upload-hint";
+  choose.setAttribute("aria-describedby", "upload-hint");
+
+  function control(name, label, tag, limit, placeholder = "") {
+    const row = addText(fields, "div", "");
+    row.className = "upload-field";
+    const id = "upload-" + name;
+    addText(row, "label", label).htmlFor = id;
+    const input = addText(row, tag, "");
+    input.id = id;
+    input.name = name;
+    if (limit) input.maxLength = limit;
+    if (placeholder) input.placeholder = placeholder;
+    return input;
+  }
+  function menu(name, label, options) {
+    const select = control(name, label, "select");
+    select.add(new Option("선택 안 함", ""));
+    for (const value of options) select.add(new Option(value, value));
+  }
+  const filename = control("filename", "파일 이름", "input", 105, "예시.png");
+  const source = control("source", "출처 및 설명", "textarea", 2000, "이미지에 대한 설명과 원본 주소, 저작자 등을 적어 주세요. (선택)");
+  source.rows = modal ? 4 : 10;
+  menu("license", "라이선스", ["CC0", "CC BY 4.0", "CC BY-SA 4.0", "퍼블릭 도메인", "기타 (출처 및 설명 참고)"]);
+  menu("category", "분류", ["사진", "그림", "지도", "도표", "로고", "아이콘", "스크린샷", "기타"]);
+  control("summary", "요약", "input", 200, "업로드에 대한 간단한 설명 (선택)");
+  const policy = addText(fields, "p", "올릴 권한이 있는 파일만 선택하세요. ");
+  const license = addText(policy, "a", "아온위키 라이선스");
+  license.href = "#/special/license";
+  license.target = "_blank";
+  license.rel = "noopener";
+  policy.append("와 원본의 이용 조건을 확인하고, 확인된 라이선스만 선택해 주세요.");
+  if (!loggedInName && !isWikiAdmin) {
+    addText(fields, "p", "비로그인 상태로 올리면 IP 주소가 업로더로 기록됩니다. 비회원은 올린 파일의 이름을 변경할 수 없습니다.").className = "upload-anonymous";
+  }
+  const status = modal ? $("dialog-status") : addText(form, "p", "");
+  if (!modal) {
+    status.id = "upload-status";
+    status.setAttribute("role", "status");
+  }
+  const submit = modal ? $("save") : addText(form, "button", "");
+  if (!modal) {
+    submit.type = "submit";
+    submit.id = "upload-submit";
+    setAonIconLabel(submit, "upload", "업로드");
+  }
+  let file = null;
+  let busy = false;
+  function message(text, error = false) {
+    status.textContent = text;
+    status.classList.toggle("upload-error", error);
+  }
+  function selectFile(files) {
+    if (!live() || busy || !files.length) return;
+    const candidate = files[0];
+    const svg = candidate.type === "image/svg+xml" || /\.svg$/i.test(candidate.name);
+    file = null;
+    preview.replaceChildren();
+    preview.hidden = true;
+    display.textContent = "여기에 이미지 한 장을 끌어다 놓으세요.";
+    filename.value = "";
+    if (files.length !== 1) return message("이미지는 한 번에 한 장씩 선택해 주세요.", true);
+    if (!svg && !Object.hasOwn(uploadExtensions, candidate.type)) return message("PNG, JPG, GIF, WebP, SVG 파일만 지원합니다.", true);
+    if (!candidate.size) return message("내용이 없는 파일은 올릴 수 없습니다.", true);
+    if (candidate.size > (svg ? 1024 * 1024 : MAX_RAW_IMAGE_BYTES)) {
+      return message(svg ? "SVG 파일은 1MB 이하만 업로드할 수 있습니다." : "이미지는 원본 3MB 이하만 업로드할 수 있습니다.", true);
+    }
+    file = candidate;
+    filename.value = file.name;
+    display.textContent = file.name + " · " + formatImageSize(file.size);
+    message("");
+    const image = addText(preview, "img", "");
+    image.alt = file.name + " 미리보기";
+    const url = URL.createObjectURL(file);
+    image.onload = image.onerror = event => {
+      URL.revokeObjectURL(url);
+      if (file !== candidate || !live()) return;
+      if (event.type === "error") {
+        preview.hidden = true;
+        message("미리보기를 표시할 수 없습니다. 이미지 형식을 확인해 주세요.", true);
+        return;
+      }
+      preview.hidden = false;
+      const convert = !svg && file.size > MAX_STORED_IMAGE_BYTES;
+      addText(preview, "span", image.naturalWidth + " × " + image.naturalHeight + " px" +
+        (convert ? (file.type === "image/gif" ? " · GIF 첫 장만 WebP로 저장" : " · WebP로 압축 예정") : " · 원본 형식 유지"));
+    };
+    image.src = url;
+  }
+  form.addEventListener("upload-files", event => selectFile(event.detail));
+  for (const type of ["dragover", "dragleave", "drop"]) {
+    drop.addEventListener(type, event => {
+      event.preventDefault();
+      drop.classList.toggle("is-dragging", type === "dragover" && !busy);
+      if (type === "drop") selectFile(event.dataTransfer.files);
+    });
+  }
+  async function upload() {
+    if (busy || !live()) return;
+    if (!file) {
+      choose.focus();
+      return message("먼저 이미지 파일을 선택해 주세요.", true);
+    }
+    const type = /\.svg$/i.test(file.name) ? "image/svg+xml" : file.type;
+    const name = imageUploadName(filename.value, type);
+    if (!name || name.lastIndexOf(".") > 100 || /[\[\]|]/.test(name)) {
+      filename.focus();
+      return message("파일 이름은 확장자를 제외하고 1~100자로 입력하세요. 대괄호와 | 기호는 사용할 수 없습니다.", true);
+    }
+    const body = new FormData(form);
+    busy = true;
+    fields.disabled = submit.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    try {
+      message("이미지를 확인하는 중…");
+      const compressed = await compressImageForUpload(file);
+      if (!live()) return;
+      if (compressed.animatedGif && !confirm("용량을 줄이기 위해 GIF의 첫 프레임을 정적 WebP 이미지로 변환합니다. 애니메이션은 유지되지 않습니다. 계속할까요?")) {
+        message("변환을 취소했습니다. 애니메이션을 유지하려면 900KB 이하의 GIF를 선택하세요.");
+        return;
+      }
+      const note = compressed.compressed ? "원본 " + formatImageSize(compressed.originalSize) + " → " + formatImageSize(compressed.blob.size) + "로 자동 압축했습니다." :
+        compressed.isSvg ? "SVG 벡터 이미지를 원본 형식으로 업로드했습니다." : "원본 파일을 그대로 업로드했습니다.";
+      message(compressed.compressed ? "압축 완료 · " + formatImageSize(compressed.blob.size) + " 업로드 중…" : "업로드 중…");
+      body.set("filename", imageUploadName(name, compressed.blob.type));
+      body.set("file", compressed.blob, compressed.filename);
+      const data = await api("/api/upload", {method:"POST", body});
+      invalidateNamuDatabaseCache();
+      if (!live()) return;
+      const markup = "[[파일:" + data.filename + "|width=500]]";
+      if (modal) {
+        dialog.close();
+        await insertUploadedFile(destination, data.filename, markup, note);
+      } else {
+        showUploadedFile(form, data.filename, markup, note);
+      }
+    } catch (error) {
+      if (live()) message(error.message || "파일을 올리지 못했습니다.", true);
+    } finally {
+      busy = false;
+      fields.disabled = false;
+      form.removeAttribute("aria-busy");
+      if (!modal || host.contains(form)) submit.disabled = false;
+    }
+  }
+  form.onsubmit = event => { event.preventDefault(); upload(); };
+  if (modal) {
+    submit.disabled = false;
+    submit.onclick = upload;
+    dialog.addEventListener("close", () => {
+      if (host.contains(form)) {
+        submit.disabled = false;
+        submit.onclick = null;
+        status.classList.remove("upload-error");
+        form.remove();
+      }
+    }, {once:true});
+  }
+  if (initialFile) selectFile([initialFile]);
+}
+
+let uploadTarget;
+$("file").addEventListener("click", () => { uploadTarget = imageUploadDestination(); });
+$("file").addEventListener("cancel", () => { uploadTarget = null; });
+$("file").onchange = () => {
+  const files = Array.from($("file").files);
+  $("file").value = "";
+  const destination = uploadTarget || imageUploadDestination();
+  uploadTarget = null;
+  if (!files.length || destination.requestId !== pageNavigationSequence) return;
+  const dialog = $("dialog");
+  const form = dialog.open ? dialog.querySelector("#upload-form") :
+    !$("discussion-view").hidden && $("discussion-view").querySelector("#upload-form");
+  if (form) {
+    form.dispatchEvent(new CustomEvent("upload-files", {detail:files}));
+    return;
+  }
+  if (dialog.open || (!destination.editor && (!destination.title || document.body.dataset.workspace))) return;
+  showDialog("이미지 업로드", [], () => {}, "업로드");
+  mountImageUpload($("dialog-body"), destination, files[0]);
 };
 // Fragment navigation may dispatch both events. Reopening the same route would
 // clear live forms when returning from a member page.

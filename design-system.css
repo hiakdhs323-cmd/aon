@@ -5152,3 +5152,238 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
     }
   }
 }
+
+/* The file action is independent of the image's authored link. */
+.namumark-wasm-content .aon-picture {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  vertical-align: middle;
+  line-height: 0;
+}
+.namumark-wasm-content .aon-picture > .aon-picture-link {
+  display: block;
+  max-width: 100%;
+  line-height: 0;
+}
+.namumark-wasm-content .aon-picture img,
+.namumark-wasm-content img.wiki-image {
+  position: static;
+  max-width: 100%;
+  margin: 0;
+  clear: none;
+  vertical-align: middle;
+}
+.namumark-wasm-content .aon-picture > a.aon-file-info {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  color: #ffb330 !important;
+  background: transparent;
+  text-decoration: none;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 1px #0009);
+}
+.namumark-wasm-content .aon-picture > a.aon-file-info[hidden] { display: none; }
+.namumark-wasm-content .aon-picture > a.aon-file-info::before {
+  font-size: 16px;
+  margin: 0;
+}
+.namumark-wasm-content .aon-picture:is(:hover,:focus-within) > a.aon-file-info {
+  opacity: 1;
+  pointer-events: auto;
+}
+.namumark-wasm-content .aon-picture > a.aon-file-info:is(:focus-visible,:hover) {
+  background: #111a;
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+@media (hover: none), (any-pointer: coarse) {
+  .namumark-wasm-content .aon-picture > a.aon-file-info {
+    width: 34px;
+    height: 34px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* File documents and image results share the same media URLs. */
+#discussion-view .media-detail {
+  min-width: 0;
+  & .media-detail-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  & .media-detail-heading h1 {
+    min-width: 0;
+    font: 700 1.8rem/1.4 var(--ui-font);
+    letter-spacing: -.035em;
+    color: var(--wiki-ink);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  & .article-namespace { box-shadow: inset 0 -.23em var(--wiki-border); }
+  & :is(.media-actions,.media-markup) {
+    display: flex; align-items: stretch; min-width: 0;
+    & :is(a,button) {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      border: 1px solid var(--record-control-border, var(--wiki-border)); padding: 7px 11px;
+      background: var(--record-control-bg, var(--wiki-panel)); color: var(--wiki-ink);
+      border-radius: 0 5px 5px 0; white-space: nowrap; flex: none; min-height: 36px;
+      font: 400 .9rem/1.4 var(--ui-font); cursor: pointer; margin: 0;
+      &:hover { background: var(--wiki-subtle); text-decoration: none; }
+    }
+    & .aon-ui-icon { width: 15px; height: 15px; flex: none; }
+  }
+  & .media-actions a:not(:first-child,:last-child) { border-right: 0; border-radius: 0; }
+  & .media-actions a:first-child { border-radius: 5px 0 0 5px; border-right: 0; }
+  & p.media-facts {
+    display: flex; flex-wrap: wrap; gap: 2px 0;
+    color: var(--wiki-muted); font-size: .875rem; margin: 9px 0 20px;
+    & > * + *::before { content: "·"; margin: 0 8px; }
+  }
+  & .media-category {
+    padding: 4px 9px; border: 1px solid var(--wiki-border); border-radius: 4px;
+    font-size: .875rem; background: var(--wiki-panel-soft); margin: 0 0 18px;
+    & :is(a,span) { margin-inline-start: 8px; }
+  }
+  & .media-full-image {
+    display: block; width: fit-content; max-width: 100%;
+    padding: 0; margin: 0 0 20px; cursor: zoom-in;
+    & img {
+      display: block; height: auto; width: auto; max-width: 100%; max-height: 85vh;
+      object-fit: contain; object-position: top left;
+    }
+  }
+  & .media-description {
+    display: grid; grid-template-columns: max-content minmax(0,1fr);
+    padding: 0; margin: 0 0 20px; border-top: 1px solid var(--wiki-border);
+    & :is(dt,dd) { margin: 0; padding: 11px 14px; border-bottom: 1px solid var(--wiki-border); }
+    & dt { font-weight: 600; background: var(--wiki-panel-soft); }
+    & dd { white-space: pre-wrap; overflow-wrap: anywhere; }
+  }
+  & .media-markup input {
+    flex: 1; min-width: 0; padding: 6px 10px; background: var(--wiki-subtle);
+    border: 1px solid var(--record-control-border,var(--wiki-border)); border-right: none;
+    border-radius: 5px 0 0 5px; color: var(--wiki-ink); font: .9rem/1.5 monospace;
+  }
+}
+#search-view #search-only-images { color: var(--wiki-link); margin-left: 12px; white-space: nowrap; }
+#search-view .search-result-row .search-file-preview {
+  flex: none; width: 104px; height: 86px; border-radius: 4px;
+  background: var(--wiki-panel-soft); border: 1px solid var(--wiki-border);
+  &:hover { border-color: var(--wiki-link); }
+}
+#search-view .search-file-row .search-result-title { display: block; }
+#search-view .search-file-row .article-namespace { box-shadow: inset 0 -.2em var(--wiki-border); }
+#search-view .search-file-row .search-result-snippet { margin-top: 8px; }
+#search-view .search-file-row .search-result-meta a { color: var(--wiki-link); }
+#search-view .search-file-row .search-result-meta { align-items: baseline; }
+:is(#search,#search-page-form) .search-suggestions .search-file-preview {
+  flex: none; width: 30px; height: 30px; display: grid; place-items: center;
+  overflow: hidden; border-radius: 3px;
+  & img { display: block; max-width: 100%; width: 100%; height: 30px; object-fit: contain; }
+}
+@media(max-width: 640px) {
+  #discussion-view .media-detail {
+    & .media-detail-heading h1 { font-size: 1.45rem; }
+    & .media-actions a { padding: 7px; font-size: .875rem; }
+    & p.media-facts time { width: 100%; }
+    & p.media-facts time + span::before { display: none; }
+    & .media-description :is(dt,dd) { padding: 8px; }
+    & .media-markup input { font-size: 1rem; }
+  }
+  #search-view .search-result-row .search-file-preview { width: 70px; height: 70px; }
+}
+
+/* The upload page and the editor's file dialog share one form. */
+#discussion-view .upload-manage {
+  float: right; margin: 5px 0 10px 10px; padding: 4px 10px;
+  border: 1px solid var(--wiki-border); border-radius: 3px; font-size: .875rem;
+}
+#dialog[open]:has(#upload-form) { width: min(620px, calc(100vw - 32px)); }
+:is(#dialog-body, #discussion-view) #upload-form,
+#discussion-view .upload-result {
+  clear: both; display: grid; grid-template-columns: minmax(0,1fr);
+  gap: 14px; min-width: 0; padding: 0; margin: 0;
+  color: var(--wiki-text); font: 400 .9375rem/1.5 var(--ui-font); overflow-wrap: anywhere;
+  & fieldset, & .upload-field { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; padding: 0; margin: 0; border: 0; }
+  & fieldset { gap: 16px; }
+  & .upload-field { gap: 7px; }
+  & label { display: block; margin: 0; padding: 0; font: 500 .9375rem/1.5 var(--ui-font); color: inherit; }
+  & p { margin: 0; padding: 0; font-size: .875rem; color: var(--wiki-muted); }
+  & p.upload-anonymous, & .upload-error { color: var(--ui-danger); }
+  & p:empty, & [hidden] { display: none; }
+  & :is(input, textarea, select) {
+    box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; margin: 0; padding: 6px 9px;
+    background: light-dark(#fff,#272a2e); color: var(--wiki-text); border: 1px solid var(--wiki-border);
+    border-radius: 3px; box-shadow: none; font: 400 .9375rem/1.5 var(--ui-font);
+  }
+  & :is(input,textarea)::placeholder { color: var(--wiki-muted); opacity: 1; }
+  & textarea { resize: vertical; min-height: 112px; }
+  & select { cursor: pointer; }
+  & :is(input,textarea,select,button,a):focus-visible { outline: 2px solid var(--ui-blue); outline-offset: 2px; }
+  & a { color: var(--wiki-link); }
+  & button:disabled { opacity: .6; cursor: wait; }
+}
+#discussion-view #upload-source { height: clamp(190px, 34vh, 380px); }
+#upload-form #upload-drop {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; border-radius: 3px;
+  &.is-dragging { outline: 2px dashed var(--ui-blue); outline-offset: 4px; background: var(--ui-soft-blue); }
+  & .upload-picker {
+    display: flex; flex-flow: row nowrap; align-items: stretch; gap: 0; padding: 0;
+    border: 1px solid var(--wiki-border); border-radius: 3px; background: light-dark(#fff,#272a2e);
+  }
+  & .upload-picker > span { flex: 1; min-width: 0; padding: 8px 10px; align-self: center; color: var(--wiki-muted); font-size: .875rem; }
+  & #upload-choose {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
+    width: auto; min-height: 38px; padding: 6px 12px; margin: 0; border: 0; border-left: 1px solid var(--wiki-border);
+    border-radius: 0 3px 3px 0; color: var(--wiki-text); background: var(--wiki-panel-soft);
+    cursor: pointer; white-space: nowrap; font: inherit;
+  }
+  & #upload-choose:hover { color: var(--ui-blue); background: var(--ui-soft-blue); }
+  & #upload-preview:not([hidden]) { display: flex; align-items: center; gap: 14px; color: var(--wiki-muted); font-size: .875rem; }
+  & #upload-preview img {
+    display: block; width: min(38%, 190px); max-height: 142px; object-fit: contain; border-radius: 3px;
+    border: 1px solid var(--wiki-border); background: var(--wiki-panel-soft);
+  }
+}
+#discussion-view #upload-submit, #discussion-view #upload-again,
+:is(#discussion-view,#editor-status) .upload-actions :is(button,a) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box;
+  margin: 0; padding: 6px 14px; min-height: 36px; width: auto; border: 1px solid var(--wiki-border);
+  border-radius: 3px; color: var(--wiki-text); background: var(--wiki-panel); cursor: pointer;
+  font: 500 .9rem/1.45 var(--ui-font); text-decoration: none;
+  &:hover { background: var(--ui-soft-blue); color: var(--ui-blue); }
+}
+#discussion-view #upload-form #upload-submit {
+  justify-self: end; min-width: 104px; background: var(--ui-primary); color: #fff; border-color: transparent;
+  &:enabled:hover { background: var(--ui-pressed); }
+}
+#discussion-view #upload-again { justify-self: start; }
+#editor-status .upload-success { color: var(--ui-green); }
+#editor-status .upload-actions, #discussion-view .upload-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+#editor-status .upload-actions { vertical-align: middle; }
+#editor-status .upload-actions + input { width: 100%; color: var(--wiki-text); }
+#dialog[open]:has(#upload-form) #dialog-status:not(.upload-error) { color: var(--wiki-muted); }
+@media (max-width: 640px) {
+  :is(#dialog-body,#discussion-view) #upload-form {
+    & :is(input, textarea, select, button) { min-height: 44px; font-size: 1rem; }
+    & #upload-choose { padding: 6px 10px; min-height: 44px; }
+    & textarea { min-height: 112px; }
+    & #upload-submit { width: 100%; min-height: 44px; }
+  }
+  #discussion-view #upload-source { height: 185px; }
+}

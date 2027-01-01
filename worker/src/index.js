@@ -1,6 +1,7 @@
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { extractNamuCategoryNames, isNamuRedirect } from "./category-source.js";
 import { prepareTableColors } from "./table-colors.js";
+import { renderPictures, imageFileHash } from "./picture-article.js";
 import { isReadLimitError, readLimitResponse } from "./d1-limit.js";
 import { loadAcl, setPageProtection } from "./acl.js";
 import { adminRoles, OWNER_NAME } from "./admin-roles.js";
@@ -10,6 +11,7 @@ import { ensureAccountSchema, readProfile, validateProfileChange, saveProfile,
   validateRename, renameAccount, validateDeletion, deleteAccount } from "./account.js";
 import { securityStatus, checkOtp, handleSecurity, clearSecurity } from "./security.js";
 import { moderatePost } from "./discussion-moderation.js";
+import { uploadMetadata, lookupImage, searchImages, addPageThumbnails } from "./image-search.js";
 import { SPELLING_BOT, correctSpelling, mayNeedSpelling } from "./spelling-bot.js";
 import { initSync as initAonNamuMark, RendererOptions, parse_with_callbacks_and_options } from "../../Namu_test-main/namumark.js";
 import AON_NAMU_WASM_MODULE from "../../Namu_test-main/namumark_bg.wasm";
@@ -472,6 +474,11 @@ async function ensureImageSchema(env) {
       await env.DB.prepare("ALTER TABLE images ADD COLUMN owner TEXT NOT NULL DEFAULT ''").run();
     }
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS image_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, image_id TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_metadata (
+      image_id TEXT PRIMARY KEY NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+      source TEXT NOT NULL DEFAULT '', license TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT ''
+    )`).run();
     imageSchemaReady = true;
   }
 }
@@ -671,7 +678,7 @@ async function describeEditRequest(env, request, user, row, detail, canRequest) 
 function cleanImageName(value, contentType) {
   const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" })[contentType] || "img";
   let name = String(value || "").normalize("NFC").replace(/[\\/:*?"<>|]/g, "_").replace(/[\u0000-\u001f\u007f]/g, "").trim();
-  name = name.replace(/\.[^.]*$/, "").replace(/[. ]+$/g, "").slice(0, 100);
+  name = name.replace(/\.(?:png|jpe?g|gif|webp|svg)$/i, "").replace(/[. ]+$/g, "").slice(0, 100);
   if (!name) name = "image";
   return name + "." + extension;
 }
@@ -707,21 +714,6 @@ function makeAdminToken() {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-// Must stay byte-for-byte compatible with the hash emitted by NamuMark's [[파일:...]] renderer.
-function imageFileHash(value) {
-  let hash = 2166136261;
-  const input = String(value || "");
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const parts = [];
-  for (let i = 0; i < 7; i++) {
-    const mixed = Math.imul(hash ^ (2654435769 * (i + 1)), 2246822507);
-    parts.push((mixed >>> 0).toString(16).padStart(8, "0"));
-  }
-  return parts.join("").slice(0, 56);
 }
 function imageNameMatches(filename, hash, extension) {
   const value = String(filename || "");
@@ -1310,91 +1302,9 @@ async function getCachedNamuPageCount(env) {
       return value;
     });
 }
-function rewriteNamuImageUrls(markup, imageMap){
-  let source=String(markup||"");
-  if(!imageMap?.size) imageMap=new Map();
-
-  // Some NamuMark builds emit the original filename as /files/<name>
-  // instead of the hashed /image/<hash> path. Resolve it to the stored media
-  // id when the document image map contains that file.
-  source=source.replace(/(["'])\/files\/([^"']+)(["'])/gi,
-    (full, quote, rawName, endQuote) => {
-      let filename = String(rawName || "");
-      try { filename = decodeURIComponent(filename); } catch {}
-      const dot = filename.lastIndexOf(".");
-      const base = dot > 0 ? filename.slice(0, dot) : filename;
-      const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : "jpg";
-      const id = imageMap.get("name:" + filename.toLocaleLowerCase())
-        || imageMap.get(imageFileHash(base).toLowerCase() + "." + ext);
-      return id ? quote + mediaAssetPath(id) + endQuote : full;
-    });
-
-  // Namu_test-main normally emits /image/<hash>.<ext>.cache_v..., but some
-  // versions resolve a local [[파일:...]] as a normal internal/missing link.
-  // Handle both forms from the same server-side image map.
-  source=source.replace(/(["'])\/image\/([a-f0-9]{56})\.([a-z0-9]+)\.cache_v[0-9]+(?:[?#][^\"']*)?(["'])/gi,
-    (full, quote, hash, ext, endQuote) => {
-      const id=imageMap.get(hash.toLowerCase()+"."+ext.toLowerCase());
-      return id ? quote+mediaAssetPath(id)+endQuote : full;
-    });
-
-  const decodeHtml = value => String(value || "")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">");
-  const escAttr = value => String(value || "")
-    .replace(/&/g, "&amp;").replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-  // NamuMark can emit an invalid nested anchor for
-  // [[https://example|[[파일:icon.png|width=20]]]]. Keep the external
-  // anchor and replace its nested file anchor with a direct image element.
-  source=source.replace(
-    /(<a\b(?=[^>]*\bhref=["']https?:\/\/[^"']+["'])[^>]*>)(<a\b([^>]*)>([\s\S]*?)<\/a>)(<\/a>)/gi,
-    (full, outerOpen, innerFull, innerAttrs, innerText, outerClose) => {
-      const titleMatch=String(innerAttrs||"").match(/\btitle=["']([^"']+)["']/i);
-      if(!titleMatch)return full;
-      let filename=decodeHtml(titleMatch[1]).trim();
-      if(!/^(?:\uD30C\uC77C|file):/i.test(filename))return full;
-      filename=filename.replace(/^(?:\uD30C\uC77C|file):/i,"").trim();
-      try{filename=decodeURIComponent(filename)}catch{}
-      const dot=filename.lastIndexOf(".");
-      const base=dot>0?filename.slice(0,dot):filename;
-      const ext=dot>0?filename.slice(dot+1).toLowerCase():"jpg";
-      const id=imageMap.get("name:"+filename.toLocaleLowerCase())
-        || imageMap.get(imageFileHash(base).toLowerCase()+"."+ext);
-      const width=decodeHtml(String(innerText||"").replace(/<[^>]+>/g,"")).match(/(?:^|[|&\s])width\s*=\s*(\d+(?:\.\d+)?)/i)?.[1];
-      const widthAttr=width?' width="'+width+'" style="width:'+width+'px"':'';
-      const imageSrc=id?mediaAssetPath(id):"/files/"+encodeURIComponent(filename)+"?aonwiki_image="+encodeURIComponent(filename);
-      return outerOpen+'<img class="wiki-image" src="'+imageSrc+'" alt="'+escAttr(filename)+'" loading="lazy" decoding="async"'+widthAttr+'>'+outerClose;
-    });
-
-  source=source.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi,
-    (full, attrs, inner) => {
-      const titleMatch = String(attrs || "").match(/\btitle=["']([^"']+)["']/i);
-      const hrefMatch = String(attrs || "").match(/\bhref=["']([^"']+)["']/i);
-      const text = decodeHtml(String(inner || "").replace(/<[^>]+>/g, "")).trim();
-      let filename = titleMatch?.[1] || "";
-      if (/^(?:파일|file):/i.test(filename)) filename = filename.replace(/^(?:파일|file):/i, "");
-      else if (/^(?:파일|file):/i.test(text)) filename = text.replace(/^(?:파일|file):/i, "");
-      else if (hrefMatch && /(?:^|[\\/])(?:파일|file):/i.test(hrefMatch[1])) {
-        filename = decodeHtml(hrefMatch[1]).replace(/^.*?(?:파일|file):/i, "");
-      } else return full;
-
-      filename = decodeHtml(filename).trim();
-      try { filename = decodeURIComponent(filename); } catch {}
-      const dot = filename.lastIndexOf(".");
-      const base = dot > 0 ? filename.slice(0, dot) : filename;
-      const ext = dot > 0 ? filename.slice(dot + 1).toLowerCase() : "jpg";
-      const id = imageMap.get("name:" + filename.toLocaleLowerCase())
-        || imageMap.get(imageFileHash(base).toLowerCase()+"."+ext);
-      if (!id) return full;
-
-      return '<span class="wiki-image-align-normal"><span class="wiki-image-wrapper"><a href="'+mediaAssetPath(id)+'" rel="nofollow"><img class="wiki-image" src="'+mediaAssetPath(id)+'" alt="'+escAttr(filename)+'" loading="lazy" decoding="async"></a></span></span>';
-    });
-  return source;
+function rewriteNamuImageUrls(markup, imageMap, source) {
+  // NamuMark can emit an invalid nested anchor for a linked file.
+  return renderPictures(markup, source, imageMap, mediaAssetPath);
 }
 async function sanitizeServerWikiHtml(markup) {
   const source = String(markup || "");
@@ -1704,7 +1614,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
   }
   const sourceDigest = namuFileHash(sourceText + "\n" + JSON.stringify(colors));
   const includeVersion = /\[include\(|\|\|/i.test(sourceText) ? ":table-colors-v2" : "";
-  const cacheKey = "namutest-main-v7-include-category-isolation:" + String(title) + ":" + sourceDigest + includeVersion;
+  const cacheKey = "namutest-main-v7-include-category-isolation:pictures-v1:" + String(title) + ":" + sourceDigest + includeVersion;
   // This key omits transcluded sources. Never reuse old output after an ACL
   // change, or store per-viewer link lookups in a shared cache.
   const shared = !env.acl?.restricted;
@@ -1790,7 +1700,7 @@ async function renderNamuMarkupOnWorker(env, title, source, linkColors = {}, cac
       parsed.free();
       options.free();
     }
-    const cleanHtml = rewriteNamuImageUrls(await sanitizeServerWikiHtml(parsedHtml), database.imageMap);
+    const cleanHtml = await sanitizeServerWikiHtml(rewriteNamuImageUrls(parsedHtml, database.imageMap, renderText));
     // Table contrast requires a second HTMLRewriter pass. Documents without
     // tables do not need it.
     const contrastedHtml = /<table\b/i.test(cleanHtml)
@@ -3400,12 +3310,17 @@ export default {
       if (url.pathname === "/api/pages" && request.method === "GET") {
         const visibility = await readableTitles(env);
         const query = String(url.searchParams.get("q") || "").normalize("NFC").trim().slice(0, 100);
-        const phrase = /^"(.+)"$/.exec(query)?.[1]?.trim();
-        const q = phrase || query;
         const requestedScope = url.searchParams.get("scope") || url.searchParams.get("target");
         const namespaces = wikiNamespaces;
         const ns = url.searchParams.get("namespace");
-        const namespace = ns === "문서" || namespaces.has(ns) ? ns : "";
+        const quoted = /^"(.+)"$/.exec(query)?.[1]?.trim();
+        const filePrefix = /^(?:파일|file):\s*(.*)$/i.exec(quoted || query);
+        const fileSearch = ns === "파일" || /^file$/i.test(ns || "") ||
+          (!ns && filePrefix && !["content", "raw"].includes(requestedScope));
+        const namespace = fileSearch ? "파일" : ns === "문서" || namespaces.has(ns) ? ns : "";
+        const term = fileSearch && filePrefix ? filePrefix[1] : quoted || query;
+        const phrase = quoted ? term : /^"(.+)"$/.exec(term)?.[1]?.trim();
+        const q = phrase || term;
         const scope = namespace === "파일" ? "files" :
           ["title", "files", "content", "raw"].includes(requestedScope) ? requestedScope : "all";
         const createdAfter = String(url.searchParams.get("created_after") || "").slice(0, 40);
@@ -3417,7 +3332,7 @@ export default {
           Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("page_offset") || "0", 10) || 0));
         let fileOffset = Math.min(100000, Math.max(0, Number.parseInt(url.searchParams.get("file_offset") || "0", 10) || 0));
         let result;
-        if (q) {
+        if (q || scope === "files") {
           const terms = phrase ? [phrase] : [...new Set(q.split(/\s+/).filter(Boolean))].slice(0, 6);
           const escapeLike = value => String(value).replace(/[!%_]/g, character => "!" + character);
           const patterns = terms.map(term => "%" + escapeLike(term) + "%");
@@ -3443,13 +3358,6 @@ export default {
             pageCondition += (primary ? " AND NOT (" : " AND (") + prefixes.map(() => "title LIKE ?").join(" OR ") + ")";
             pageParameters.push(...prefixes.map(prefix => prefix + ":%"));
           }
-          const fileWords = terms.map(() =>
-            "(filename LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND image_aliases.alias LIKE ? ESCAPE '!'))"
-          ).join(" AND ");
-          const fileCondition = phrase ? fileWords : "(" + fileWords + ") OR replace(filename, ' ', '') LIKE ? ESCAPE '!' OR EXISTS " +
-            "(SELECT 1 FROM image_aliases WHERE image_aliases.image_id = images.id AND replace(alias, ' ', '') LIKE ? ESCAPE '!')";
-          const fileParameters = patterns.flatMap(pattern => [pattern, pattern]);
-          if (!phrase) fileParameters.push(compactPattern, compactPattern);
           // Rank before applying the offset so suggestions and later result pages agree.
           const rankName = column => "CASE WHEN " + column + " = ? COLLATE NOCASE THEN 0 " +
             "WHEN replace(" + column + ", ' ', '') = ? COLLATE NOCASE THEN 1 " +
@@ -3473,7 +3381,10 @@ export default {
             const excerpt = source.slice(offset, offset + 2048)
               .replace(/^\s*(?:={1,6}.+?={1,6}|-{4,}|##.*)$/gm, " ")
               .replace(/\[br\]/gi, " ")
-              .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/gi, "$1");
+              .replace(/\[\[(?:파일|file):[^[\]\r\n]+\]\]/gi, " ")
+              // Single-bracket labels only. A nested [[URL|[[파일:...]]]]
+              // must not consume a second image or text on the following line.
+              .replace(/(?<!\[)\[https?:\/\/[^\s[\]]+[ \t]+([^[\]\r\n]+)\]/gi, "$1");
             const plain = namuSourceToPreviewText(excerpt);
             if (!plain) return "";
             const start = titleMatch ? 0 : Math.max(0, firstMatch(plain) - 78);
@@ -3485,9 +3396,10 @@ export default {
           if (shouldSearchPages) {
             pageCondition += " AND " + visibility.sql;
             pageParameters.push(...visibility.values);
-            // Autocomplete only needs names. Full search can request a title hit's lead.
-            const projection = scope !== "title" ? "content, " :
-              url.searchParams.get("snippets") === "1" ? "substr(content, 1, 2049) AS content, " : "";
+            // Autocomplete only needs names. The first actual image in a
+            // result may follow its lead, so scan the whole selected document.
+            const snippets = url.searchParams.get("snippets") === "1";
+            const projection = scope !== "title" || snippets ? "content, " : "";
             const columns = "title, " + projection + "created_at, updated_at";
             const [count, rows] = await Promise.all([
               env.DB.prepare("SELECT COUNT(*) AS total FROM pages WHERE " + pageCondition).bind(...pageParameters).first(),
@@ -3510,6 +3422,10 @@ export default {
                 snippet: makeSnippet(page.content, titleMatch)
               };
             });
+            if (snippets && pages.length) {
+              await ensureImageSchema(env);
+              await addPageThumbnails(env, rows.results, pages);
+            }
           }
           let fileTotal = 0;
           let files = [];
@@ -3517,15 +3433,10 @@ export default {
             if (numbered) fileOffset = Math.max(0, pageOffset - pageTotal);
             const fileLimit = numbered ? limit - pages.length : limit;
             await ensureImageSchema(env);
-            const [count, rows] = await Promise.all([
-              env.DB.prepare("SELECT COUNT(*) AS total FROM images WHERE " + fileCondition).bind(...fileParameters).first(),
-              env.DB.prepare(
-                "SELECT id, filename, content_type, created_at, (SELECT GROUP_CONCAT(alias, ' · ') FROM image_aliases WHERE image_aliases.image_id = images.id) AS aliases FROM images WHERE " + fileCondition +
-                " ORDER BY " + rankName("filename") + "ELSE 4 END, created_at DESC, filename COLLATE NOCASE, id LIMIT ? OFFSET ?"
-              ).bind(...fileParameters, ...rankParameters, fileLimit, fileOffset).all()
-            ]);
-            fileTotal = Number(count?.total || 0);
-            files = rows.results || [];
+            const result = await searchImages(env.DB, patterns, phrase ? null : compactPattern,
+              rankName("filename"), rankParameters, fileLimit, fileOffset);
+            fileTotal = result.total;
+            files = result.files;
           }
           const total = pageTotal + fileTotal;
           let directTitle = null;
@@ -4167,6 +4078,7 @@ export default {
         const allowedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"];
         if (!allowedTypes.includes(file.type)) return response({ error: "PNG, JPG, GIF, WebP, SVG 파일만 지원합니다." }, 415, cors);
         if (file.size < 1 || file.size > 1 * 1024 * 1024) return response({ error: "이미지 파일은 1MB 이하만 지원합니다." }, 413, cors);
+        const metadata = uploadMetadata(form);
         await ensureImageSchema(env);
         let bytes;
         if (file.type === "image/svg+xml") {
@@ -4207,25 +4119,24 @@ export default {
           storedFilename = base + " (" + suffix++ + ")" + extension;
         }
         const now = new Date().toISOString();
-        await env.DB.prepare("INSERT INTO images (id, content_type, data_base64, filename, created_at, owner) VALUES (?, ?, ?, ?, ?, ?)")
-          .bind(key, file.type, encoded, storedFilename, now, user.username).run();
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO images (id, content_type, data_base64, filename, created_at, owner) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(key, file.type, encoded, storedFilename, now, user.username),
+          env.DB.prepare("INSERT INTO image_metadata (image_id, source, license, category, summary) VALUES (?, ?, ?, ?, ?)")
+            .bind(key, metadata.source, metadata.license, metadata.category, metadata.summary)
+        ]);
+        invalidateNamuServerIndexes();
+        await clearPersistentNamuRenderCache(env);
         return response({ ok: true, key, filename: storedFilename, url: new URL("/media/" + key, url.origin).href }, 201, cors);
       }
       if (url.pathname === "/api/file" && request.method === "GET") {
         await ensureImageSchema(env);
-        const name = String(url.searchParams.get("name") || "").trim().slice(0, 160);
+        const name = String(url.searchParams.get("name") || "").normalize("NFC").trim()
+          .replace(/^(?:파일|file):\s*/i, "").slice(0, 160);
         if (!name) return response({ error: "파일 이름을 입력하세요." }, 400, cors);
-        let image;
-        if (/^[a-f0-9-]{36}$/i.test(name)) {
-          image = await env.DB.prepare("SELECT id, filename, content_type, owner FROM images WHERE id = ?").bind(name).first();
-        } else {
-          image = await env.DB.prepare("SELECT id, filename, content_type, owner FROM images WHERE filename = ? COLLATE NOCASE ORDER BY created_at DESC LIMIT 1").bind(name).first();
-          if (!image) {
-            image = await env.DB.prepare("SELECT images.id, images.filename, images.content_type, images.owner FROM image_aliases JOIN images ON images.id = image_aliases.image_id WHERE image_aliases.alias = ? COLLATE NOCASE LIMIT 1").bind(name).first();
-          }
-        }
+        const image = await lookupImage(env.DB, name);
         if (!image) return response({ error: "파일을 찾을 수 없습니다." }, 404, cors);
-        return response({ image: { key: image.id, filename: image.filename, content_type: image.content_type, url: new URL("/media/" + image.id, url.origin).href } }, 200, cors);
+        return response({ image: { ...image, url: new URL("/media/" + image.key, url.origin).href } }, 200, cors);
       }
       if (url.pathname === "/api/file" && request.method === "PATCH") {
         const user = contributor;
@@ -4249,6 +4160,8 @@ export default {
             .bind(image.filename, id, new Date().toISOString()).run();
           await env.DB.prepare("UPDATE images SET filename = ? WHERE id = ?").bind(newFilename, id).run();
           await env.DB.prepare("DELETE FROM image_aliases WHERE alias = ? COLLATE NOCASE AND image_id = ?").bind(newFilename, id).run();
+          invalidateNamuServerIndexes();
+          await clearPersistentNamuRenderCache(env);
         }
         return response({ ok: true, id, filename: newFilename, previous_filename: image.filename }, 200, cors);
       }

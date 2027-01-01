@@ -15,13 +15,14 @@ for (const [title, content] of [
   insert.run(title, content, "2026-01-01", "2026-01-01");
 }
 
-let pollPlan;
+let pollPlan, thumbnailQueries = 0;
 function prepare(query, values = []) {
   const statement = sqlite.prepare(query);
   return {
     bind(...params) { return prepare(query, params); },
     async first() { return statement.get(...values); },
     async all() {
+      if (/WITH wanted AS/.test(query)) thumbnailQueries++;
       if (/FROM pages WHERE created_at >/.test(query)) {
         pollPlan = sqlite.prepare("EXPLAIN QUERY PLAN " + query).all(...values).map(row => row.detail).join("\n");
       }
@@ -31,10 +32,23 @@ function prepare(query, values = []) {
   };
 }
 
+async function batch(statements) {
+  sqlite.exec("BEGIN");
+  try {
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    sqlite.exec("COMMIT");
+    return results;
+  } catch (error) {
+    sqlite.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 async function main() {
   const { outputFiles } = buildSync({
     entryPoints: ["worker/src/index.js"], bundle: true, platform: "node", format: "esm", write: false,
-    loader: { ".wasm": "empty" }, // These GET requests do not invoke the document parser.
+    loader: { ".wasm": "empty" }, // Search and upload do not invoke the document parser.
   });
   const { default: worker } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
   async function search(q, scope = "all", offsets = {}) {
@@ -99,6 +113,119 @@ async function main() {
   assert.deepEqual(await poll("2026-01-02"), []);
   assert.match(pollPlan, /SEARCH pages USING (?:COVERING )?INDEX idx_pages_created_at/);
   assert.doesNotMatch(pollPlan, /SCAN pages|TEMP B-TREE FOR ORDER BY/);
+  const env = { DB:{prepare,batch}, ADMIN_TOKEN:"in-memory-test" };
+  const headers = {"X-AonWiki-Admin-Token":env.ADMIN_TOKEN, "CF-Connecting-IP":"192.0.2.22", "X-AonWiki-Request":"1"};
+  const api = (path, options) => worker.fetch(new Request("https://wiki.example/api/" + path, options), env);
+  const info = async name => {
+    const response = await api("file?" + new URLSearchParams({name}));
+    assert.equal(response.status, 200);
+    return (await response.json()).image;
+  };
+  const bytes = fs.readFileSync("favicon.png");
+  const upload = (filename, fields = {}, auth = headers) => {
+    const body = new FormData();
+    body.append("file", new Blob([bytes], {type:"image/png"}), "테스트.png");
+    body.append("filename", filename);
+    for (const [key, value] of Object.entries(fields)) body.append(key, value);
+    return api("upload", {method:"POST", headers:auth, body});
+  };
+  const publicFields = {
+    source:"직접 촬영\nhttps://example.org/source", license:"CC BY-SA 4.0",
+    category:"제주 풍경", summary:"유채꽃 <사진> [[표시용]] 20%_!"
+  };
+  const checkMetadata = (item, expected) => {
+    for (const key of Object.keys(publicFields)) assert.equal(item[key], expected[key] || "");
+    assert.ok(!("owner" in item) && !("data_base64" in item));
+  };
+  checkMetadata(await info("이전 지도.png"), {});
+  const response = await upload("봄.풍경", publicFields);
+  assert.equal(response.status, 201);
+  const {key, filename} = await response.json();
+  assert.equal(filename, "봄.풍경.png");
+  const rename = await api("file", {method:"PATCH", headers:{...headers, "Content-Type":"application/json"},
+    body:JSON.stringify({id:key, filename:"봄.풍경.v2.png"})});
+  assert.equal(rename.status, 200);
+  for (const name of [key, filename, "파일:" + filename, "File:봄.풍경.v2.png", "파일:" + key]) {
+    const image = await info(name);
+    assert.equal(image.key, key);
+    assert.equal(image.filename, "봄.풍경.v2.png");
+    assert.equal(image.size, bytes.length);
+    assert.ok(Date.parse(image.created_at));
+    assert.equal(image.url, "https://wiki.example/media/" + key);
+    checkMetadata(image, publicFields);
+  }
+  for (const q of ["파일:봄.풍경.png", "File: 유채꽃", "직접촬영", "CC BY-SA", "제주풍경", "풍경 20%_!", '파일:"제주 풍경"', '"File:제주 풍경"']) {
+    const data = await search(q, "title", q.includes(":") ? {} : {namespace:"파일"});
+    assert.equal(data.page_total, 0);
+    assert.equal(data.file_total, 1, q);
+    assert.equal(data.files[0].id, key);
+    checkMetadata(data.files[0], publicFields);
+  }
+  assert.equal((await search("유채꽃", "all")).files[0].id, key);
+  assert.equal((await search("유채꽃", "title")).file_total, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM pages WHERE title LIKE '파일:%'").get().n, 0);
+  const anonymous = await upload("봄.풍경", {}, {"X-AonWiki-Request":"1", "CF-Connecting-IP":"192.0.2.25"});
+  assert.equal(anonymous.status, 201);
+  const duplicate = await anonymous.json();
+  assert.equal(duplicate.filename, "봄.풍경 (2).png");
+  checkMetadata(await info(duplicate.key), {});
+  assert.equal((await api("file", {method:"PATCH", headers:{"X-AonWiki-Request":"1"}})).status, 401);
+  const before = sqlite.prepare("SELECT COUNT(*) n FROM images").get().n;
+  const originalError = console.error;
+  try {
+    console.error = () => {}; // Intentional validation and rollback failures.
+    for (const [field, max] of Object.entries({source:2000, license:100, category:120, summary:200})) {
+      assert.equal((await upload("못 올림", {[field]:"가".repeat(max + 1)})).status, 400);
+    }
+    for (const fields of [{category:"가\n나"}, {summary:"가\u0000나"}, {source:"가\u202e나"}, {license:new Blob(["파일"])}]) {
+      assert.equal((await upload("못 올림", fields)).status, 400);
+    }
+    sqlite.exec("CREATE TRIGGER fail BEFORE INSERT ON image_metadata BEGIN SELECT RAISE(ABORT, 'rollback'); END");
+    assert.equal((await upload("중단", publicFields)).status, 500);
+    sqlite.exec("DROP TRIGGER fail");
+  } finally { console.error = originalError; }
+  assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM images").get().n, before);
+  for (const [title, content] of [
+    ["틀:공개사진", "[[파일:봄.풍경.v2.png]]"], ["틀:비공개사진", "[[파일:실험.png]]"],
+    ["미리보기1", "## [[파일:실험.png]]\n{{{[[파일:실험.png]]}}} \\[[파일:실험.png]]\n" +
+      "<!-- [[파일:실험.png]] --> [[파일:없음.png]] [[File:봄.풍경.PNG|width=90]] [[파일:실험.png]]"],
+    ["미리보기2", "[include(틀:비공개사진)] [include(틀:공개사진)] [[파일:실험.png]]"],
+    ["미리보기3", "긴 글".repeat(1000) + "||[[파일:이전 지도.png]]||"],
+    ["미리보기4", "[include(틀:비공개사진)] [[파일:https://example.org/실험.png]]"],
+    ["미리보기5", "[[파일:실험.png]]"]
+  ]) insert.run(title, content, "2026-01-01", "2026-01-01");
+  for (const title of ["틀:비공개사진", "미리보기5"]) {
+    sqlite.prepare("INSERT INTO wiki_acl VALUES('document',?,'read',?,1,'[]')")
+      .run(title, JSON.stringify([{condition:"everyone",action:"deny"}]));
+  }
+  thumbnailQueries = 0;
+  for (const scope of ["title", "all"]) {
+    assert.ok((await search("미리보기", scope)).pages.every(row => !("thumbnail_id" in row)));
+  }
+  assert.equal(thumbnailQueries, 0);
+  const results = await search("미리보기", "title", {snippets:"1"});
+  assert.deepEqual(results.pages.map(p => p.title), ["미리보기1", "미리보기2", "미리보기3", "미리보기4"]);
+  assert.deepEqual(results.pages.map(p => p.thumbnail_id), [key, key, "one", undefined]);
+  assert.equal(thumbnailQueries, 1);
+  const nested = "이미지를 확인하세요.\n[[https://example.com|[[파일:테스트.아온.png|width=96]]]]\n[[파일:테스트.아온.png|width=24]]";
+  insert.run("사진 안내", nested, "2026-01-01", "2026-01-01");
+  assert.equal((await search("사진 안내", "title", {snippets:"1"})).pages[0].snippet, "이미지를 확인하세요.");
+  assert.equal((await search("이미지를 확인하세요", "raw")).pages[0].snippet, nested);
+  insert.run("사진 링크", "앞 [[File:테스트.png|width=40&align=right]] [https://example.org 표시 이름] [[문서|링크 설명]] 뒤", "2026-01-01", "2026-01-01");
+  assert.equal((await search("사진 링크")).pages[0].snippet, "앞 표시 이름 링크 설명 뒤");
+  for (const name of ["나.png", "가.png", "다.png"]) {
+    sqlite.prepare("INSERT INTO images(id, filename, content_type, created_at, data_base64) VALUES(?,?,?,?,?)")
+      .run(name, name, "image/png", "2025-01-01", "");
+  }
+  const listing = await search("", "title", {namespace:"파일", page:"1"});
+  assert.deepEqual([listing.file_total, listing.page_total, listing.has_more], [7,0,true]);
+  assert.equal(listing.files[4].filename, "가.png");
+  assert.deepEqual(listing.files, (await search("파일:", "title", {page:"1"})).files);
+  const remaining = await search("", "files", {page:"2"});
+  assert.deepEqual(remaining.files.map(file => file.filename), ["나.png", "다.png"]);
+  assert.equal(remaining.has_more, false);
+  assert.deepEqual(remaining.files, (await search("File:", "all", {page:"2"})).files);
+  console.log("Upload metadata, atomicity, file search, alias lookup, ACL and batched thumbnails passed.");
   console.log("Wiki search ranking, phrases, aliases, namespaces, scopes and pagination passed.");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => sqlite.close());
