@@ -230,6 +230,8 @@
 
   /* Inline code, code blocks and syntax tokens */
   & pre {
+    color: var(--wiki-text, CanvasText);
+    color: light-dark(#24292e, #e6edf3);
     background-color: var(--doc-well);
     border: solid 1px var(--doc-stroke);
     border-radius: 3px;
@@ -237,18 +239,24 @@
     overflow-x: auto;
   }
   & code { border: 0; border-radius: 0; background: transparent; padding: 2px; }
-  & pre code { padding: 0; }
+  & pre code { padding: 0; color: inherit; }
+  /* Keep raw and highlighted text legible even for unknown languages. */
+  & pre code.hljs {
+    display: block;
+    overflow-x: auto;
+    padding: 1em;
+  }
   & .hljs {
     line-height: 1.3em;
     white-space: pre;
     &, & span { font-family: monospace !important; }
-    & :is(.hljs-symbol,.hljs-link,.hljs-bullet) { color: #00b0e8; }
-    & .hljs-attr { color: light-dark(#f00, #9ddcfe); }
-    & :is(.hljs-meta,.hljs-deletion,.hljs-selector-pseudo,.hljs-selector-attr) { color: light-dark(#2b91af, #d4d4d4); }
-    & :is(.hljs-string,.hljs-type,.hljs-attribute,.hljs-title,.hljs-literal,.hljs-template-tag,
+    & :is(.hljs-symbol,.hljs-link,.hljs-bullet) { color: light-dark(#006683, #49c8f5); }
+    & .hljs-attr { color: light-dark(#bf1021, #9ddcfe); }
+    & :is(.hljs-meta,.hljs-deletion,.hljs-selector-pseudo,.hljs-selector-attr) { color: light-dark(#006683, #d4d4d4); }
+    & :is(.hljs-string,.hljs-type,.hljs-number,.hljs-regexp,.hljs-attribute,.hljs-title,.hljs-literal,.hljs-template-tag,
           .hljs-template-variable,.hljs-section,.hljs-addition) { color: light-dark(#a31515, #ce9178); }
-    & :is(.hljs-keyword,.hljs-selector-tag,.hljs-tag,.hljs-name,.hljs-built_in) { color: light-dark(blue, #579cd6); }
-    & :is(.hljs-variable,.hljs-quote,.hljs-doctag,.hljs-comment) { color: light-dark(#008000, #6a9954); }
+    & :is(.hljs-keyword,.hljs-selector-tag,.hljs-tag,.hljs-name,.hljs-built_in) { color: light-dark(blue, #76b8f1); }
+    & :is(.hljs-variable,.hljs-quote,.hljs-doctag,.hljs-comment) { color: light-dark(#006e00, #91c47a); }
   }
 }
 

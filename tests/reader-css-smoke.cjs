@@ -16,4 +16,10 @@ for (const path of ["style.css", article, notes]) {
 }
 assert.ok(read(article).includes("--aonwiki-table-auto-fg-light"));
 assert.ok(read(notes).includes(".nm-footnote-preview"));
+assert.doesNotMatch(read("index.html"), /highlight\.js\/[^"]+\/styles\//, "keep syntax colors in the theme-aware reader");
+assert.match(read(article), /& pre\s*\{[^}]*color:\s*light-dark\(/, "raw code must have a theme-aware foreground");
+assert.match(read(article), /& pre code\s*\{[^}]*color:\s*inherit/, "code uses the block foreground until highlighted");
+const script = read("app.js");
+assert.ok(script.includes("code.dataset.language") && script.includes("window.hljs.getLanguage(language)"));
+assert.ok(script.includes("colspan data-language ") && script.includes('"colspan","data-language"'), "preserve language through both render paths");
 console.log("Independent reader CSS and shared playground assets passed.");

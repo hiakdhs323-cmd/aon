@@ -1021,7 +1021,7 @@ function sanitizeNamuStylesheet(raw) {
 }
 function sanitizeNamuOutput(root, docTitle) {
   const allowedTags = new Set(("A ABBR B BDI BDO BLOCKQUOTE BR CAPTION CENTER CODE COL COLGROUP DD DEL DETAILS DIV DL DT EM FIGCAPTION FIGURE FONT FOOTNOTE_TITLE H1 H2 H3 H4 H5 H6 HR I IFRAME IMG INS KBD LI MARK OL P PRE Q RUBY RT RP S SAMP SMALL SPAN STRIKE STRONG STYLE SUB SUMMARY SUP TABLE TBODY TD TFOOT TH THEAD TR TT U UL VAR VIDEO AUDIO SOURCE").split(" "));
-  const allowedAttrs = new Set(("alt allow allowfullscreen class colspan data-namumark-action fn_target frameborder height href id lang loading open referrerpolicy rel rowspan src style target title type width align valign controls loop muted poster start").split(" "));
+  const allowedAttrs = new Set(("alt allow allowfullscreen class colspan data-language data-namumark-action fn_target frameborder height href id lang loading open referrerpolicy rel rowspan src style target title type width align valign controls loop muted poster start").split(" "));
   [...root.querySelectorAll("*")].forEach(node => {
     const tag = node.tagName;
     if (["SCRIPT","OBJECT","EMBED","FORM","INPUT","BUTTON","LINK","META"].includes(tag)) {
@@ -1428,8 +1428,10 @@ function prepareServerRenderedMarkup(root,docTitle,imageMap){
   }
   if(window.hljs){
     root.querySelectorAll("pre code").forEach(code=>{
-      const language=(code.className||"").trim().split(/\\s+/)[0];
-      if(language&&!language.startsWith("language-"))code.classList.add("language-"+language);
+      const label=code.dataset.language || [...code.classList].find(c=>c!=="hljs") || "";
+      const language=label.replace(/^language-/,"");
+      if(language && !window.hljs.getLanguage(language))return;
+      if(language)code.classList.add("language-"+language);
       window.hljs.highlightElement(code);
     });
   }
@@ -1610,7 +1612,7 @@ function appendSanitizedServerHtml(target,html){
    if(!allowedTags.has(tag)){node.replaceWith(...node.childNodes);continue}
    for(const attr of [...node.attributes]){
     const name=attr.name.toLowerCase(),value=attr.value;
-    if(name.startsWith("on")||name==="srcdoc"||name==="formaction"||name==="action"||name==="xlink:href"||!["alt","allow","allowfullscreen","class","colspan","data-namumark-action","fn_target","frameborder","height","href","id","lang","loading","open","poster","referrerpolicy","rel","rowspan","src","style","tabindex","target","title","type","width","align","valign","controls","loop","muted"].includes(name)){node.removeAttribute(attr.name);continue}
+    if(name.startsWith("on")||name==="srcdoc"||name==="formaction"||name==="action"||name==="xlink:href"||!["alt","allow","allowfullscreen","class","colspan","data-language","data-namumark-action","fn_target","frameborder","height","href","id","lang","loading","open","poster","referrerpolicy","rel","rowspan","src","style","tabindex","target","title","type","width","align","valign","controls","loop","muted"].includes(name)){node.removeAttribute(attr.name);continue}
     if(urlAttrs.has(name)&&!safeUrl(value,tag,name)){node.removeAttribute(attr.name);continue}
    }
    if(tag==="IFRAME"){
