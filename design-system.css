@@ -5186,7 +5186,7 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   border-radius: 50%;
   padding: 0;
   margin: 0;
-  color: #ffb330 !important;
+  color: #ec9f19 !important;
   background: transparent;
   text-decoration: none;
   opacity: 0;
@@ -5203,7 +5203,8 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   margin: 0;
   background: currentColor;
   content: "";
-  mask: var(--aon-icon-info) center / contain no-repeat;
+  /* Thin ring over the image. Keep the surrounding 16px hit area fixed. */
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8.5' cy='7.5' r='7' fill='none' stroke='black'/%3E%3Ccircle cx='8.5' cy='4.5' r='.85'/%3E%3Cpath d='M7.75 6h1.5v5h-1.5z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 @media (hover: hover) {
   .namumark-wasm-content .aon-picture:hover > a.aon-file-info {
