@@ -1,4 +1,14 @@
-#input {
-  box-sizing: border-box;
-  width: 100%;
+/* The parser playground uses the same article components as the reader. */
+@import url("../namumark-aon.css");
+
+:root {
+  --wiki-text: CanvasText;
+  --wiki-font: system-ui, sans-serif;
+  --wiki-link: LinkText;
+  --wiki-muted: GrayText;
+  --wiki-accent: Highlight;
+  font-family: var(--wiki-font);
 }
+body { margin: auto; max-width: 76rem; padding: 1rem; }
+#input { width: 100%; padding: .75rem; }
+*, ::before, ::after { box-sizing: border-box; }

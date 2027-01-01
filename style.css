@@ -521,7 +521,7 @@ dialog::backdrop,#dialog::backdrop{background:rgba(0,0,0,.5)}
 .mk-command{color:#795548}
 .mk-code,.mk-code-line,.mk-code-fence{color:#286b46}
 
-/* Dark appearance follows the black/charcoal espejo palette. */
+/* Black and charcoal controls for dark mode. */
 html[data-theme="dark"] body{background:var(--wiki-bg);color:var(--wiki-text)}
 html[data-theme="dark"] .site-header{background:#252a2d;border-bottom-color:#394146}
 html[data-theme="dark"] .brand,.html[data-theme="dark"] .brand-name,.html[data-theme="dark"] .brand-name span{color:#f3f5f6}
@@ -4043,22 +4043,40 @@ html[data-theme="dark"] :is(#article.legacy-wiki-content,.editor-preview.legacy-
   }
 }
 
+/* Shared AonWiki metrics for article tools and inline document elements. */
+html { tab-size: 4; line-height: 1.15; -webkit-text-size-adjust: 100%; }
+::before, ::after { box-sizing: border-box; }
+body { min-inline-size: 240px; }
+:is(input, textarea, button, select, optgroup) {
+  margin: 0;
+  font-family: inherit;
+  font-size: 100%;
+  line-height: 1.15;
+}
+input[type="search"] { appearance: none; outline-offset: -2px; }
+hr { color: inherit; }
+table { text-indent: 0; border-color: inherit; }
+:is(kbd, samp, pre, code) {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 1em;
+}
+pre { overflow: auto; }
+small { font-size: .8em; }
+:is(sub, sup) {
+  position: relative;
+  vertical-align: baseline;
+  font-size: .75em;
+  line-height: 0;
+  inset-block-start: .25em;
+}
+sup { inset-block-start: -.5em; }
 
-
-
-
-
-.wiki[data-wiki] .wiki-macro-toc details summary {   --aon-disclosure-icon: var(--aon-icon-chevron-right); }
-.wiki[data-wiki] .wiki-macro-toc details[open] summary {   --aon-disclosure-icon: var(--aon-icon-chevron-down); }
-.wiki[data-wiki] .wiki-image-info-btn:before {   background-color:currentColor; mask-image:var(--aon-icon-info); }
-.wiki[data-wiki] .wiki-heading:before {   background-color:currentColor; mask-image:var(--aon-icon-chevron-down); }
-.wiki[data-wiki] .wiki-heading.wiki-heading-folded:before {   mask-image:var(--aon-icon-chevron-right); }
-/* AonWiki compatibility bridge */
-:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki]{overflow:hidden}
-:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki] img{max-width:100%}
-:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki] .wiki-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
-@media screen and (max-width:727.98px){:is(#article.wiki-content,.editor-preview.wiki-content).wiki[data-wiki]{font-size:15px}.wiki[data-wiki] .wiki-table{max-width:none}.wiki[data-wiki] .wiki-table-wrap{margin-left:calc(-1 * var(--article-padding-x,0px));margin-right:calc(-1 * var(--article-padding-x,0px));padding-left:var(--article-padding-x,0px);padding-right:var(--article-padding-x,0px)}}
-
+/* Plain links in the generated table of contents have no wiki-link class. */
+a {
+  color: light-dark(#0275d8, #ec9f19);
+  transition: color 50ms ease-in;
+  &:hover { color: light-dark(#0263b8, #bd7f14); text-decoration: underline; }
+}
 
 /* AonWiki compatibility: table-local broken links and real emphasis. */
 .wiki-table a.namumark_legacy_not_exist_link,
@@ -6151,4 +6169,31 @@ body.editor-active #editor-highlight code sub.mk-script-text {
 :is(details.wiki-fold,details.wiki-folding)>summary::before{margin-inline-end:4px}
 details:is(.namumark_legacy_TOC,.wiki-fold,.wiki-folding,.wiki-macro-toc,.edit-request-source,.wiki-macro-toc>details)[open]>summary{
   --aon-disclosure-icon:var(--aon-icon-chevron-down)
+}
+
+/* Attribution is separate from the community-edited document. */
+:is(#article, #discussion-view) .nbs-notice {
+  margin-block: 1rem 1.5rem;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--wiki-border);
+  border-radius: 6px;
+  background: var(--wiki-panel-soft);
+  color: var(--wiki-text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  & h2 { font-size: 1.2rem; margin: 0 0 .6rem; padding: 0; border: 0; }
+  & p { margin: .5rem 0; }
+  & a { color: var(--wiki-link); text-decoration: underline; text-underline-offset: .15em; }
+  & summary { display: list-item; list-style: revert; color: var(--wiki-link); cursor: pointer; }
+  & pre {
+    font-size: .875rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    margin: .75rem 0 0;
+    padding: .75rem;
+    background: var(--wiki-panel);
+    color: var(--wiki-text);
+    border: 1px solid var(--wiki-border);
+  }
 }

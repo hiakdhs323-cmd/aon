@@ -1,4 +1,5 @@
 import { mountProfile, updateAvatar } from "./src/profile.js";
+import nbsLicense from "./src/nbs-license.txt";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { prepareTableColors } from "./worker/src/table-colors.js";
 import { imageLicenses } from "./worker/src/image-licenses.js";
@@ -4154,6 +4155,27 @@ async function showBlockHistory(article, params, requestId, notice) {
     retry.onclick = () => refresh();
   }
 }
+// Keep the skin notice outside the editable CC-licensed document source.
+// The reader and special page coexist in the DOM, so move one disclosure between them.
+function nbsNotice() {
+  const existing = document.querySelector("section[data-nbs-notice]");
+  if (existing) return existing;
+  const notice = document.createElement("section");
+  notice.className = "nbs-notice";
+  notice.dataset.nbsNotice = "";
+  addText(notice, "h2", "NBS 스킨 저작권");
+  const repo = "https://github.com/qwert1566/thetree-skin-nbs";
+  const text = addText(notice, "p", "아온위키는 엔트리위키의 ");
+  addText(text, "a", "NBS 스킨").href = repo;
+  text.append("을 참고해 화면을 디자인했습니다. 이 스킨에는 ");
+  addText(text, "a", "MIT 라이선스").href = repo + "/blob/f83b733d8cc59fa6efb3f14ca4bdae3b3cc95139/LICENSE";
+  text.append("가 적용됩니다.");
+  addText(notice, "p", "Copyright qwert1566 all rights reserved.").lang = "en";
+  const details = addText(notice, "details", "");
+  addText(details, "summary", "MIT 라이선스 전문");
+  addText(details, "pre", nbsLicense).lang = "en";
+  return notice;
+}
 async function loadSpecialPage(type, pushRoute = true, params = new URLSearchParams(), notice = "") {
   if (!Object.hasOwn(SPECIAL_PAGE_CONFIG, type)) return showHome(pushRoute);
   const config = SPECIAL_PAGE_CONFIG[type];
@@ -4184,6 +4206,7 @@ async function loadSpecialPage(type, pushRoute = true, params = new URLSearchPar
     return;
   }
   if (type === "license") {
+    article.append(nbsNotice());
     const live = () => requestId === pageNavigationSequence && article.isConnected;
     const status = addText(article, "p", "라이선스를 불러오고 있습니다.");
     status.setAttribute("role", "status");
@@ -4654,6 +4677,7 @@ async function renderCategoryPage(name, offset = 0, articleHost = $("article"), 
   }
 }
 function renderDocumentMetadata(article, metadata, docTitle, categorySource = null) {
+ if (docTitle === LICENSE_TITLE && article === $("article") && !currentRevisionId) article.prepend(nbsNotice());
  const normalizeCategoryName=value=>{
   let name=String(value||"").trim();
   while(/^(?:분류|category):/i.test(name))name=name.replace(/^(?:분류|category):/i,"").trim();

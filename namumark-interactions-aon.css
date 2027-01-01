@@ -1,58 +1,35 @@
+/* interactions.js positions a single dialog at the active reference. */
 .namumark-wasm-content {
-  --nm-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --nm-collapse-duration: 200ms;
-}
+  & a:is(.wiki-fn-content, [data-wiki-footnote-target], [href^="#fn-"], [href^="#fn_"]) {
+    cursor: pointer !important;
+  }
+  & .nm-footnote-preview {
+    position: fixed;
+    z-index: 1000;
+    inset: auto;
+    margin: 0;
+    inline-size: max-content;
+    max-inline-size: min(calc(100vw - 16px), 420px);
+    padding-block: 10px;
+    padding-inline: 12px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    background-color: light-dark(white, #2d2f34);
+    color: light-dark(#212529, #e8e6e3);
+    border: solid 1px light-dark(#ccc, #555);
+    border-radius: 6px;
+    box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
+    font: .875rem/1.6 var(--wiki-font, sans-serif);
 
-.namumark-wasm-content .nm-footnote-preview {
-  position: fixed;
-  z-index: 1000;
-  inset: auto;
-  box-sizing: border-box;
-  width: max-content;
-  max-width: min(420px, calc(100vw - 16px));
-  margin: 0;
-  padding: 10px 12px;
-  overflow: auto;
-  border: 1px solid light-dark(#ccc, #555);
-  border-radius: 6px;
-  background: light-dark(#fff, #2d2f34);
-  color: light-dark(#212529, #e8e6e3);
-  box-shadow: 0 3px 12px #0003;
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 125ms var(--nm-ease-out);
-}
-
-.namumark-wasm-content .nm-footnote-preview[data-visible],
-.namumark-wasm-content .nm-footnote-preview[data-open] {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-}
-
-.namumark-wasm-content .nm-footnote-preview .footnote-list {
-  margin: 0;
-  word-break: normal;
-}
-
-.namumark-wasm-content .nm-footnote-preview :focus-visible {
-  outline: 2px solid light-dark(#0275d8, #80bfff);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .namumark-wasm-content {
-    --nm-collapse-duration: 0ms;
+    &:not([data-open], [data-visible]) {
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+    }
+    & .footnote-list { word-break: normal; margin: 0; }
+    & :focus-visible { outline-offset: 2px; outline: solid 2px light-dark(#0275d8, #80bfff); }
+    @media (prefers-reduced-motion: no-preference) {
+      transition: opacity .125s cubic-bezier(.23,1,.32,1);
+    }
   }
 }
-
-/* One positioned footnote preview; suppress the browser's native title popup. */
-.namumark-wasm-content a.wiki-fn-content,
-.namumark-wasm-content a[data-wiki-footnote-target],
-.namumark-wasm-content a[href^="#fn-"],
-.namumark-wasm-content a[href^="#fn_"] { cursor: pointer !important; }

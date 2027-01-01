@@ -14,14 +14,14 @@
             window.matchMedia("(prefers-color-scheme:dark)").matches
           ) {
             {
-              document.documentElement.classList.add("dark");
+              document.documentElement.classList.add("theseed-dark-mode");
             }
           }
           window
             .matchMedia("(prefers-color-scheme:dark)")
             .addEventListener("change", function (e) {
               {
-                document.documentElement.classList.toggle("dark", e.matches);
+                document.documentElement.classList.toggle("theseed-dark-mode", e.matches);
               }
             });
         }
@@ -38,7 +38,7 @@
       ></textarea>
       <p id="status"></p>
       <pre id="metadata" hidden></pre>
-      <article id="content" class="wiki wiki-content" data-wiki></article>
+      <article id="content" class="wiki-content namumark-wasm-content"></article>
     </div>
     <script type="module">
       import { initWasm, renderWithMetadata } from "./wasm.js";
