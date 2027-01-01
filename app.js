@@ -1,6 +1,7 @@
 import { mountProfile, updateAvatar } from "./src/profile.js";
 import { extractNamuCategoryNames as extractClientNamuCategoryNames, isNamuRedirect } from "./worker/src/category-source.js";
 import { prepareTableColors } from "./worker/src/table-colors.js";
+import { imageLicenses, imageLicense, imageLicenseIndex } from "./worker/src/image-licenses.js";
 import { initialFileSource } from "./worker/src/file-source.js";
 import { renderPictures } from "./worker/src/picture-article.js";
 import { aclGroupLabels } from "./worker/src/acl-defaults.js";
@@ -7141,11 +7142,26 @@ function renderFilePanel(image, details = null, target = $("article")) {
   const license = document.createElement("aside");
   license.className = "media-license";
   license.setAttribute("aria-label", "파일 이용 조건");
-  addText(license, "span", "©").setAttribute("aria-hidden","true");
-  addText(license, "strong", fileLicenseText(image));
-  addText(license, "p", image.license
-    ? "이 파일을 사용할 때는 원본 출처와 라이선스에서 정한 이용 조건을 확인해 주세요."
-    : "이 파일을 다시 사용하려면 원본 출처와 이용 조건을 확인해 주세요. 아온위키 문서의 이용 조건은 이미지와 다를 수 있습니다.");
+  const item = imageLicense(image.license);
+  const badge = addText(license, "span", item?.badge || "©");
+  badge.setAttribute("aria-hidden", "true");
+  if (item) license.style.borderTopColor = item.color;
+  const heading = addText(license, "strong", "");
+  const template = addText(heading, "a", item?.name || image.license);
+  template.href = routeFor(item?.title || imageLicenseIndex);
+  if (!reading) {
+    template.target = "_blank";
+    template.rel = "noopener";
+  }
+  if (item?.url) {
+    const deed = addText(license, "a", item.label);
+    deed.className = "media-deed";
+    deed.href = item.url;
+    deed.target = "_blank";
+    deed.rel = "noopener noreferrer";
+  }
+  addText(license, "p", item?.terms ||
+    "이 파일의 출처 및 설명에 표시된 개별 이용 조건과 원본을 확인해 주세요.");
   article.append(license);
   if (image.source || !details) {
     const sourceLine = addText(article, "p", "");
@@ -8997,7 +9013,29 @@ function mountImageUpload(host, destination = null, initialFile = null) {
   const filename = control("filename", "파일 이름", "input", 105, "예시.png");
   const source = control("source", "출처 및 설명", "textarea", 2000, "이미지에 대한 설명과 원본 주소, 저작자 등을 적어 주세요. (선택)");
   source.rows = modal ? 4 : 10;
-  menu("license", "라이선스", ["CC0", "CC BY 4.0", "CC BY-SA 4.0", "퍼블릭 도메인", "기타 (출처 및 설명 참고)"]);
+  const licenseMenu = control("license", "라이선스", "select");
+  licenseMenu.add(new Option("선택 안 함", ""));
+  const groups = new Map();
+  for (const item of imageLicenses) {
+    if (!groups.has(item.group)) {
+      const group = document.createElement("optgroup");
+      group.label = item.group;
+      licenseMenu.append(group);
+      groups.set(item.group, group);
+    }
+    groups.get(item.group).append(new Option(item.name, item.name));
+  }
+  const termsLink = addText(fields, "a", "");
+  termsLink.target = "_blank";
+  termsLink.rel = "noopener";
+  termsLink.className = "upload-license-link";
+  function showLicense() {
+    const item = licenseMenu.value && imageLicense(licenseMenu.value);
+    termsLink.href = routeFor(item?.title || imageLicenseIndex);
+    termsLink.textContent = item ? item.name + " · " + item.label + " 보기" : "이미지 라이선스 전체 보기";
+  }
+  licenseMenu.addEventListener("change", showLicense);
+  showLicense();
   menu("category", "분류", ["사진", "그림", "지도", "도표", "로고", "아이콘", "스크린샷", "기타"]);
   control("summary", "요약", "input", 200, "업로드에 대한 간단한 설명 (선택)");
   const policy = addText(fields, "p", "올릴 권한이 있는 파일만 선택하세요. ");

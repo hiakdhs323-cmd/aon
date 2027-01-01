@@ -1,3 +1,4 @@
+import { imageLicense, imageLicenseIndex } from "./image-licenses.js";
 import { FRONT_PAGE, createFrontPageIfMissing, wikiShortcuts } from "./front-page.js";
 import { extractNamuCategoryNames, isNamuRedirect } from "./category-source.js";
 import { parseFileSource } from "./file-source.js";
@@ -2343,9 +2344,13 @@ async function renderFullWikiDocument(request, env, title) {
   };
   const indexable = found && (!env.acl || (env.acl.publicRead(title) && env.acl.publicRead(actualTitle)));
   const pictureUrl = image ? new URL("/media/" + encodeURIComponent(image.key), request.url).href : "";
+  const usage = image && imageLicense(fileInfo.license);
+  const usagePath = "/w/" + encodeURIComponent(usage?.title || imageLicenseIndex);
   const filePreview = image ? '<a class="media-full-image" href="' + escapeHtml(pictureUrl) +
     '"><img src="' + escapeHtml(pictureUrl) + '" alt="' + escapeHtml(actualTitle) + '" style="max-width:100%"></a>' +
-    (fileInfo.license ? '<aside class="media-license"><strong>라이선스　' + escapeHtml(fileInfo.license) + '</strong></aside>' : "") +
+    '<aside class="media-license"><strong><a href="' + escapeHtml(usagePath) + '">' +
+    escapeHtml(usage?.name || fileInfo.license) + '</a></strong>' +
+    (usage ? '<p>' + escapeHtml(usage.terms) + '</p>' : "") + '</aside>' +
     (fileInfo.source ? '<p class="media-source"><strong>출처 및 설명</strong>　' + escapeHtml(fileInfo.source) + '</p>' : "") : "";
   const pageSeoTags = [
     ...(pictureUrl ? ['<meta property="og:image" content="' + escapeHtml(pictureUrl) + '">'] : []),
