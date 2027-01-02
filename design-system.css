@@ -4225,10 +4225,9 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk] {
   & .discussion-post-card.discussion-status-event {
     --talk-border: var(--wiki-border);
     --talk-head: light-dark(#f3f4f6, #2d2f34);
-    --talk-body: var(--wiki-panel);
+    --talk-body: light-dark(#ffcc66, #54411a);
     & .discussion-body {
       color: var(--wiki-text) !important;
-      box-shadow: inset 3px 0 var(--wiki-accent);
     }
     & .talk-admin { color: var(--wiki-muted); }
     & .discussion-body strong { color: inherit; font-weight: 700; font-synthesis: weight; }
