@@ -17,17 +17,13 @@ window.hljs = hljs;
 const $=id=>document.getElementById(id);
 
 const NAME_SETTING="aonwiki-username";
-// Remember only names explicitly added in this tab. Every switch requires a fresh login.
-const ACCOUNT_NAMES = "aonwiki-account-choices";
-function accountChoices() {
-  try {
-    const choices = JSON.parse(sessionStorage.getItem(ACCOUNT_NAMES) || "[]");
-    return Array.isArray(choices) ? choices.filter(v => typeof v === "string" && v.length <= 40).slice(0, 8) : [];
-  } catch { return []; }
-}
+// Only the server knows which authenticated sessions are still switchable.
+let switchAccounts = [];
+let switchingAccount = false;
 const identityChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("aonwiki-identity") : null;
 // Retire the old server override and credentials left by the settings form.
 try {
+  sessionStorage.removeItem("aonwiki-account-choices"); // obsolete name-only picker
   sessionStorage.removeItem("aonwiki-key");
   sessionStorage.removeItem("aonwiki-admin-token");
   localStorage.removeItem("aonwiki-api");
@@ -270,7 +266,7 @@ function syncDocumentEditControls(){
  for (const control of document.querySelectorAll("#discussion-view .discussion-admin-control")) control.hidden = !isWikiAdmin;
 }
 let identityRequest = 0;
-async function refreshIdentity(){
+async function refreshIdentity(fallbackUser){
  const requestId = ++identityRequest;
  const previousUser = loggedInName, previousRole = currentRole;
  try{
@@ -283,12 +279,11 @@ async function refreshIdentity(){
   currentRole=me.role||"anonymous";
   contributionBlocked = me.blocked === true;
   loggedInName=me.authenticated?(me.username||""):"";
+  switchAccounts = loggedInName && Array.isArray(me.switchAccounts)
+    ? [...new Set(me.switchAccounts.filter(n => typeof n === "string" && n && n !== loggedInName))] : [];
   updateAvatar(loggedInName && me.avatar);
   if(loggedInName)sessionStorage.setItem(NAME_SETTING,loggedInName);
-  else {
-    sessionStorage.removeItem(NAME_SETTING);
-    sessionStorage.removeItem(ACCOUNT_NAMES);
-  }
+  else sessionStorage.removeItem(NAME_SETTING);
  }catch{
   if (requestId !== identityRequest) return;
   // Keep the browser session identity on transient API/network failures.
@@ -297,7 +292,14 @@ async function refreshIdentity(){
   $("admin-roles").hidden = true;
   $("change-password").hidden = true;
   currentRole="anonymous";
-  if(!loggedInName) loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
+  if (typeof fallbackUser === "string") {
+    // A cookie change may have succeeded even if the subsequent /me read failed.
+    loggedInName = fallbackUser;
+    switchAccounts = [];
+    updateAvatar("");
+    if (fallbackUser) sessionStorage.setItem(NAME_SETTING, fallbackUser);
+    else sessionStorage.removeItem(NAME_SETTING);
+  } else if (!loggedInName) loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
  }
  if (previousUser !== loggedInName || previousRole !== currentRole) {
   invalidateNamuDatabaseCache();
@@ -577,7 +579,9 @@ function syncAccountButton() {
     : currentVisitorIp.replace(/\.\d+$/, ".***");
   $("account-name").textContent = loggedInName || guest || "비로그인";
   $("my-contributions").disabled = !loggedInName && !currentVisitorIp;
-  setAonIconLabel($("login"), loggedInName ? "log-out" : "log-in", loggedInName ? "로그아웃" : "로그인");
+  updateAccountChoices();
+  const logoutLabel = switchAccounts.length ? "모든 계정 로그아웃" : "로그아웃";
+  setAonIconLabel($("login"), member ? "log-out" : "log-in", member ? logoutLabel : "로그인");
   $("login").disabled = false;
   $("account-menu").removeAttribute("aria-busy");
 }
@@ -4423,7 +4427,7 @@ $("special-menu").addEventListener("click", event => {
   if (!button) return;
   const {specialType: type, specialAction: action} = button.dataset;
   if (type) loadSpecialPage(type, true);
-  else if (action === "board") loadDiscussionList(true, "아온위키:게시판");
+  else if (action === "board") openPage("아온위키:게시판");
   else if (action === "upload") loadSpecialPage("upload", true);
 });
 
@@ -4955,11 +4959,12 @@ function returnFromMember() {
   if (!memberReturn) return;
   if (memberReturn.url) history.back();
   else {
-    clearMemberView();
+    const previous = clearMemberView();
     // With no saved workspace, drop the member hash before returning home.
     // Otherwise the next account switch navigates back to this same form.
     if (location.hostname === "aonwiki.kro.kr") history.replaceState(null, "", "/");
     showHome(false);
+    if (previous.accountMessage) historyToast(previous.accountMessage);
   }
 }
 function restoreMemberContext() {
@@ -4967,7 +4972,7 @@ function restoreMemberContext() {
   applyWorkspaceTheme(previous.workspace);
   if (previous.nav) previous.nav.setAttribute("aria-current", "page");
   document.title = previous.title;
-  if (previous.refresh && previous.workspace === "discussion") {
+  if (previous.refresh && previous.workspace && previous.workspace !== "editor") {
     readRoute();
   } else if (previous.refresh && !previous.workspace && currentTitle) {
     loadPage(currentTitle, false, "", currentRevisionId).then(() => {
@@ -4981,12 +4986,57 @@ function restoreMemberContext() {
       updateEditorHighlight({immediate: true});
     }
   }
+  if (previous.accountMessage) historyToast(previous.accountMessage);
   $("account-toggle").focus({preventScroll: true});
   updateMobileNavigation();
 }
-// Only a verified login changes the active browser session. The chooser keeps
-// names in the current tab and leaves credentials to the browser's autofill.
-function mountAccountPicker(form, name, password, status) {
+// The menu and account page use the same authenticated list and action.
+function accountButton(parent, username, inMenu) {
+  const button = addText(parent, "button", username);
+  button.className = inMenu ? "account-switch" : "account-pick";
+  button.type = "button";
+  if (inMenu) button.setAttribute("role", "menuitem");
+  button.dataset.username = username;
+  button.setAttribute("aria-label", username + " 계정으로 전환");
+  button.prepend(createAonUiIcon("circle-user-round"));
+  const owner = loggedInName;
+  button.onclick = () => changeAccount(username, owner);
+}
+function updateAccountChoices() {
+  $("account-switches")?.remove();
+  if (switchAccounts.length) {
+    const group = document.createElement("div");
+    group.id = "account-switches";
+    group.setAttribute("role","group");
+    group.setAttribute("aria-label","계정 전환");
+    addText(group, "div", "계정 전환").setAttribute("aria-hidden","true");
+    for (const username of switchAccounts) accountButton(group, username, true);
+    $("account-preferences-open").before(group);
+  }
+  const panel = $("remembered-accounts");
+  if (panel) renderAccountChoices(panel);
+}
+function renderAccountChoices(panel) {
+  panel.replaceChildren();
+  panel.hidden = !switchAccounts.length;
+  if (panel.hidden) return;
+  addText(panel, "div", "계정 전환").className = "account-recent-title";
+  const list = addText(panel, "div", "");
+  list.className = "account-recent-list";
+  const owner = loggedInName;
+  for (const username of switchAccounts) {
+    const row = addText(list, "div", "");
+    row.className = "account-recent";
+    accountButton(row, username, false);
+    const forget = addText(row, "button", "로그아웃");
+    forget.className = "account-forget";
+    forget.type = "button";
+    forget.dataset.username = username;
+    forget.setAttribute("aria-label", username + " 계정 로그아웃");
+    forget.onclick = () => changeAccount(username, owner, true);
+  }
+}
+function mountAccountPicker(form) {
   const current = addText(form, "div", "");
   current.className = "account-current";
   const avatar = $("account-avatar");
@@ -5001,66 +5051,58 @@ function mountAccountPicker(form, name, password, status) {
   const panel = document.createElement("div");
   panel.id = "remembered-accounts";
   current.after(panel);
-  const header = addText(panel, "div", "");
-  header.className = "account-recent-title";
-  addText(header, "span", "최근 계정");
-  const manual = addText(header, "button", "다른 아이디 입력");
-  manual.type = "button";
-  manual.id = "account-manual";
-  const list = addText(panel, "div", "");
-  list.className = "account-recent-list";
-  const selected = account => name.value.trim().toLowerCase() === account.toLowerCase();
-  const update = () => {
-    for (const pick of list.querySelectorAll(".account-pick")) {
-      pick.setAttribute("aria-pressed", String(selected(pick.value)));
-    }
-    status.textContent = "";
-    status.className = "";
-  };
-  name.addEventListener("input", update);
-  function choose(account) {
-    if (form.querySelector("#member-submit:disabled")) return;
-    if (password.type === "text") form.querySelector(".member-secret button").click();
-    password.value = "";
-    name.value = account;
-    name.dispatchEvent(new Event("input", {bubbles:true}));
-    (account ? password : name).focus();
-  }
-  manual.onclick = () => choose("");
-  const seen = new Set([loggedInName.toLowerCase()]);
-  for (const account of accountChoices()) {
-    if (!account || seen.has(account.toLowerCase())) continue;
-    seen.add(account.toLowerCase());
-    const row = addText(list, "div", "");
-    row.className = "account-recent";
-    const pick = addText(row, "button", account);
-    pick.className = "account-pick";
-    pick.prepend(createAonUiIcon("circle-user-round"));
-    pick.value = account;
-    pick.type = "button";
-    pick.onclick = () => choose(account);
-    pick.setAttribute("aria-pressed", String(selected(account)));
-    const forget = addText(row, "button", "");
-    forget.className = "account-forget";
-    forget.type = "button";
-    forget.title = account + " · 이 탭의 최근 목록에서 지우기";
-    forget.setAttribute("aria-label", forget.title);
-    forget.append(createAonUiIcon("x"));
-    forget.onclick = () => {
-      if (form.querySelector("#member-submit:disabled")) return;
-      const remaining = accountChoices().filter(other => other.toLowerCase() !== account.toLowerCase());
-      sessionStorage.setItem(ACCOUNT_NAMES, JSON.stringify(remaining));
-      const adjacent = row.nextElementSibling || row.previousElementSibling;
-      row.remove();
-      panel.hidden = !list.childElementCount;
-      if (selected(account)) choose("");
-      else (adjacent?.querySelector(".account-pick") || name).focus();
-    };
-  }
-  panel.hidden = !list.childElementCount;
+  renderAccountChoices(panel);
   return panel;
 }
 
+// Re-read permission-sensitive views. The editor stays mounted so switching
+// resets the public-edit confirmation without discarding unsaved text.
+function identityChanged(message) {
+  closeHeaderMenu();
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  if (memberReturn) {
+    memberReturn.refresh = true;
+    memberReturn.accountMessage = message;
+    returnFromMember();
+    return;
+  }
+  if (!$("editor-view").hidden) syncEditorIdentity();
+  else if (!document.body.dataset.workspace && currentTitle) loadPage(currentTitle, false, "", currentRevisionId);
+  else readRoute();
+  if (message) historyToast(message);
+}
+async function changeAccount(username, currentUsername, forget = false) {
+  if (switchingAccount || $("member-submit")?.disabled || !switchAccounts.includes(username)) return;
+  if (forget && !confirm(username + " 계정만 이 브라우저에서 로그아웃할까요?")) return;
+  switchingAccount = true;
+  $("account-toggle").disabled = true;
+  $("remembered-accounts")?.setAttribute("inert","");
+  const previous = loggedInName;
+  try {
+    const data = await api(forget ? "/api/account/forget" : "/api/account/switch", {
+      method:"POST", body:JSON.stringify({username, currentUsername})
+    });
+    identityChannel?.postMessage("changed");
+    await refreshIdentity(forget ? previous : data.username);
+    if (previous !== loggedInName) {
+      identityChanged(loggedInName ? loggedInName + " 계정으로 전환했습니다." : "로그인이 만료되었습니다.");
+    } else if (forget) {
+      historyToast(username + " 계정에서 로그아웃했습니다.");
+      $("auth-username")?.focus();
+    } else {
+      historyToast("계정을 전환하지 못했습니다. 로그인 상태를 확인해 주세요.");
+    }
+  } catch (error) {
+    // Another tab may have switched or a saved sign-in may have expired.
+    await refreshIdentity(error.status === 401 ? "" : undefined);
+    if (previous !== loggedInName) identityChanged(error.message);
+    else historyToast(error.message);
+  } finally {
+    switchingAccount = false;
+    $("account-toggle").disabled = false;
+    $("remembered-accounts")?.removeAttribute("inert");
+  }
+}
 function memberField(form, id, label, options = {}) {
   const group = document.createElement("div");
   group.className = "member-field";
@@ -5213,11 +5255,10 @@ function showMyProfile(form, status) {
     refresh: async (action, name) => {
       if (action === "rename") {
         sessionStorage.setItem(NAME_SETTING, name);
-        sessionStorage.setItem(ACCOUNT_NAMES, JSON.stringify(accountChoices().map(n => n === account ? name : n)));
       }
       if (action === "delete") {
         sessionStorage.removeItem(NAME_SETTING);
-        sessionStorage.removeItem(ACCOUNT_NAMES);
+        switchAccounts = [];
         loggedInName = "";
         updateAvatar("");
       }
@@ -5347,7 +5388,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       type: "password", name: "password", autocomplete: signup ? "new-password" : "current-password", visibilityControl: !signup && !adding,
       min: signup ? 8 : 0, limit: signup ? 200 : 0, help: signup ? "8~200자로 입력하세요." : ""
     });
-    const recent = adding && mountAccountPicker(form, name, password, status);
+    const recent = adding && mountAccountPicker(form);
     const confirm = signup && memberField(form, "auth-confirm", "비밀번호 확인", {
       type: "password", autocomplete: "new-password", min: 8, limit: 200
     });
@@ -5369,7 +5410,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       actions.append(reveal);
     }
     focus = name.value ? password : adding && recent.hidden ? name : heading;
-    label = adding ? "로그인 후 전환" : title;
+    label = adding ? "로그인 후 추가" : title;
     switchLink(signup ? (loggedInName ? "add" : "login") : "signup");
     save = async () => {
       const username = name.value.trim();
@@ -5383,23 +5424,21 @@ function openMemberPage(mode, push = true, username = "", message = "") {
         throw Error("비밀번호가 서로 일치하지 않습니다.");
       }
       const data = await api(signup ? "/api/register" : "/api/login", {
-        method: "POST", body: JSON.stringify({username, password: password.value, otp:otp?.value.trim()})
+        method: "POST", body: JSON.stringify({
+          username, password: password.value, otp:otp?.value.trim(),
+          ...(adding ? {addAccount:true, currentUsername:passwordAccount} : {})
+        })
       });
       if (signup) {
         if (form.isConnected) openMemberPage(loggedInName ? "add" : "login", true, username, data.message || "회원가입이 완료되었습니다. 로그인해 주세요.");
         return;
       }
-      const previous = loggedInName;
-      sessionStorage.setItem(NAME_SETTING, data.username);
       password.value = "";
+      identityChannel?.postMessage("changed");
       await refreshIdentity();
       if (!loggedInName || loggedInName !== data.username) throw Error("로그인 상태를 확인할 수 없습니다. 쿠키 설정을 확인해 주세요.");
-      if (adding && previous) {
-        const names = [...new Set([loggedInName, previous, ...accountChoices()])].slice(0, 8);
-        sessionStorage.setItem(ACCOUNT_NAMES, JSON.stringify(names));
-      }
-      identityChannel?.postMessage("changed");
       if (!form.isConnected) return;
+      if (adding) memberReturn.accountMessage = loggedInName + " 계정을 추가했습니다. 프로필에서 바로 전환할 수 있습니다.";
       if (memberReturn.openSaved) {
         memberReturn.refresh = true;
         delete memberReturn.openSaved;
@@ -5430,6 +5469,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       });
       sessionStorage.setItem(NAME_SETTING, result.username);
       await refreshIdentity();
+      identityChannel?.postMessage("changed");
       if (form.isConnected) alert(result.message || "비밀번호가 변경되었습니다.");
     };
   } else if (mode === "saved") {
@@ -5460,11 +5500,11 @@ function openMemberPage(mode, push = true, username = "", message = "") {
   submit.type = "submit";
   form.append(status, actions);
   if (mode === "add") {
-    addText(form, "p", "로그인하면 이 브라우저의 다른 탭에서도 계정이 바뀝니다. 최근 아이디는 이 탭에서만 기억합니다.").className = "account-scope";
+    addText(form, "p", "개인 기기에서만 계정을 추가하세요. 로그인 중에는 프로필에서 비밀번호 없이 바로 전환할 수 있습니다. 이 브라우저의 모든 탭에 함께 적용됩니다.").className = "account-scope";
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (submit.disabled) return;
+    if (submit.disabled || switchingAccount) return;
     submit.disabled = true;
     status.className = "";
     status.textContent = "";
@@ -5476,6 +5516,11 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       }
     } catch (error) {
       if (!form.isConnected) return;
+      if (mode === "add" && !error.otpRequired && [401,409].includes(error.status)) {
+        await refreshIdentity();
+        if (!form.isConnected) return;
+        if (loggedInName !== passwordAccount) return identityChanged(error.message);
+      }
       if (error.otpRequired) {
         if (!otp) {
           otp = memberField(form, "auth-otp", "인증 앱 코드 또는 복구 코드", {
@@ -5505,7 +5550,7 @@ $("login").onclick = async () => {
   try { await api("/api/logout", {method: "POST"}); }
   catch (error) { alert(error.message); return; }
   sessionStorage.removeItem(NAME_SETTING);
-  sessionStorage.removeItem(ACCOUNT_NAMES);
+  switchAccounts = [];
   invalidateNamuDatabaseCache();
   loggedInName = "";
   isWikiAdmin = false;
@@ -5516,11 +5561,7 @@ $("login").onclick = async () => {
   }
   await refreshIdentity();
   identityChannel?.postMessage("changed");
-  if (memberReturn) {
-    memberReturn.refresh = true;
-    returnFromMember();
-  } else if (!$("editor-view").hidden) syncEditorIdentity();
-  else readRoute();
+  identityChanged();
 };
 $("change-password").onclick = () => openMemberPage("password");
 $("my-profile").onclick = () => openMemberPage("profile");
@@ -5532,20 +5573,14 @@ $("notification-toggle").onclick = () => {
   openMemberPage("notifications");
 };
 // Cookies are shared between tabs. Notify peers without sending account data.
-identityChannel?.addEventListener("message", async () => {
+async function syncBrowserIdentity() {
   const before = loggedInName, role = currentRole;
   await refreshIdentity();
   if (before === loggedInName && role === currentRole) return;
-  closeHeaderMenu();
-  if (memberReturn) {
-    memberReturn.refresh = true;
-    returnFromMember();
-  } else if (activeThreadWatch) {
-    readRoute();
-  } else if (!document.body.dataset.workspace && currentTitle) {
-    loadPage(currentTitle, false, "", currentRevisionId);
-  }
-});
+  identityChanged(loggedInName ? loggedInName + " 계정으로 변경되었습니다." : "로그아웃되었습니다.");
+}
+identityChannel?.addEventListener("message", syncBrowserIdentity);
+window.addEventListener("pageshow", event => { if (event.persisted) syncBrowserIdentity(); });
 $("admin-roles").onclick = () => openMemberPage("admins");
 $("labs").onclick = () => openMemberPage("info");
 async function showAdminRoles(form, status) {

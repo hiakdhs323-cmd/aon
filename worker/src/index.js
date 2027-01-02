@@ -233,14 +233,105 @@ function makeSessionCookie(token, request) {
 function clearSessionCookie() {
   return SESSION_COOKIE_NAME + "=; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=0";
 }
+// Only the active session has a usable cookie. Inactive rows keep the original
+// user_id and absolute lifetime so existing revocation paths apply to them too.
+const MAX_BROWSER_ACCOUNTS = 8;
+function freshSessionToken() {
+  return [...crypto.getRandomValues(new Uint8Array(32))]
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+function sessionConflict() {
+  throw Object.assign(new Error("로그인 상태가 변경되었습니다. 계정 목록을 다시 확인하세요."), {status:409});
+}
+async function requireBrowserSession(request, env, body) {
+  const current = await getSessionUser(request, env);
+  if (!current) throw Object.assign(new Error("로그인이 만료되었습니다. 다시 로그인하세요."), {status:401});
+  if (body.currentUsername !== undefined && body.currentUsername !== current.username) sessionConflict();
+  return current;
+}
+async function browserAccounts(request, env) {
+  const hash = await sha256(readCookie(request, SESSION_COOKIE_NAME));
+  const now = new Date().toISOString();
+  const {results} = await env.DB.prepare(`SELECT u.username FROM sessions active
+    JOIN sessions other ON other.switch_group = active.switch_group
+    JOIN users u ON u.id = other.user_id
+    WHERE active.token_hash = ? AND active.expires_at > ? AND active.absolute_expires_at > ?
+      AND other.token_hash LIKE 'inactive:%' AND other.expires_at > ? AND other.absolute_expires_at > ?
+    ORDER BY other.rowid DESC LIMIT ?`).bind(hash, now, now, now, now, MAX_BROWSER_ACCOUNTS - 1).all();
+  return results.map(row => row.username);
+}
+async function addBrowserSession(env, current, user) {
+  const db = env.DB;
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const group = current.switch_group || crypto.randomUUID();
+  const token = freshSessionToken();
+  const tokenHash = await sha256(token);
+  const expires = new Date(nowMs + SESSION_IDLE_TIMEOUT_MS).toISOString();
+  const absolute = new Date(nowMs + SESSION_ABSOLUTE_TIMEOUT_MS).toISOString();
+  // The first write is conditional on both logins still being valid. A racing
+  // switch consumes the old hash, so a late add cannot attach to the winner.
+  const [, issued, parked] = await db.batch([
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ? OR absolute_expires_at <= ?").bind(now, now),
+    db.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at, switch_group)
+      SELECT ?, u.id, ?, ?, ? FROM users u JOIN sessions s ON s.token_hash = ?
+      WHERE u.id = ? AND u.username = ? AND u.password_hash = ? AND s.user_id <> u.id
+        AND (s.switch_group IS NULL OR s.switch_group = ?)
+        AND NOT EXISTS (SELECT 1 FROM sessions WHERE switch_group = ? AND user_id = u.id)
+        AND (SELECT count(*) FROM sessions WHERE switch_group = ?) < ?`)
+      .bind(tokenHash, expires, absolute, group, current.tokenHash, user.id, user.username, user.password_hash,
+        group, group, group, MAX_BROWSER_ACCOUNTS),
+    db.prepare("UPDATE sessions SET token_hash = ?, switch_group = ? WHERE token_hash = ? AND changes() = 1")
+      .bind("inactive:" + crypto.randomUUID(), group, current.tokenHash)
+  ]);
+  if (!issued.meta.changes || !parked.meta.changes) sessionConflict();
+  return {token};
+}
+async function selectBrowserAccount(request, env, body, forget, cors) {
+  const current = await requireBrowserSession(request, env, body);
+  const db = env.DB;
+  const username = typeof body.username === "string" ? body.username.trim() : "";
+  if (!username || username.length > 40 || !current.switch_group) sessionConflict();
+  const token = forget ? null : freshSessionToken();
+  const nextHash = forget ? null : await sha256(token);
+  const now = new Date().toISOString();
+  // No lookups by username alone. A candidate must still be in this browser's
+  // group and both sessions must be unexpired when the write takes place.
+  const target = await db.prepare(`SELECT s.token_hash, u.username FROM sessions s
+    JOIN users u ON u.id = s.user_id WHERE s.switch_group = ? AND s.token_hash LIKE 'inactive:%'
+    AND u.username = ? COLLATE NOCASE AND s.expires_at > ? AND s.absolute_expires_at > ?`)
+    .bind(current.switch_group, username, now, now).first();
+  if (!target) sessionConflict();
+  if (forget) {
+    const result = await db.prepare(`DELETE FROM sessions WHERE token_hash = ? AND switch_group = ?
+      AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND switch_group = ?
+        AND expires_at > ? AND absolute_expires_at > ?)`)
+      .bind(target.token_hash, current.switch_group, current.tokenHash, current.switch_group, now, now).run();
+    if (!result.meta.changes) sessionConflict();
+    return response({ok:true, username:current.username}, 200, cors);
+  }
+  // Both updates run under a single SQLite write lock. No usable old cookie
+  // survives the switch, and there is never a new login for an unlinked user.
+  const [parked, selected] = await db.batch([
+    db.prepare(`UPDATE sessions SET token_hash = ? WHERE token_hash = ? AND switch_group = ?
+      AND expires_at > ? AND absolute_expires_at > ?
+      AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND switch_group = ?
+        AND expires_at > ? AND absolute_expires_at > ?)`)
+      .bind("inactive:" + crypto.randomUUID(), current.tokenHash, current.switch_group, now, now,
+        target.token_hash, current.switch_group, now, now),
+    db.prepare("UPDATE sessions SET token_hash = ? WHERE token_hash = ? AND changes() = 1")
+      .bind(nextHash, target.token_hash)
+  ]);
+  if (!parked.meta.changes || !selected.meta.changes) sessionConflict();
+  return response({ok:true, username:target.username}, 200, {...cors, "Set-Cookie":makeSessionCookie(token, request)});
+}
 async function createUserSession(env, userId, username, expectedHash) {
   await ensureUserSchema(env);
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
   const idleExpiresAt = new Date(nowMs + SESSION_IDLE_TIMEOUT_MS).toISOString();
   const absoluteExpiresAt = new Date(nowMs + SESSION_ABSOLUTE_TIMEOUT_MS).toISOString();
-  const token = [...crypto.getRandomValues(new Uint8Array(32))]
-    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+  const token = freshSessionToken();
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ? OR absolute_expires_at <= ?").bind(now, now).run();
   // A concurrent rename, password change or deletion invalidates a pending login.
   const issued = await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, absolute_expires_at)
@@ -256,12 +347,23 @@ async function refreshSessionIdleTimeout(request, env) {
   const tokenHash = await sha256(token);
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
-  const session = await env.DB.prepare("SELECT expires_at, absolute_expires_at FROM sessions WHERE token_hash = ?")
+  const session = await env.DB.prepare("SELECT expires_at, absolute_expires_at, switch_group FROM sessions WHERE token_hash = ?")
     .bind(tokenHash).first();
   if (!session) return;
   const expiresAt = Date.parse(session.expires_at);
   const absoluteExpiresAt = Date.parse(session.absolute_expires_at);
   if (!Number.isFinite(expiresAt) || !Number.isFinite(absoluteExpiresAt) || expiresAt <= nowMs || absoluteExpiresAt <= nowMs) return;
+  if (session.switch_group) {
+    // Share browser activity, but never revive expired logins or extend an
+    // account's own absolute deadline. Background polls are excluded upstream.
+    await env.DB.prepare(`UPDATE sessions SET expires_at = min(?, absolute_expires_at)
+      WHERE switch_group = ? AND expires_at > ? AND absolute_expires_at > ?
+        AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND switch_group = ?
+          AND expires_at > ? AND absolute_expires_at > ?)`)
+      .bind(new Date(nowMs + SESSION_IDLE_TIMEOUT_MS).toISOString(), session.switch_group, now, now,
+        tokenHash, session.switch_group, now, now).run();
+    return;
+  }
   const nextExpiresAt = new Date(Math.min(nowMs + SESSION_IDLE_TIMEOUT_MS, absoluteExpiresAt)).toISOString();
   await env.DB.prepare("UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ? AND absolute_expires_at > ?")
     .bind(nextExpiresAt, tokenHash, now, now).run();
@@ -276,7 +378,7 @@ async function getSessionUser(request, env, includePasswordFields = false) {
     ? "users.id, users.username, users.salt, users.password_hash, users.password_iterations"
     : "users.id, users.username, users.created_at";
   const user = await env.DB.prepare(
-    "SELECT " + userFields + ", sessions.expires_at, sessions.absolute_expires_at " +
+    "SELECT " + userFields + ", sessions.expires_at, sessions.absolute_expires_at, sessions.switch_group " +
     "FROM sessions JOIN users ON users.id = sessions.user_id " +
     "WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND sessions.absolute_expires_at > ?"
   ).bind(tokenHash, now, now).first();
@@ -2431,6 +2533,11 @@ async function ensureUserSchema(env) {
       await env.DB.prepare("ALTER TABLE sessions ADD COLUMN absolute_expires_at TEXT NOT NULL DEFAULT ''").run();
     }
     await env.DB.prepare("UPDATE sessions SET absolute_expires_at = expires_at WHERE absolute_expires_at IS NULL OR absolute_expires_at = ''").run();
+    if (!(sessionColumns.results || []).some(column => column.name === "switch_group")) {
+      try { await env.DB.prepare("ALTER TABLE sessions ADD COLUMN switch_group TEXT").run(); }
+      catch (error) { if (!/duplicate column name/i.test(error.message)) throw error; }
+    }
+    await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS sessions_group_member ON sessions(switch_group, user_id) WHERE switch_group IS NOT NULL").run();
     userSchemaReady = true;
   }
 }
@@ -2749,10 +2856,18 @@ export default {
           }
         });
       }
+      if ((url.pathname === "/api/account/switch" || url.pathname === "/api/account/forget") && request.method === "POST") {
+        return await selectBrowserAccount(request, env, await readJsonBody(request, 2048),
+          url.pathname === "/api/account/forget", cors);
+      }
       if (url.pathname === "/api/logout" && request.method === "POST") {
         const token = readCookie(request, SESSION_COOKIE_NAME);
         if (/^[a-f0-9]{64}$/i.test(token)) {
-          await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+          const hash = await sha256(token);
+          await env.DB.prepare(`DELETE FROM sessions WHERE token_hash IN (
+            SELECT other.token_hash FROM sessions active JOIN sessions other ON other.switch_group = active.switch_group
+            WHERE active.token_hash = ? UNION SELECT ?
+          )`).bind(hash, hash).run();
         }
         return response({ ok: true }, 200, { ...cors, "Set-Cookie": clearSessionCookie() });
       }
@@ -2761,6 +2876,7 @@ export default {
         const anonymous = user ? null : anonymousEditorIdentity(request);
         return response({
           authenticated: Boolean(user),
+          switchAccounts: user?.id ? await browserAccounts(request, env) : [],
           hasAccount: Boolean(user?.hasAccount),
           canManageAdmins: Boolean(user?.canManageAdmins),
           username: user?.username || null,
@@ -3024,6 +3140,16 @@ export default {
         const body = await readJsonBody(request);
         const username = String(body.username || "").trim().slice(0, 40);
         const password = String(body.password || "");
+        const current = body.addAccount === true ? await requireBrowserSession(request, env, body) : null;
+        if (current) {
+          const others = await browserAccounts(request, env);
+          if ([current.username, ...others].some(name => name.toLowerCase() === username.toLowerCase())) {
+            return response({error:"이미 추가한 계정입니다. 프로필 메뉴에서 전환하세요."},409,cors);
+          }
+          if (others.length >= MAX_BROWSER_ACCOUNTS - 1) {
+            return response({error:"이 브라우저에서 최대 8개 계정을 사용할 수 있습니다. 사용하지 않는 계정에서 로그아웃해 주세요."},409,cors);
+          }
+        }
         const key = username.toLocaleLowerCase("ko-KR");
         const user = await env.DB.prepare("SELECT id,username,salt,password_hash,password_iterations FROM users WHERE username = ? COLLATE NOCASE").bind(username).first();
         const storedIterations = user
@@ -3042,7 +3168,8 @@ export default {
             .bind(upgradedSalt, upgradedHash, PASSWORD_HASH_ITERATIONS, user.id, user.password_hash).run();
           user.password_hash = upgradedHash;
         }
-        const session = await createUserSession(env, user.id, user.username, user.password_hash);
+        const session = current ? await addBrowserSession(env, current, user)
+          : await createUserSession(env, user.id, user.username, user.password_hash);
         return response({
           ok: true, username: user.username, idle_timeout_seconds: SESSION_IDLE_TIMEOUT_MS / 1000,
           absolute_timeout_seconds: SESSION_ABSOLUTE_TIMEOUT_MS / 1000

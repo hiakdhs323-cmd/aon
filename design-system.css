@@ -1577,6 +1577,18 @@ html:where(:not([data-reader])),
 }
 #wiki-header #special-menu { display: block; }
 #wiki-header #account-menu { right: 0 !important; left: auto !important; width: min(200px, 100vw - 20px) !important; }
+#wiki-header #account-menu #account-switches {
+  padding-block: 4px; border-bottom: 1px solid var(--nav-line);
+  & > div {
+    margin: 4px 13px 0; font-size: .78rem; line-height: 1.5;
+    color: var(--nav-muted);
+  }
+  & .account-switch[role=menuitem] {
+    min-width: 0; min-height: 42px; padding: 8px 13px; gap: 8px;
+    text-align: start; white-space: normal; overflow-wrap: anywhere;
+  }
+  & .account-switch .aon-ui-icon { color: var(--nav-accent); flex: none; }
+}
 #wiki-header .account-info {
   display: grid; gap: 4px; padding: 8px 16px 12px; border-bottom: 1px solid var(--nav-line);
   margin-bottom: 4px; color: var(--nav-ink); overflow-wrap: anywhere;
@@ -3230,10 +3242,7 @@ html[data-theme] body[data-workspace=member] #member-view {
       border: 0; background: none; color: var(--wiki-ink); cursor: pointer; border-radius: 4px;
       &:focus-visible { outline: 2px solid var(--wiki-accent); outline-offset: -2px; }
     }
-    & #remembered-accounts #account-manual {
-      padding: 0; min-height: 36px; color: var(--wiki-link); font-size: .8125rem;
-      &:hover { text-decoration: underline; }
-    }
+    & .account-recent-title { color: var(--wiki-muted); font-size: .8125rem; margin-bottom: 6px; }
     & .account-recent-list {
       max-height: 138px; overflow-y: auto; border: 1px solid var(--wiki-border); border-radius: 5px;
     }
@@ -3241,10 +3250,12 @@ html[data-theme] body[data-workspace=member] #member-view {
     & #remembered-accounts .account-pick {
       flex: 1; overflow-wrap: anywhere; white-space: normal; justify-content: flex-start;
       & .aon-ui-icon { color: var(--wiki-muted); width: 18px; height: 18px; flex: none; }
-      &[aria-pressed=true], &[aria-pressed=true] .aon-ui-icon { color: var(--wiki-link); font-weight: 700; }
+      &:hover, &:focus-visible { color: var(--wiki-link); }
     }
-    & .account-recent:has([aria-pressed=true]) { background: color-mix(in srgb, var(--wiki-accent) 11%, var(--wiki-panel)); }
-    & #remembered-accounts .account-forget { width: 42px; flex: none; justify-content: center; color: var(--wiki-muted); }
+    & #remembered-accounts .account-forget {
+      flex: none; justify-content: center; color: var(--wiki-muted); font-size: .8125rem; white-space: nowrap;
+      &:hover, &:focus-visible { color: var(--wiki-danger); }
+    }
     & #remembered-accounts .account-recent button:hover { background: color-mix(in srgb, var(--wiki-muted) 12%, transparent); }
     & .member-field label { margin-bottom: 6px; }
     & .member-field input:is([type=text], [type=password]) { height: 42px; font-size: 1rem; }
