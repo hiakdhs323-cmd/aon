@@ -4956,6 +4956,9 @@ function returnFromMember() {
   if (memberReturn.url) history.back();
   else {
     clearMemberView();
+    // With no saved workspace, drop the member hash before returning home.
+    // Otherwise the next account switch navigates back to this same form.
+    if (location.hostname === "aonwiki.kro.kr") history.replaceState(null, "", "/");
     showHome(false);
   }
 }
@@ -4981,6 +4984,83 @@ function restoreMemberContext() {
   $("account-toggle").focus({preventScroll: true});
   updateMobileNavigation();
 }
+// Only a verified login changes the active browser session. The chooser keeps
+// names in the current tab and leaves credentials to the browser's autofill.
+function mountAccountPicker(form, name, password, status) {
+  const current = addText(form, "div", "");
+  current.className = "account-current";
+  const avatar = $("account-avatar");
+  const picture = avatar.cloneNode(true);
+  picture.removeAttribute("id");
+  picture.removeAttribute("hidden");
+  if (avatar instanceof HTMLCanvasElement) picture.getContext("2d").drawImage(avatar, 0, 0);
+  current.append(picture);
+  addText(current, "strong", loggedInName);
+  addText(current, "span", "현재 계정");
+  form.prepend(current);
+  const panel = document.createElement("div");
+  panel.id = "remembered-accounts";
+  current.after(panel);
+  const header = addText(panel, "div", "");
+  header.className = "account-recent-title";
+  addText(header, "span", "최근 계정");
+  const manual = addText(header, "button", "다른 아이디 입력");
+  manual.type = "button";
+  manual.id = "account-manual";
+  const list = addText(panel, "div", "");
+  list.className = "account-recent-list";
+  const selected = account => name.value.trim().toLowerCase() === account.toLowerCase();
+  const update = () => {
+    for (const pick of list.querySelectorAll(".account-pick")) {
+      pick.setAttribute("aria-pressed", String(selected(pick.value)));
+    }
+    status.textContent = "";
+    status.className = "";
+  };
+  name.addEventListener("input", update);
+  function choose(account) {
+    if (form.querySelector("#member-submit:disabled")) return;
+    if (password.type === "text") form.querySelector(".member-secret button").click();
+    password.value = "";
+    name.value = account;
+    name.dispatchEvent(new Event("input", {bubbles:true}));
+    (account ? password : name).focus();
+  }
+  manual.onclick = () => choose("");
+  const seen = new Set([loggedInName.toLowerCase()]);
+  for (const account of accountChoices()) {
+    if (!account || seen.has(account.toLowerCase())) continue;
+    seen.add(account.toLowerCase());
+    const row = addText(list, "div", "");
+    row.className = "account-recent";
+    const pick = addText(row, "button", account);
+    pick.className = "account-pick";
+    pick.prepend(createAonUiIcon("circle-user-round"));
+    pick.value = account;
+    pick.type = "button";
+    pick.onclick = () => choose(account);
+    pick.setAttribute("aria-pressed", String(selected(account)));
+    const forget = addText(row, "button", "");
+    forget.className = "account-forget";
+    forget.type = "button";
+    forget.title = account + " · 이 탭의 최근 목록에서 지우기";
+    forget.setAttribute("aria-label", forget.title);
+    forget.append(createAonUiIcon("x"));
+    forget.onclick = () => {
+      if (form.querySelector("#member-submit:disabled")) return;
+      const remaining = accountChoices().filter(other => other.toLowerCase() !== account.toLowerCase());
+      sessionStorage.setItem(ACCOUNT_NAMES, JSON.stringify(remaining));
+      const adjacent = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      panel.hidden = !list.childElementCount;
+      if (selected(account)) choose("");
+      else (adjacent?.querySelector(".account-pick") || name).focus();
+    };
+  }
+  panel.hidden = !list.childElementCount;
+  return panel;
+}
+
 function memberField(form, id, label, options = {}) {
   const group = document.createElement("div");
   group.className = "member-field";
@@ -5259,32 +5339,15 @@ function openMemberPage(mode, push = true, username = "", message = "") {
   if (mode === "login" || mode === "signup" || mode === "add") {
     const signup = mode === "signup";
     const adding = mode === "add";
-    if (adding) {
-      addText(form, "p", "다른 계정으로 로그인하면 이 브라우저의 계정이 바뀝니다. 이 탭에서 아이디를 다시 선택할 수 있으며 전환할 때마다 비밀번호를 확인합니다.");
-    }
     const name = memberField(form, "auth-username", "아이디", {
       name: "username", autocomplete: "username", value: username, min: signup ? 2 : 0, limit: signup ? 20 : 40,
       help: signup ? "한글, 영문, 숫자, 밑줄(_), 붙임표(-)를 사용해 2~20자로 입력하세요." : ""
     });
     const password = memberField(form, "auth-password", "비밀번호", {
-      type: "password", name: "password", autocomplete: signup ? "new-password" : "current-password", visibilityControl: !signup,
+      type: "password", name: "password", autocomplete: signup ? "new-password" : "current-password", visibilityControl: !signup && !adding,
       min: signup ? 8 : 0, limit: signup ? 200 : 0, help: signup ? "8~200자로 입력하세요." : ""
     });
-    if (adding) {
-      const choices = document.createElement("div");
-      choices.id = "remembered-accounts";
-      for (const other of accountChoices().filter(value => value !== loggedInName)) {
-        const choose = addText(choices, "button", other);
-        choose.type = "button";
-        choose.onclick = () => {
-          name.value = other;
-          name.dispatchEvent(new Event("input"));
-          password.value = "";
-          password.focus();
-        };
-      }
-      form.insertBefore(choices, form.querySelector(".member-field"));
-    }
+    const recent = adding && mountAccountPicker(form, name, password, status);
     const confirm = signup && memberField(form, "auth-confirm", "비밀번호 확인", {
       type: "password", autocomplete: "new-password", min: 8, limit: 200
     });
@@ -5294,6 +5357,8 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       addText(help, "summary", "비밀번호를 잊으셨나요?");
       addText(help, "p", "브라우저의 비밀번호 관리자에서 아온위키에 저장한 비밀번호를 확인해 보세요. 현재 아온위키에서는 이메일로 비밀번호를 재설정할 수 없습니다.");
       form.append(help);
+    }
+    if (mode === "login") {
       const reveal = document.createElement("label");
       reveal.className = "member-reveal";
       const checkbox = document.createElement("input");
@@ -5303,13 +5368,13 @@ function openMemberPage(mode, push = true, username = "", message = "") {
       reveal.append(checkbox, "비밀번호 표시");
       actions.append(reveal);
     }
-    focus = name.value ? password : heading;
-    label = title;
+    focus = name.value ? password : adding && recent.hidden ? name : heading;
+    label = adding ? "로그인 후 전환" : title;
     switchLink(signup ? (loggedInName ? "add" : "login") : "signup");
     save = async () => {
       const username = name.value.trim();
       if (!username) { name.focus(); throw Error("아이디를 입력하세요."); }
-      if (adding && username === loggedInName) {
+      if (adding && username.toLowerCase() === loggedInName.toLowerCase()) {
         name.focus();
         throw Error("이미 로그인한 계정입니다. 다른 아이디를 입력하세요.");
       }
@@ -5394,6 +5459,9 @@ function openMemberPage(mode, push = true, username = "", message = "") {
   setAonIconLabel(submit, ({login: "log-in", add: "user-plus", signup: "user-plus", password: "lock-keyhole"})[mode] || "save", label);
   submit.type = "submit";
   form.append(status, actions);
+  if (mode === "add") {
+    addText(form, "p", "로그인하면 이 브라우저의 다른 탭에서도 계정이 바뀝니다. 최근 아이디는 이 탭에서만 기억합니다.").className = "account-scope";
+  }
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submit.disabled) return;

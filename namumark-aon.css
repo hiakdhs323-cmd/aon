@@ -94,7 +94,11 @@
   & .wiki-list-decimal { list-style-type: decimal; }
 
   & :is(em,.hljs-emphasis) { font-style: italic; }
-  & :is(.wiki-self-link,.hljs-strong) { font-weight: 700; }
+  /* Some installed fonts only have a regular face for Latin characters. */
+  & :is(strong,b,.wiki-self-link,.hljs-strong) {
+    font-weight: 700;
+    font-synthesis: weight;
+  }
   & del { color: #808080; }
   & del:hover, &.disable-strike del, &.disable-bold :is(strong,b) { text-decoration: none; }
   &.disable-strike del { color: inherit; }

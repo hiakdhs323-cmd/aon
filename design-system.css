@@ -3212,6 +3212,47 @@ html[data-theme] body[data-workspace=member] #member-view {
     height: calc(100% - 2px); border: 0; background: none; color: var(--wiki-muted);
     &:hover { color: var(--wiki-ink); }
   }
+  &[data-page=add] {
+    & .account-current {
+      display: flex; align-items: center; gap: 10px; margin: 0 0 16px;
+      padding: 0 0 14px; border-bottom: 1px solid var(--wiki-border);
+    }
+    & .account-current > :first-child { width: 36px; height: 36px; flex: none; border-radius: 5px; }
+    & .account-current strong { font-size: 1rem; min-width: 0; overflow-wrap: anywhere; }
+    & .account-current span { margin-left: auto; color: var(--wiki-muted); font-size: .8125rem; white-space: nowrap; }
+    & #remembered-accounts { margin-bottom: 18px; }
+    & .account-recent-title, & .account-recent {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    & #remembered-accounts button {
+      min-width: 0; min-height: 40px; padding: 0 10px; margin: 0;
+      display: inline-flex; align-items: center; gap: 9px; font: inherit; text-align: start;
+      border: 0; background: none; color: var(--wiki-ink); cursor: pointer; border-radius: 4px;
+      &:focus-visible { outline: 2px solid var(--wiki-accent); outline-offset: -2px; }
+    }
+    & #remembered-accounts #account-manual {
+      padding: 0; min-height: 36px; color: var(--wiki-link); font-size: .8125rem;
+      &:hover { text-decoration: underline; }
+    }
+    & .account-recent-list {
+      max-height: 138px; overflow-y: auto; border: 1px solid var(--wiki-border); border-radius: 5px;
+    }
+    & .account-recent + .account-recent { border-top: 1px solid var(--wiki-border); }
+    & #remembered-accounts .account-pick {
+      flex: 1; overflow-wrap: anywhere; white-space: normal; justify-content: flex-start;
+      & .aon-ui-icon { color: var(--wiki-muted); width: 18px; height: 18px; flex: none; }
+      &[aria-pressed=true], &[aria-pressed=true] .aon-ui-icon { color: var(--wiki-link); font-weight: 700; }
+    }
+    & .account-recent:has([aria-pressed=true]) { background: color-mix(in srgb, var(--wiki-accent) 11%, var(--wiki-panel)); }
+    & #remembered-accounts .account-forget { width: 42px; flex: none; justify-content: center; color: var(--wiki-muted); }
+    & #remembered-accounts .account-recent button:hover { background: color-mix(in srgb, var(--wiki-muted) 12%, transparent); }
+    & .member-field label { margin-bottom: 6px; }
+    & .member-field input:is([type=text], [type=password]) { height: 42px; font-size: 1rem; }
+    & .member-actions { margin-top: 18px; gap: 10px; }
+    & .member-actions :is(.auth-switch, #member-submit) { min-height: 42px; }
+    & .member-actions #member-submit { flex: 1; }
+    & .account-scope { margin: 14px 0 0; font-size: .8125rem; color: var(--wiki-muted); }
+  }
   & .member-password-help { margin: 0; padding: 0; border: 0; background: none; }
   & .member-password-help summary {
     display: inline-block; color: var(--wiki-link); cursor: pointer; list-style: none;
@@ -4171,15 +4212,15 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk] {
     & img { max-width: 100%; }
   }
   & .discussion-post-card.discussion-status-event {
-    --talk-border: light-dark(#808080, #383b40);
-    --talk-head: light-dark(#d5d5d5, #2d2f34);
-    --talk-body: light-dark(#ffcc66, #54411a);
-    & .discussion-post-header, & .discussion-body { color: light-dark(#000, #eee) !important; }
-    & .discussion-post-header :is(.discussion-post-number,.discussion-author) {
-      color: light-dark(#0275d8, #94a7fc) !important;
+    --talk-border: var(--wiki-border);
+    --talk-head: light-dark(#f3f4f6, #2d2f34);
+    --talk-body: var(--wiki-panel);
+    & .discussion-body {
+      color: var(--wiki-text) !important;
+      box-shadow: inset 3px 0 var(--wiki-accent);
     }
-    & .talk-admin { color: #808080; }
-    & .discussion-body strong { color: inherit; font-weight: 700; }
+    & .talk-admin { color: var(--wiki-muted); }
+    & .discussion-body strong { color: inherit; font-weight: 700; font-synthesis: weight; }
   }
   & .talk-hidden details { margin-top: 6px; }
   & .talk-hidden summary { cursor: pointer; color: var(--wiki-link); }
