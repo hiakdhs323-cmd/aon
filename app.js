@@ -5483,10 +5483,11 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     heading.focus({preventScroll: true});
     return;
   } else {
-    addText(form, "h2", "나무마크 렌더링");
+    addText(form, "h2", "Aonix (아오닉스)");
+    addText(form, "p", "지식을 연결하는 위키 엔진");
     const details = document.createElement("dl");
     for (const [term, description] of [
-      ["렌더링 엔진", "나무마크 (서버 렌더링)"], ["서버", "Cloudflare Workers"], ["문서 저장소", "Cloudflare D1"]
+      ["렌더링 엔진", "나무마크 (서버 렌더링)"], ["서버", "Node.js"], ["문서 저장소", "SQLite"]
     ]) {
       addText(details, "dt", term);
       addText(details, "dd", description);
