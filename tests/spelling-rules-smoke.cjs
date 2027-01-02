@@ -103,5 +103,50 @@ const assert = require("node:assert/strict");
   assert.equal(applySpellingChanges(full, inspectSpelling(full).changes), null);
   assert.deepEqual(inspectSpelling("[[맞춤뻡]] {{{몇일}}}"), {changes: [], hasText: false});
   assert.deepEqual(inspectSpelling("올바른 문장입니다."), {changes: [], hasText: true});
+  // The save-time bot and preselected editor suggestions must produce the
+  // same corrected prose in one pass, including combinations of rules.
+  for (const [text, expected] of [
+    ["안되는게 있슴다. 뛰어쓰기 이런것들도 다 잡게", "안 되는 게 있습니다. 띄어쓰기 이런 것들도 다 잡게"],
+    ["안되는게있습니다. 되요? 됬어요.", "안 되는 게 있습니다. 돼요? 됐어요."],
+    ["몇가지 문서 를 검사 합니다.", "몇 가지 문서를 검사합니다."],
+    ["이 문서 를 수정 합니다. 댓글 을 확인 할때마다", "이 문서를 수정합니다. 댓글을 확인할 때마다"],
+    ["몇시간전부터 두번째 파일 을 사용 할수있을것같다.", "몇 시간 전부터 두 번째 파일을 사용할 수 있을 것 같다."],
+    ["몇년전, 3일전에, 15년동안, 2주뒤, 몇명과 몇권", "몇 년 전, 3일 전에, 15년 동안, 2주 뒤, 몇 명과 몇 권"],
+    ["여러가지가 있다. 첫번째와 세번째를 읽을때 마다", "여러 가지가 있다. 첫 번째와 세 번째를 읽을 때마다"],
+    ["열릴수조차없다. 노래할줄알았다.", "열릴 수조차 없다. 노래할 줄 알았다."],
+    ["실행이 안됩니다. 작동이 안됬을때 하면안되는것", "실행이 안 됩니다. 작동이 안 됐을 때 하면 안 되는 것"],
+    ["않되는게 있어요. 입력할수있는거아닌가요?", "안 되는 게 있어요. 입력할 수 있는 거 아닌가요?"],
+    ["이런것도 할수있을거같아요. 해줘야하는거아닌가요?", "이런 것도 할 수 있을 거 같아요. 해줘야 하는 거 아닌가요?"],
+    ["교정중인 글은 다음과같다. 논의중입니다.", "교정 중인 글은 다음과 같다. 논의 중입니다."],
+    ["확인하지않음. 작동하지않는다. 보고싶은게있다.", "확인하지 않음. 작동하지 않는다. 보고 싶은 게 있다."],
+    ["문서 에서 무엇을 하는 지 모릅니다.", "문서에서 무엇을 하는지 모릅니다."],
+    ["바꿀수밖엔없다. 고칠때마다 알릴수도있다.", "바꿀 수밖엔 없다. 고칠 때마다 알릴 수도 있다."],
+    ["  * 몇가지\t작업중  \r\n||<width=40%>몇시간뒤||아무도없다||", "  * 몇 가지\t작업 중  \r\n||<width=40%>몇 시간 뒤||아무도 없다||"],
+    ["😊 [[몇가지|다음과같다]] ‘몇가지’ 역활.PNG 역활.jpg는 몇가지.", "😊 [[몇가지|다음과같다]] ‘몇가지’ 역활.PNG 역활.jpg는 몇 가지."],
+    ["한번더 몇가지 안되요. [[파일:몇가지.jpg]]", "한번더 몇 가지 안 돼요. [[파일:몇가지.jpg]]"]
+  ]) {
+    const automatic = inspectSpelling(text).changes.filter(x => !x.review);
+    const corrected = correctSpelling(text);
+    assert.equal(corrected?.content, expected, text);
+    assert.equal(corrected.count, automatic.length, text);
+    assert.equal(applySpellingChanges(text, automatic).content, expected, text);
+    assert.equal(correctSpelling(expected), null, expected);
+  }
+  for (const text of [
+    "한게임에서 진행한 게임. 타겟, 돼지만, 깨끗이, 작업장, 물때, 초콜릿.",
+    "원래 일이 안되다. 일이 잘 안된다. 사람 참 안됐다.",
+    "한 가지, 첫 번째, 몇 년 전부터, 3시간 뒤, 2027년 1월 2일.",
+    "이렇게 할게요. 할수록. 마을에서 만날 때마다. 보고 싶어요.",
+    "아온위키:대문, 서울특별시, 한국철도공사, 설레임, 수도권 전철, 먹을거리",
+    "며칠 전과 몇 년 전, 한 달 동안, 3일간, 수정 중입니다.",
+    "할수있다.png 역활.JPG 몇가지.pdf 몇일.WEBP example.com/몇가지",
+    "||[[파일:몇가지.PNG|width=100]]||[include(틀:몇가지,값=몇가지)]||",
+    "== 몇가지 ==\n> 안되는게 있슴다.\n## 몇가지\n{{{#!syntax js\n몇가지\n}}}"
+  ]) assert.equal(correctSpelling(text), null, text);
+  const changedOnly = "몇가지\n몇시간전\n이런것도";
+  assert.deepEqual(correctSpelling(changedOnly, "몇가지\n이런것도"), {
+    content: "몇가지\n몇 시간 전\n이런것도", count:1
+  });
+  assert.equal(inspectSpelling("안되는데").changes[0].review, true);
   console.log("Korean spelling, spacing, protected examples, size limit and changed lines passed.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

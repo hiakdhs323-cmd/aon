@@ -1,3 +1,4 @@
+import { createWikiCompletion } from "./src/wiki-completion.js";
 import { mountProfile, updateAvatar } from "./src/profile.js";
 import { assetNotices } from "./src/asset-notices.js";
 import nbsLicense from "./src/nbs-license.txt";
@@ -302,6 +303,7 @@ async function refreshIdentity(fallbackUser){
   } else if (!loggedInName) loggedInName=sessionStorage.getItem(NAME_SETTING)||"";
  }
  if (previousUser !== loggedInName || previousRole !== currentRole) {
+  wikiCompletion.reset();
   invalidateNamuDatabaseCache();
   if(identityResolved) {
    currentCanEdit = null;
@@ -6095,6 +6097,7 @@ editorTabs.forEach((tab, i) => tab.addEventListener("keydown", event => {
   editorTabs[next].click();
 }));
 function setEditorMode(mode, { render = true } = {}) {
+  wikiCompletion.close();
   const nextMode = ["write", "raw", "preview", "compare"].includes(mode) ? mode : "write";
   const codePane = $("editor-code-pane");
   const previewPane = $("editor-preview-pane");
@@ -6182,6 +6185,19 @@ $("editor-tab-preview").onclick = () => setEditorMode("preview");
 $("editor-tab-compare").onclick = () => setEditorMode("compare");
 $("editor-preview-refresh").onclick = () => renderEditorPreview();
 const sourceInput = $("editor-content");
+const wikiCompletion = createWikiCompletion({
+  api, icon:createAonUiIcon, bracket:handleNamuSquareBracketKeydown,
+  identity:()=>JSON.stringify([loggedInName,currentRole]),
+  literal:(value,lineStart,before)=>{
+    if (editorInLiteral(before)) return true;
+    if (!lineStart) return false;
+    const lines=value.slice(0,lineStart-1).split("\n");
+    return editorInsideCode(lines,lines.length);
+  }
+});
+wikiCompletion.bind(sourceInput,$("editor-highlight-code"),
+  ()=>$("editor-workspace").dataset.mode==="write"&&!$("editor-view").hidden&&!editorSavePending);
+
 let composingSource = false;
 sourceInput.addEventListener("compositionstart", () => {
   composingSource = true;
@@ -6189,6 +6205,7 @@ sourceInput.addEventListener("compositionstart", () => {
 });
 sourceInput.addEventListener("keydown", event => {
   const field = event.currentTarget;
+  if (event.defaultPrevented) return;
   if (event.isComposing || event.keyCode === 229 || composingSource) return;
   if ($("editor-workspace").dataset.mode === "write" && handleNamuSquareBracketKeydown(field,event)) return;
   if (event.key === "Escape") {
@@ -6209,6 +6226,7 @@ sourceInput.addEventListener("keydown", event => {
     } else if (key === "b" || key === "i" || key === "k") {
       event.preventDefault();
       insertEditorMarkup(key === "b" ? "bold" : key === "i" ? "italic" : "link");
+      if (key === "k") wikiCompletion.refresh(field);
     }
   }
 });
@@ -6476,12 +6494,9 @@ const NAMU_HIGHLIGHT_COLOR_NAMES = new Set((
 function highlightNamuColorValue(value,interactivePicker=true) {
  const raw=String(value??""),lower=raw.toLowerCase();
  const validHex=/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw);
- const validFunction=/^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(\s*[\d.%\s,+\/-]+\)$/i.test(raw);
+ const validFunction=/^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\([\d.%\s,+\/-]+\)$/i.test(raw);
  if(!validHex&&!validFunction&&!NAMU_HIGHLIGHT_COLOR_NAMES.has(lower))return escapeHighlightText(raw);
  const pickerMatch=interactivePicker?raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i):null;
- const pickerValue=pickerMatch&&pickerMatch[1].length===3
-  ?"#"+pickerMatch[1].split("").map(char=>char+char).join("").toLowerCase()
-  :pickerMatch?raw.toLowerCase():"";
  return '<span class="mk-color-value'+(pickerMatch?' mk-color-value-has-picker':'')+'"'+(pickerMatch?' data-source-color="'+escapeHighlightText(raw)+'"':'')+' style="--mk-color-preview:'+escapeHighlightText(lower)+'" title="색상 미리보기: '+escapeHighlightText(raw)+'">'+escapeHighlightText(raw)+'</span>';
 }
 
@@ -6512,11 +6527,11 @@ function highlightNamuPlainText(value,cssMode=false,interactivePicker=true) {
  const text=String(value??"");
  const alternatives=[
   '#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\\b',
-  '(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\\(\\s*[\\d.%\\s,+/-]+\\)',
+  '(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\\([\\d.%\\s,+/-]+\\)',
   '(?:color|background|background-color|border|border-color|border-top-color|border-bottom-color|outline-color|text-decoration-color|fill|stroke|opacity|font-size|line-height|margin|padding|width|height|display|position|text-align|vertical-align|border-radius|box-shadow|transform|transition)(?=\\s*:)',
-  '-?\\d+(?:\\.\\d+)?(?:px|rem|em|vh|vw|vmin|vmax|%|deg|ms|s)\\b',
+  '(?<![\\d.])-?\\d+(?:\\.\\d+)?(?:px|rem|em|vh|vw|vmin|vmax|%|deg|ms|s)\\b',
   '!important',
-  '(?:linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|var|calc|min|max|clamp|url)\\([^)]*\\)'
+  '(?:linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|var|calc|min|max|clamp|url)\\([^()]*\\)'
  ];
  if(cssMode){
   const names=[...NAMU_HIGHLIGHT_COLOR_NAMES].sort((a,b)=>b.length-a.length);
@@ -6548,7 +6563,7 @@ function highlightNamuPlainText(value,cssMode=false,interactivePicker=true) {
 }
 
 function highlightNamuCssFragment(value) {
- const text=String(value||""),propertyPattern=/(-{0,2}[a-z_][a-z0-9_-]*)(\s*:\s*)/gi;
+ const text=String(value||""),propertyPattern=/(?<![\w-])(-{0,2}[a-z_][a-z0-9_-]*)(\s*:\s*)/gi;
  let output="",last=0,match;
  while((match=propertyPattern.exec(text))){
   output+=highlightNamuPlainText(text.slice(last,match.index),true);
@@ -6595,118 +6610,215 @@ function highlightNamuTagToken(token,syntax) {
    highlightNamuAttributeText(match[2])+syntax(">");
 }
 
-function highlightNamuInline(line) {
- const syntax=highlightNamuSyntaxToken;
- const content=value=>'<span class="mk-content">'+highlightNamuPlainText(value)+'</span>';
- // A lone opening marker also ends with itself. Only paint a separate closing marker.
- const hasCloser=(token,marker)=>token.length>=2*marker.length&&token.endsWith(marker);
- // Tokens accept unfinished input too, so syntax is coloured while the author is typing.
- const tokenPattern=/(\[include\([^\]\n]*?(?:\)\]?|$)|\[\[(?:분류|category):[^\]\n]*(?:\]\]|$)|\[\[(?:파일|file):[^\]\n]*(?:\]\]|$)|\[\[[^\]\n]*(?:\]\]|$)|\[\*[^\]\n]*(?:\]|$)|\[\^[^\]\n]*(?:\]|$)|\[https?:\/\/[^\]\n]*(?:\]|$)|\[(?:youtube|nicovideo|navertv|kakaotv|vimeo|instagram|twitter|tiktok|facebook|ruby|age|dday|math)\([^\]\n]*?(?:\)\]?|$)|\[anchor\([^\]\n]*?(?:\)\]?|$)|\[(?:목차|각주|br|date|datetime|time|clearfix|pagecount|toc)(?:\([^\]\n]*?\)?)?\]?|\{\{\{#![^\n]*|\{\{\{(?:\+|-)[1-6][^\n]*?(?:\}\}\}|$)|\{\{\{#[^\n]*?(?:\}\}\}|$)|\{\{\{[^\n]*?(?:\}\}\}|$)|<(?:\/?[a-z][a-z0-9_-]*(?:=[^>\n]*|\s+[^>\n]*)?|[():]|(?:\^|v)?\|[0-9]+|-?[0-9]+)>|'''[^'\n]*(?:'''|$)|''[^'\n]*(?:''|$)|__.*?(?:__|$)|~~.*?(?:~~|$)|--.*?(?:--|$)|\^\^.*?(?:\^\^|$)|,,.*?(?:,,|$)|\x60[^\x60\n]*(?:\x60|$)|\[\/?(?:table|tr|th|td)(?:\([^\]\n]*\)|=\d+)?\]|\|\||https?:\/\/[^\s<>\]]+|#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b|(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(\s*[\d.%\s,+\/-]+\))/gi;
- const text=String(line);
- let output="",last=0,match;
- while((match=tokenPattern.exec(text))){
-  output+=highlightNamuPlainText(text.slice(last,match.index));
-  const token=match[0];
-  if(token.startsWith("'''")){
-   const closed=hasCloser(token,"'''");
-   output+=syntax("'''")+'<strong class="mk-bold-text">'+content(token.slice(3,closed?-3:undefined))+'</strong>'+(closed?syntax("'''"):"");
-  }else if(token.startsWith("''")){
-   const closed=hasCloser(token,"''");
-   output+=syntax("''")+'<em class="mk-italic-text">'+content(token.slice(2,closed?-2:undefined))+'</em>'+(closed?syntax("''"):"");
-  }else if(token.startsWith("__")){
-   const closed=hasCloser(token,"__");
-   output+=syntax("__")+'<span class="mk-underline-text">'+content(token.slice(2,closed?-2:undefined))+'</span>'+(closed?syntax("__"):"");
-  }else if(token.startsWith("~~")||token.startsWith("--")){
-   const marker=token.startsWith("~~")?"~~":"--",closed=hasCloser(token,marker);
-   output+=syntax(marker)+'<del class="mk-strike-text">'+content(token.slice(2,closed?-2:undefined))+'</del>'+(closed?syntax(marker):"");
-  }else if(token.startsWith("^^")){
-   const closed=hasCloser(token,"^^");
-   output+=syntax("^^")+'<sup class="mk-script-text">'+content(token.slice(2,closed?-2:undefined))+'</sup>'+(closed?syntax("^^"):"");
-  }else if(token.startsWith(",,")){
-   const closed=hasCloser(token,",,");
-   output+=syntax(",,")+'<sub class="mk-script-text">'+content(token.slice(2,closed?-2:undefined))+'</sub>'+(closed?syntax(",,"):"");
-  }else if(token.startsWith("[[")&&/^\[\[(?:분류|category):/i.test(token)){
-   const closed=token.endsWith("]]"),inner=token.slice(2,closed?-2:undefined),colon=inner.indexOf(":");
-   output+=syntax("[[")+'<span class="mk-category-label">'+escapeHighlightText(inner.slice(0,colon+1))+'</span>'+highlightNamuPlainText(inner.slice(colon+1))+(closed?syntax("]]"):"");
-  }else if(token.startsWith("[[")&&/^\[\[(?:파일|file):/i.test(token)){
-   const closed=token.endsWith("]]"),inner=token.slice(2,closed?-2:undefined),colon=inner.indexOf(":"),pipe=inner.indexOf("|",colon+1);
-   output+=syntax("[[")+'<span class="mk-file-label">'+escapeHighlightText(inner.slice(0,colon+1))+'</span>'+
-    highlightNamuPlainText(pipe>=0?inner.slice(colon+1,pipe):inner.slice(colon+1))+
-    (pipe>=0?syntax("|")+highlightNamuAttributeText(inner.slice(pipe+1)):"")+(closed?syntax("]]"):"");
-  }else if(token.startsWith("[[")){
-   const closed=token.endsWith("]]"),inner=token.slice(2,closed?-2:undefined);
-   if(/^(?:각주|목차)$/i.test(inner)){
-    output+=syntax("[[")+'<span class="mk-magic">'+escapeHighlightText(inner)+'</span>'+(closed?syntax("]]"):"");
-   }else{
-    const separator=inner.indexOf("|"),target=separator>=0?inner.slice(0,separator):inner,hash=target.indexOf("#");
-    output+=syntax("[[")+'<span class="mk-link-target">'+escapeHighlightText(hash>=0?target.slice(0,hash):target)+'</span>'+
-     (hash>=0?syntax("#")+'<span class="mk-anchor-target">'+escapeHighlightText(target.slice(hash+1))+'</span>':"")+
-     (separator>=0?syntax("|")+highlightNamuInline(inner.slice(separator+1)):"")+(closed?syntax("]]"):"");
-   }
-  }else if(token.startsWith("[*")||token.startsWith("[^")){
-   output+='<span class="mk-footnote-token">'+escapeHighlightText(token)+'</span>';
-  }else if(/^\[https?:\/\//i.test(token)){
-   const closed=token.endsWith("]"),inner=token.slice(1,closed?-1:undefined),separator=inner.search(/[|\s]/);
-   const url=separator>=0?inner.slice(0,separator):inner;
-   output+=syntax("[")+'<span class="mk-external-url">'+escapeHighlightText(url)+'</span>'+
-    (separator>=0?syntax(inner[separator])+content(inner.slice(separator+1)):"")+(closed?syntax("]"):"");
-  }else if(/^https?:\/\//i.test(token)){
-   output+='<span class="mk-external-url">'+escapeHighlightText(token)+'</span>';
-  }else if(/^\[include\(/i.test(token)){
-   const hasSquare=token.endsWith(")]"),hasParen=hasSquare||token.endsWith(")");
-   const inner=token.slice(9,hasSquare?-2:hasParen?-1:undefined),comma=inner.indexOf(",");
-   output+=syntax(token.slice(0,9))+'<span class="mk-include-target">'+escapeHighlightText(comma>=0?inner.slice(0,comma):inner)+'</span>'+
-    (comma>=0?syntax(",")+highlightNamuAttributeText(inner.slice(comma+1)):"")+(hasParen?syntax(")"):"")+(hasSquare?syntax("]"):"");
-  }else if(/^\[anchor\(/i.test(token)){
-   const hasSquare=token.endsWith(")]"),hasParen=hasSquare||token.endsWith(")");
-   output+=syntax(token.slice(0,8))+'<span class="mk-anchor-target">'+highlightNamuInline(token.slice(8,hasSquare?-2:hasParen?-1:undefined))+'</span>'+
-    (hasParen?syntax(")"):"")+(hasSquare?syntax("]"):"");
-  }else if(/^\[(?:목차|각주|br|date|datetime|time|clearfix|pagecount|toc)/i.test(token)){
-   const closed=token.endsWith("]"),inner=token.slice(1,closed?-1:undefined),open=inner.indexOf("(");
-   const hasParen=inner.endsWith(")");
-   output+=syntax("[")+'<span class="mk-magic">'+escapeHighlightText(open>=0?inner.slice(0,open):inner)+'</span>'+
-    (open>=0?syntax("(")+highlightNamuInline(inner.slice(open+1,hasParen?-1:undefined))+(hasParen?syntax(")"):""):"")+(closed?syntax("]"):"");
-  }else if(/^\[(?:youtube|nicovideo|navertv|kakaotv|vimeo|instagram|twitter|tiktok|facebook|ruby|age|dday|math)\(/i.test(token)){
-   const hasSquare=token.endsWith(")]"),hasParen=hasSquare||token.endsWith(")"),open=token.indexOf("(");
-   output+=syntax("[")+'<span class="mk-directive">'+escapeHighlightText(token.slice(1,open))+'</span>'+syntax("(")+
-    highlightNamuAttributeText(token.slice(open+1,hasSquare?-2:hasParen?-1:undefined))+(hasParen?syntax(")"):"")+(hasSquare?syntax("]"):"");
-  }else if(token.startsWith("<")){
-   output+=highlightNamuTagToken(token,syntax);
-  }else if(/^https?:\/\//i.test(token)){
-   output+='<span class="mk-external-url">'+escapeHighlightText(token)+'</span>';
-  }else if(/^\{\{\{#!/i.test(token)){
-   const macro=token.match(/^(\{\{\{#!)([a-z0-9_-]+)([\s\S]*)$/i);
-   if(macro)output+=syntax(macro[1])+'<span class="mk-macro-name">'+escapeHighlightText(macro[2])+'</span>'+highlightNamuAttributeText(macro[3]);
-   else output+=syntax(token);
-  }else if(/^\{\{\{[+-][1-6]/.test(token)){
-   const macro=token.match(/^(\{\{\{)([+-][1-6])(\s*)([\s\S]*)$/);
-   if(macro){
-    const closed=macro[4].endsWith("}}}");
-    output+=syntax(macro[1])+'<span class="mk-size-value">'+escapeHighlightText(macro[2])+'</span>'+escapeHighlightText(macro[3])+content(macro[4].slice(0,closed?-3:undefined))+(closed?syntax("}}}"):"");
-   }else output+=syntax(token);
-  }else if(/^\{\{\{#/.test(token)){
-   const macro=token.match(/^(\{\{\{)(#[^,\s}]+)(?:,([^,\s}]+))?(\s+)([\s\S]*)$/);
-   const closed=token.endsWith("}}}");
-   if(macro){
-    output+=syntax(macro[1])+highlightNamuColorValue(macro[2])+(macro[3]?syntax(",")+highlightNamuColorValue(macro[3]):"")+syntax(macro[4])+content(macro[5].slice(0,closed?-3:undefined));
-   }else output+=syntax("{{{")+highlightNamuPlainText(token.slice(3,closed?-3:undefined),true,false);
-   if(closed)output+=syntax("}}}");
-  }else if(token.startsWith("{{{")){
-   const closed=token.endsWith("}}}");
-   output+=syntax("{{{")+'<span class="mk-inline-code">'+highlightNamuPlainText(token.slice(3,closed?-3:undefined),true,false)+'</span>'+(closed?syntax("}}}"):"");
-  }else if(token==="||"){
-   output+='<span class="mk-table-delimiter">'+syntax(token)+'</span>';
-  }else if(token.startsWith("[/")||/^\[(?:table|tr|th|td)/i.test(token)){
-   output+='<span class="mk-table-option">'+syntax(token)+'</span>';
-  }else if(token.startsWith("#")||/^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(/i.test(token)){
-   output+=highlightNamuColorValue(token);
-  }else{
-   output+=highlightNamuPlainText(token);
+// Scan each source run once. A parent remains open while its children are
+// painted. Only generated tags are balanced at a line break, never user text.
+const editorFormats = new Map([
+  ["'''", "mk-bold-text"], ["''", "mk-italic-text"], ["__", "mk-underline-text"],
+  ["~~", "mk-strike-text"], ["--", "mk-strike-text"], ["^^", "mk-script-text"], [",,", "mk-script-text"]
+]);
+const editorFormatTag = { "mk-bold-text":"strong", "mk-italic-text":"em", "mk-strike-text":"del" };
+const editorLiteralDirectives = new Set(["syntax", "html", "style", "latex"]);
+function editorInlineLiteralEnd(text, offset, closer) {
+  let end = text.indexOf(closer, offset);
+  while (end >= 0) {
+    let slash = end;
+    while (slash > offset && text[slash-1] === "\\") slash--;
+    if ((end - slash) % 2 === 0) break;
+    end = text.indexOf(closer, end + 1);
   }
-  last=tokenPattern.lastIndex;
- }
- output+=highlightNamuPlainText(text.slice(last));
- return output;
+  return end;
+}
+function editorInLiteral(prefix) {
+  const tokens = /\\[\s\S]|\x60|\{\{\{(?:#!([\w-]+)|#[^{}\s,]+|[+-][1-6])?/g;
+  let part;
+  while ((part = tokens.exec(prefix))) {
+    if (part[0][0] === "\\") continue;
+    const code = part[1] && editorLiteralDirectives.has(part[1].toLowerCase());
+    if (part[0] !== "{{{" && !code && part[0] !== "\x60") continue;
+    const closer = part[0] === "\x60" ? "\x60" : "}}}";
+    const end = editorInlineLiteralEnd(prefix, tokens.lastIndex, closer);
+    if (end < 0) return true;
+    tokens.lastIndex = end + closer.length;
+  }
+  return false;
+}
+
+function highlightNamuInline(line) {
+  const text = String(line);
+  const syntax = highlightNamuSyntaxToken;
+  const span = (name, value) => '<span class="' + name + '">' + escapeHighlightText(value) + '</span>';
+  const frames = [];
+  const top = () => frames[frames.length - 1];
+  let output = "", cursor = 0;
+  function flush(end) {
+    if (end <= cursor) return;
+    const value = text.slice(cursor, end);
+    const mode = top()?.mode;
+    output += mode === "attr" ? highlightNamuAttributeText(value) :
+      mode === "target" || mode === "anchor" || mode === "include" ? escapeHighlightText(value) :
+      highlightNamuPlainText(value);
+  }
+  function push(end, mode, css) {
+    const tag = end === "^^" ? "sup" : end === ",," ? "sub" : editorFormatTag[css] || "span";
+    frames.push({end, mode, css, tag});
+    if (css) output += '<' + tag + ' class="' + css + '">';
+    if (mode === "format") output += '<span class="mk-content">';
+  }
+  function pop() {
+    const frame = frames.pop();
+    if (frame.mode === "format") output += "</span>";
+    if (frame.css) output += "</" + frame.tag + ">";
+  }
+  function changePart(marker, mode, css) {
+    const end = top().end;
+    pop();
+    output += syntax(marker);
+    push(end, mode, css);
+  }
+  // A delimiter belongs to the nearest surrounding link, note or macro.
+  // A half-typed emphasis inside it must not swallow its closing marker.
+  function container() {
+    let i = frames.length - 1;
+    while (i >= 0 && frames[i].mode === "format") i--;
+    return i;
+  }
+  function format(marker) {
+    let index = frames.length - 1;
+    while (index >= 0 && frames[index].mode === "format" && frames[index].end !== marker) index--;
+    if (index < 0 || frames[index].end !== marker) {
+      output += syntax(marker);
+      push(marker, "format", editorFormats.get(marker));
+      return;
+    }
+    // Crossing emphasis ranges are siblings after the first range ends.
+    const resume = frames.slice(index + 1);
+    while (frames.length > index) pop();
+    output += syntax(marker);
+    for (const frame of resume) push(frame.end, frame.mode, frame.css);
+  }
+  const tokens = /\\[\s\S]|\x60|\{\{\{(?:#![\w-]+|#[^,{}\s]+(?:,[^,{}\s]+)?|[+-][1-6])?|\}\}\}|\[\[(?:(?:분류|category|파일|file):)?|\[[*^]|\[https?:\/\/[^\s|\]]*|\[(?:include|anchor|youtube|nicovideo|navertv|kakaotv|vimeo|instagram|twitter|tiktok|facebook|ruby|age|dday|math|pagecount)\(|\[(?:목차|각주|br|datetime|date|time|clearfix|pagecount|toc)\]?|\[\/?(?:table|tr|th|td)(?:\([^\]\n]*\)|=\d+)?\]|<(?:\/?[a-z][a-z0-9_-]*(?:=[^<>\n]*|\s[^<>\n]*)?|[():]|(?:\^|v)?\|[0-9]+|-?[0-9]+)>|'{2,5}|__|~~|--|\^\^|,,|\]\]|\|\||https?:\/\/[^\s<>\]}'|]+|[\]|#,]|\)(?=\]|$)/gi;
+  let match, count = 0;
+  while ((match = tokens.exec(text))) {
+    // Bound the DOM generated by pathological input while keeping its text.
+    if (++count > 4096 || frames.length > 64) {
+      output += escapeHighlightText(text.slice(cursor));
+      cursor = text.length;
+      break;
+    }
+    let token = match[0];
+    const pos = match.index;
+    const frame = top();
+    if (token[0] === "\\" || (token === "--" && frame?.mode === "attr")) continue;
+    if (token === "]" || token === "]]" || token === "}}}" || token === ")") {
+      const index = container(), parent = frames[index];
+      if (token === "]]" && parent?.end === "]") {
+        token = "]";
+        tokens.lastIndex--;
+      }
+      if (token === ")" && parent?.end === "]" && parent.mode !== "note" && parent.mode !== "label") {
+        flush(pos);
+        output += syntax(token);
+      } else if (parent?.end === token) {
+        flush(pos);
+        while (frames.length > index + 1) pop();
+        if (parent.mode === "note") output += escapeHighlightText(token);
+        pop();
+        if (parent.mode !== "note") output += syntax(token);
+      } else continue;
+    } else if (token === "#" && frame?.mode === "target") {
+      flush(pos);
+      changePart(token, "anchor", "mk-anchor-target");
+    } else if (token === "," && frame?.mode === "include") {
+      flush(pos);
+      changePart(token, "attr", "");
+    } else if (token[0] === "|" && frame?.end === "]]" && frame.mode !== "label") {
+      if (token === "||") tokens.lastIndex--;
+      flush(pos);
+      changePart("|", frame.mode === "file" ? "attr" : "label", "");
+    } else if (frame && ["target", "anchor", "include", "file"].includes(frame.mode)) {
+      continue;
+    } else if (token === "#" || token === "," || token === "|") {
+      continue;
+    } else if (editorFormats.has(token) || token.startsWith("''")) {
+      flush(pos);
+      if (token.length === 5) {
+        const first = frame?.end === "''" ? "''" : "'''";
+        format(first);
+        format(token.slice(first.length));
+      } else if (token.length === 4) {
+        format("''");
+        format("''");
+      } else format(token);
+    } else if (token.startsWith("[[")) {
+      flush(pos);
+      output += syntax("[[");
+      const label = token.slice(2);
+      if (label) {
+        const file = /^(파일|file):/i.test(label);
+        output += span(file ? "mk-file-label" : "mk-category-label", label);
+        push("]]", file ? "file" : "target", file ? "mk-file-name" : "mk-category-name");
+      } else {
+        const external = /^https?:\/\//i.test(text.slice(tokens.lastIndex, tokens.lastIndex + 8));
+        push("]]", "target", external ? "mk-external-url" : "mk-link-target");
+      }
+    } else if (token === "[*" || token === "[^") {
+      flush(pos);
+      push("]", "note", "mk-footnote-token");
+      output += syntax(token);
+    } else if (/^\[https?:/i.test(token)) {
+      flush(pos);
+      output += syntax("[") + span("mk-external-url", token.slice(1));
+      push("]", "label", "");
+    } else if (token[0] === "[" && token.endsWith("(")) {
+      flush(pos);
+      const name = token.slice(1, -1).toLowerCase();
+      if (name === "include" || name === "anchor") {
+        output += syntax(token);
+        push("]", name, "mk-" + name + "-target");
+      } else {
+        output += syntax("[") + span("mk-directive", token.slice(1, -1)) + syntax("(");
+        push("]", "attr", "");
+      }
+    } else if (token.startsWith("{{{") || token === "\x60") {
+      flush(pos);
+      const directive = token.startsWith("{{{#!") ? token.slice(5) : "";
+      if (directive) output += syntax("{{{#!") + span("mk-macro-name", directive);
+      else output += syntax(token.slice(0,3));
+      if (token === "{{{" || token === "\x60" || editorLiteralDirectives.has(directive.toLowerCase())) {
+        const close = token === "\x60" ? token : "}}}";
+        const end = editorInlineLiteralEnd(text, tokens.lastIndex, close);
+        output += span("mk-inline-code", text.slice(tokens.lastIndex, end < 0 ? undefined : end));
+        if (end >= 0) output += syntax(close);
+        tokens.lastIndex = end < 0 ? text.length : end + close.length;
+      } else if (directive) {
+        push("}}}", "attr", "");
+      } else {
+        if (token[3] === "#") {
+          output += token.slice(3).split(",").map(color => {
+            if (color.startsWith("#") && NAMU_HIGHLIGHT_COLOR_NAMES.has(color.slice(1).toLowerCase())) {
+              return syntax("#") + highlightNamuColorValue(color.slice(1));
+            }
+            return highlightNamuColorValue(color);
+          }).join(syntax(","));
+        }
+        else output += span("mk-size-value", token.slice(3));
+        push("}}}", "content", "mk-content");
+      }
+    } else {
+      flush(pos);
+      if (token[0] === "<") output += highlightNamuTagToken(token, syntax);
+      else if (token === "||") output += '<span class="mk-table-delimiter">' + syntax(token) + '</span>';
+      else if (/^\[\/?(?:table|tr|th|td)/i.test(token)) output += '<span class="mk-table-option">' + syntax(token) + '</span>';
+      else if (token[0] === "[") {
+        const closed = token.endsWith("]");
+        output += syntax("[") + span("mk-magic", token.slice(1, closed ? -1 : undefined)) + (closed ? syntax("]") : "");
+      } else output += span("mk-external-url", token);
+    }
+    cursor = tokens.lastIndex;
+  }
+  flush(text.length);
+  while (frames.length) pop();
+  return output;
 }
 function highlightNamuLine(line,insideCode) {
  const text=String(line||"");
@@ -6749,10 +6861,18 @@ function findNamuColorSourceOffset(source,color,fromIndex=0) {
 // Only a fence changes how subsequent lines are parsed.
 function editorFence(line) {
   const opening = line.match(/^\s*\{\{\{#!([a-z0-9_-]+)/i);
-  if (opening) return ["syntax", "html", "style", "latex"].includes(opening[1].toLowerCase());
+  if (opening && editorLiteralDirectives.has(opening[1].toLowerCase()) && !line.includes("}}}")) return true;
   if (/^\s*\{\{\{\s*$/.test(line)) return true;
   if (/^\s*\}\}\}\s*$/.test(line)) return false;
   return null;
+}
+
+function editorInsideCode(lines, boundary) {
+  for (let i = boundary - 1; i >= 0; i--) {
+    const state = editorFence(lines[i]);
+    if (state !== null) return state;
+  }
+  return false;
 }
 
 function renderEditorHighlightLines(value, start=0, end, insideCode=false) {
@@ -6784,18 +6904,10 @@ function patchEditorLines(code, previous, value) {
   while (oldEnd > start && end > start && before[oldEnd-1] === after[end-1]) {
     oldEnd--; end--;
   }
-  // The closest preceding fence defines the input state for each slice.
-  function stateAt(lines, boundary) {
-    for (let i = boundary - 1; i >= 0; i--) {
-      const state = editorFence(lines[i]);
-      if (state !== null) return state;
-    }
-    return false;
-  }
-  if (stateAt(before, oldEnd) !== stateAt(after, end)) {
+  if (editorInsideCode(before, oldEnd) !== editorInsideCode(after, end)) {
     while (end < after.length && editorFence(after[end]) === null) { end++; oldEnd++; }
   }
-  const html = renderEditorHighlightLines(after, start, end, stateAt(after, start));
+  const html = renderEditorHighlightLines(after, start, end, editorInsideCode(after, start));
   const range = document.createRange();
   range.setStart(code, start);
   range.setEnd(code, oldEnd);
@@ -6807,33 +6919,43 @@ function patchEditorLines(code, previous, value) {
   }
 }
 
-function handleNamuSquareBracketKeydown(field,event) {
- if(!field||event.isComposing||event.ctrlKey||event.metaKey||event.altKey)return false;
+function handleNamuSquareBracketKeydown(field,event,key=event.key) {
+ if(!field||field.disabled||field.readOnly||event.defaultPrevented||event.isComposing||event.ctrlKey||event.metaKey||event.altKey)return false;
+ if(!["[","[[","]","{","}","Backspace"].includes(key))return false;
  const start=field.selectionStart??0,end=field.selectionEnd??start;
- const value=String(field.value||"");
- if(event.key==="["){
+ const value=field.value;
+ const pair=key==="["||key==="[[", curly=key==="{"&&start===end&&value.slice(start-2,start)==="{{";
+ if(pair||curly){
+  if((value.slice(0,start-(curly?2:0)).match(/\\+$/)?.[0].length||0)%2)return false;
+  const selected=value.slice(start,end);
+  if(field.maxLength>=0&&value.length+(pair?key.length*2:4)>field.maxLength)return false;
   event.preventDefault();
-  if(start===end&&value[start-1]==="["&&value[start]==="]"){
-   field.setRangeText("[]]",start,end+1,"end");
-   field.setSelectionRange(start+1,start+1);
-  }else{
-   const selected=value.slice(start,end);
-   field.setRangeText("["+selected+"]",start,end,"end");
-   const caret=start+1+selected.length;
-   field.setSelectionRange(selected?start+1:caret,selected?caret:caret);
+  const insertion=pair?key+selected+"]".repeat(key.length):"{}}}";
+  if(!document.execCommand?.("insertText",false,insertion)){
+   if(key==="[")field.setRangeText("["+selected+"]",start,end,"end");
+   else field.setRangeText(insertion,start,end,"end");
+   field.dispatchEvent(new Event("input",{bubbles:true}));
   }
-  field.dispatchEvent(new Event("input",{bubbles:true}));
+  field.setSelectionRange(start+key.length,start+key.length+selected.length);
+  wikiCompletion.refresh(field);
   return true;
  }
- if(event.key==="]"&&start===end&&value[start]==="]"){
+ if(start!==end)return false;
+ if((key==="]"||key==="}")&&value[start]===key){
   event.preventDefault();
   field.setSelectionRange(start+1,start+1);
+  wikiCompletion.close();
   return true;
  }
- if(event.key==="Backspace"&&start===end&&value[start-1]==="["&&value[start]==="]"){
+ if(key==="Backspace"&&((value[start-1]==="["&&value[start]==="]")||
+    (value.slice(start-3,start+3)==="{{{}}}"))){
   event.preventDefault();
-  field.setRangeText("",start-1,start+1,"end");
-  field.dispatchEvent(new Event("input",{bubbles:true}));
+  const right=value[start]==="]"?1:3;
+  field.setSelectionRange(start-1,start+right);
+  if(!document.execCommand?.("delete")){
+   field.setRangeText("",start-1,start+right,"end");
+   field.dispatchEvent(new Event("input",{bubbles:true}));
+  }
   return true;
  }
  return false;
@@ -6863,6 +6985,7 @@ function createDiscussionSyntaxEditor(options={}){
   pre.scrollLeft=textarea.scrollLeft;
   renderColorPickers();
  };
+ wikiCompletion.bind(textarea,code,()=>true);
  textarea.addEventListener("keydown",event=>handleNamuSquareBracketKeydown(textarea,event));
   textarea.addEventListener("input",update);
  textarea.addEventListener("keyup",update);
@@ -7200,7 +7323,10 @@ function insertEditorMarkup(kind){
  insert(value,item[0].length,item[0].length+(selected||item[2]).length);
 }
 document.querySelectorAll("[data-markup]").forEach(button=>{
- button.addEventListener("click",()=>insertEditorMarkup(button.dataset.markup));
+ button.addEventListener("click",()=>{
+  insertEditorMarkup(button.dataset.markup);
+  if (["link","file","template"].includes(button.dataset.markup)) wikiCompletion.refresh(sourceInput);
+ });
 });
 $("home").onclick = event => {
   if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

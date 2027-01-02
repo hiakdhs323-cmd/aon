@@ -12,7 +12,7 @@ assert.ok(start >= 0 && end > start, "production highlighter source must be extr
 const context = {};
 vm.runInNewContext(
   app.slice(start, end) +
-    "\nglobalThis.__aonHighlighter = { highlightNamuInline, highlightNamuLine, highlightNamuColorValue, renderEditorHighlightLines, findNamuColorSourceOffset };",
+    "\nglobalThis.__aonHighlighter = { highlightNamuInline, highlightNamuLine, highlightNamuColorValue, renderEditorHighlightLines, findNamuColorSourceOffset, editorInsideCode, editorInLiteral };",
   context,
   { filename: "app.js#namumark-highlighter" }
 );
@@ -187,3 +187,46 @@ assert.equal(highlightedText("  }}}\t", true), "  }}}\t");
 assert.match(h.highlightNamuInline("[INCLUDE(문서)]"), /mk-syntax-link/);
 assert.match(h.highlightNamuInline("[Anchor(문단)]"), /mk-syntax-link/);
 assert.match(h.highlightNamuLine("  }}}  ", false), /mk-syntax-macro/);
+
+// Nesting must leave outer tokens in place. Check every unfinished prefix too:
+// the textarea and paint layer must never disagree, even by one character.
+const nestedSamples = [
+  ["'''굵게 [[서울|''수도'']] ~~취소~~ 끝'''", ["mk-bold-text","mk-link-target","mk-italic-text","mk-strike-text"]],
+  ["[[링크|{{{#f23 '''색''' [[파일:A|width=20]]}}} 뒤]]", ["mk-link-target","mk-color-value-has-picker","mk-bold-text","mk-file-label","mk-attribute-name"]],
+  ["[* [[각주|'''각주 내용''']] 마무리]", ["mk-footnote-token","mk-link-target","mk-bold-text"]],
+  ["[include(틀:테스트,값=[[서울|'''서울''']])]", ["mk-include-target","mk-link-target","mk-bold-text"]],
+  ["{{{+2 {{{#ff3 [[표시|__여기__]]}}} 끝}}}", ["mk-size-value","mk-color-value","mk-link-target","mk-underline-text"]],
+  ["||<bgcolor=#123>'''''[[서울]]'''''||[* [[파일:A]] ]||", ["mk-table-line","mk-attribute-name","mk-bold-text","mk-italic-text","mk-link-target","mk-footnote-token","mk-file-label"]],
+  ["__처음 ~~겹침__ 나머지~~ [[다음]]", ["mk-underline-text","mk-strike-text","mk-link-target"]],
+  ["== {{{#fff 문단 [[링크|[* [[각주]] ]]]}}} ==", ["mk-heading-text","mk-link-target","mk-footnote-token"]]
+];
+for (const [sample, classes] of nestedSamples) {
+  const result = h.highlightNamuLine(sample, false);
+  for (const cls of classes) assert.ok(result.includes(cls),sample + ": " + cls);
+  for (let i=0;i<=sample.length;i++) {
+    const prefix = sample.slice(0,i);
+    const html = h.highlightNamuLine(prefix, false);
+    assert.equal(highlightedText(prefix),prefix);
+    assert.equal((html.match(/<span\b/g)||[]).length,(html.match(/<\/span>/g)||[]).length);
+  }
+}
+assert.match(h.highlightNamuInline("'''[[링크]] 끝'''"), /mk-bold-text[^]*mk-link-target[^]*끝<\/span>/);
+assert.match(h.highlightNamuInline("'''[[링크|''내용'']]'''"), /mk-bold-text[^]*mk-link-target[^]*mk-italic-text/);
+assert.match(h.highlightNamuInline("[* [[서울]] 뒤]"), /mk-footnote-token[^]*mk-link-target[^]* 뒤\]<\/span>$/);
+for (const protectedText of ["{{{[[문서]] '''굵게'''}}}", "\\[[문서]]", "\x60[[문서]]\x60", "{{{#!syntax test [[링크]]}}}"]) {
+  assert.doesNotMatch(h.highlightNamuInline(protectedText),/mk-link-target|mk-bold-text/);
+  assert.equal(highlightedText(protectedText),protectedText);
+}
+const block = ["{{{#!wiki","{{{#!syntax js","[[안쪽]]","}}}","[[표시]]","}}}"];
+assert.equal((h.renderEditorHighlightLines(block).match(/mk-link-target/g)||[]).length,1);
+assert.equal(h.editorInsideCode(block,2),true);
+assert.equal(h.editorInsideCode(block,4),false);
+assert.equal(h.editorInsideCode(["{{{#!syntax text}}}"],1), false);
+assert.equal(h.editorInLiteral("'''[[문서|[* {{{#fff "),false);
+assert.equal(h.editorInLiteral("{{{코드 "),true);
+assert.equal(h.editorInLiteral("{{{코드}}} "),false);
+assert.equal(h.editorInLiteral("\x60코드 "),true);
+assert.equal(h.editorInLiteral("\\{{{코드 "),false);
+const deep = "[[a|".repeat(25000)+"원문"+"]]".repeat(25000);
+assert.equal(highlightedText(deep),deep);
+console.log("Editor nested syntax, partial typing, literal regions and depth limit passed.");

@@ -5481,3 +5481,48 @@ body[data-workspace=discussion] .main > #discussion-view[data-talk=acl] {
   }
 }
 .upload-form .upload-license-preview { min-width: 0; max-width: 100%; }
+
+/* Keep source delimiters distinct even inside another coloured expression.
+   These rules alter paint only, never the caret's line or glyph metrics. */
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-content,.mk-bold-text,.mk-italic-text,.mk-underline-text,.mk-strike-text,.mk-script-text) { color: inherit !important; }
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-link-target,.mk-syntax-link,.mk-file-label,.mk-file-name) { color: light-dark(#0757a6,#9cdcfe) !important; }
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-include-target,.mk-syntax-macro,.mk-macro-name,.mk-size-value) { color: light-dark(#984100,#ffac70) !important; }
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-footnote-token,.mk-syntax-footnote,.mk-syntax-format) { color: light-dark(#a42365,#ff9fcb) !important; }
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-syntax-table,.mk-external-url,.mk-syntax-directive,.mk-directive,.mk-magic) { color: light-dark(#6e3cb1,#d2adff) !important; }
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-category-label,.mk-category-name,.mk-anchor-target,.mk-syntax-attribute) { color: light-dark(#006e63,#68dcc4) !important; }
+:is(#editor-view #editor-highlight #editor-highlight-code, .discussion-code-highlight .discussion-code-highlight-content) :is(.mk-inline-code,.mk-code-line,.mk-code-fence) { color: light-dark(#47586a,#b0c0cf) !important; }
+
+/* Suggestions float beside the highlighted caret and never change text metrics. */
+#wiki-completions {
+  position: fixed; z-index: 10021; box-sizing: border-box; margin: 0;
+  border: 1px solid var(--wiki-border); border-radius: 8px;
+  box-shadow: 0 5px 18px rgb(0 0 0 / .17); background: var(--wiki-panel);
+  color: var(--wiki-text); font: 400 .9rem/1.45 var(--wiki-font);
+  overscroll-behavior: contain; overflow: auto; scrollbar-width: thin;
+  padding: 0 4px 4px; user-select: none; touch-action: pan-y;
+}
+#wiki-completions[hidden] { display: none !important; }
+#wiki-completions .wiki-completion-label {
+  position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between;
+  padding: 8px 8px 6px; font-size: .77rem; font-weight: 600;
+  color: var(--wiki-muted); background: var(--wiki-panel);
+}
+#wiki-completions .wiki-completion-label span { font-weight: 400; font-size: .72rem; }
+#wiki-completions [role=option] {
+  display: flex; align-items: center; gap: 9px; cursor: pointer;
+  min-height: 34px; padding: 3px 9px; border-radius: 5px; box-sizing: border-box;
+}
+#wiki-completions [role=option] > span:not(.aon-ui-icon) {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0;
+}
+#wiki-completions [role=option] .aon-ui-icon { width: 14px; height: 14px; flex: none; color: var(--wiki-muted); }
+#wiki-completions [role=option] small { margin-left: auto; white-space: nowrap; color: var(--wiki-muted); font-size: .76rem; }
+#wiki-completions [aria-selected=true] { background: color-mix(in srgb, var(--wiki-link) 14%, var(--wiki-panel)); }
+#wiki-completions b, #wiki-completions [aria-selected=true] .aon-ui-icon { color: var(--wiki-link); }
+@media (hover:hover) {
+  #wiki-completions [role=option]:hover { background: color-mix(in srgb, var(--wiki-link) 21%, var(--wiki-panel)); }
+}
+@media (pointer:coarse) {
+  #wiki-completions .wiki-completion-label span { display: none; }
+  #wiki-completions [role=option] { min-height: 43px; }
+}

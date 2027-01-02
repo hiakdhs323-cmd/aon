@@ -240,11 +240,14 @@ assert.doesNotMatch(read("index.html"), /editor-monaco\/monaco\.(?:js|css)|edito
 assert.match(app, /function highlightNamuLine\(/, "editor must keep the original NamuMark token highlighter");
 assert.ok(app.includes("function handleNamuSquareBracketKeydown("), "editor must auto-pair square brackets while typing");
 assert.ok(app.includes('field.setRangeText("["+selected+"]",start,end,"end")'), "opening square brackets must insert a closing bracket and keep the caret inside");
-assert.ok(app.includes('token==="[*"||token==="[^"'), "footnote opening markers must receive their own syntax token");
-assert.ok(app.includes('mk-footnote-token') && app.includes("escapeHighlightText(token)+'</span>'"), "the complete footnote expression must be rendered as one consistently coloured token");
+const renderFootnote = require("node:vm").runInNewContext(
+  app.slice(app.indexOf("function escapeHighlightText("), app.indexOf("function handleNamuSquareBracketKeydown(")) +
+    "\nhighlightNamuInline");
+assert.match(renderFootnote("[* 각주 본문]"), /mk-footnote-token[^]*mk-syntax-footnote[^]*각주 본문\]<\/span>$/);
+assert.match(renderFootnote("[^ 참조]"), /mk-syntax-footnote/);
+assert.match(renderFootnote("[* [[문서]]"), /mk-footnote-token[^]*mk-link-target/);
 assert.match(read("style.css"), /#editor-highlight code \.mk-footnote-token[^}]*color:#b42372!important/, "footnote marker, body and closing bracket must share one light-theme colour");
 assert.match(read("style.css"), /html\[data-theme="dark"\] #editor-highlight code \.mk-footnote-token[^}]*color:#ff7eb6!important/, "the complete footnote token must use one dark-theme colour");
-assert.ok(app.includes("\\[\\*[^\\]\\n]*(?:\\]|$)"), "unfinished [* footnotes must be highlighted before the closing bracket is typed");
 assert.ok(read("style.css").includes("text-decoration-line:line-through!important"), "completed strike-through markup must visibly draw a line through its text");
 assert.ok(read("style.css").includes("text-decoration-line:underline!important"), "completed underline markup must visibly underline its text");
 assert.ok(read("style.css").includes("font-weight:700!important"), "completed bold markup must be visibly bold");
