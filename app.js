@@ -1,3 +1,4 @@
+import {syncParserLab} from "./src/parser-lab.js";
 import { createWikiCompletion } from "./src/wiki-completion.js";
 import { mountProfile, updateAvatar } from "./src/profile.js";
 import { assetNotices } from "./src/asset-notices.js";
@@ -315,6 +316,10 @@ async function refreshIdentity(fallbackUser){
   }
  }
  syncAccountButton();
+  if (!isWikiAdmin || contributionBlocked || loggedInName!==parserOwner) {
+   if (parserOwner) toggleParser(false);
+  }
+  syncParserLab(document.querySelector('#member-view[data-page="info"] .member-form'),api,isWikiAdmin&&!contributionBlocked?loggedInName:"",previewingParser(),toggleParser);
   setAonIconLabel($("labs"),"file-code","엔진 정보");
   setAonIconLabel($("change-password"),"lock-keyhole","비밀번호 변경");
  $("editor-linkcolor-help").hidden=!isWikiAdmin;
@@ -828,9 +833,50 @@ async function ensureCurrentContentForEdit(){
  currentContent=String(data.page.content||"");
  return currentContent;
 }
+// Intentionally memory-only. Another tab or sign-in never inherits this mode.
+let parserOwner="";
+function previewingParser(){
+ return !!parserOwner && parserOwner===loggedInName && isWikiAdmin && !contributionBlocked;
+}
+function toggleParser(on) {
+ parserOwner=on&&isWikiAdmin&&!contributionBlocked?loggedInName:"";
+ $("aonix-reader-notice")?.remove();
+ const toggle=$("aonix-reader-toggle");
+ if(toggle)toggle.checked=previewingParser();
+ if(memberReturn) memberReturn.refresh=true;
+ else if(currentTitle && !document.body.dataset.workspace && !currentRevisionId && !currentDiscussionView)
+   loadPage(currentTitle,false);
+}
+function showReaderNotice(data){
+ $("aonix-reader-notice")?.remove();
+ if(!previewingParser())return;
+ const box=document.createElement("div");
+ box.id="aonix-reader-notice";
+ box.style.cssText="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0;font-size:.88rem;color:var(--wiki-muted)";
+ box.textContent=data.engine==="aonix-test"?"Aonix 자체 파서 테스트 · 이 탭에서만 사용 중":"자체 파서 테스트 실패 · 기존 파서로 표시 중";
+ const off=addText(box,"button","테스트 끄기");
+ off.type="button";
+ off.className="title-button";
+ off.onclick=()=>toggleParser(false);
+ $("article").before(box);
+}
 async function getRenderedDocument(title){
  const key=String(title||"").trim();
  if(!key)return null;
+ if(previewingParser()){
+  const owner=parserOwner;
+  try {
+   const data=await api("/api/render?title="+encodeURIComponent(key)+"&aonix=1",{cache:"no-store",background:true});
+   if(previewingParser()&&owner===parserOwner&&data.engine==="aonix-test")return data;
+  }catch(error){
+   if(error.status===403&&owner===parserOwner){
+    parserOwner="";
+    $("aonix-lab")?.remove();
+    $("aonix-reader-notice")?.remove();
+   }
+  }
+  return api("/api/render?title="+encodeURIComponent(key),{cache:"no-store"});
+ }
  const cached=renderedDocumentCache.get(key);
  if(cached&&cached.expiresAt>Date.now())return {...cached.value, refreshStar:true};
  if(cached)renderedDocumentCache.delete(key);
@@ -4758,6 +4804,7 @@ function renderDocumentMetadata(article, metadata, docTitle, categorySource = nu
 }
 
 async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
+ $("aonix-reader-notice")?.remove();
  currentRevisionId = revisionId;
  historyRobots(!!revisionId);
  currentDiscussionView=false;
@@ -4814,7 +4861,7 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
    await renderRevisionPage(revision, requestId);
    return;
   }
-  const data=await getRenderedDocument(title);
+  let data=await getRenderedDocument(title);
   if(requestId!==pageNavigationSequence)return;
   $("edit").disabled=false;
   if(data.image && !data.page) {
@@ -4865,7 +4912,16 @@ async function loadPage(title,pushRoute=true,anchor="",revisionId=null){
   if(redirect&&redirect[1].trim()!==title){loadPage(redirect[1].trim(),true);return}
   syncDocumentEditControls();
   const article=$("article");
-  const renderMetadata = await renderNamuMarkup(currentContent, article, data.page.title || title, data, () => requestId === pageNavigationSequence);
+  const paintArticle=()=>renderNamuMarkup(currentContent, article, data.page.title || title, data, ()=>requestId===pageNavigationSequence);
+  let renderMetadata;
+  try{renderMetadata=await paintArticle()}
+  catch(error){
+   if(data.engine!=="aonix-test"||requestId!==pageNavigationSequence)throw error;
+   data=await api("/api/render?title="+encodeURIComponent(title),{cache:"no-store"});
+   if(requestId!==pageNavigationSequence)return;
+   renderMetadata=await paintArticle();
+  }
+  if(requestId===pageNavigationSequence)showReaderNotice(data);
   if(requestId!==pageNavigationSequence || !renderMetadata)return;
   renderDocumentMetadata(article, renderMetadata, data.page.title || title, data.page.content || null);
   if (data.image) renderFilePanel(data.image, renderMetadata.fileDetails);
@@ -5483,6 +5539,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     heading.focus({preventScroll: true});
     return;
   } else {
+    form.onsubmit=event=>event.preventDefault();
     addText(form, "h2", "Aonix (아오닉스)");
     addText(form, "p", "지식을 연결하는 위키 엔진");
     const details = document.createElement("dl");
@@ -5494,6 +5551,7 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     }
     form.append(details);
     addText(form, "p", "편집기 미리보기와 저장한 문서에 같은 나무마크 문법이 적용됩니다.");
+    syncParserLab(form,api,isWikiAdmin&&!contributionBlocked?loggedInName:"",previewingParser(),toggleParser);
     heading.focus({preventScroll: true});
     return;
   }
