@@ -5487,13 +5487,13 @@ function openMemberPage(mode, push = true, username = "", message = "") {
     addText(form, "p", "지식을 연결하는 위키 엔진");
     const details = document.createElement("dl");
     for (const [term, description] of [
-      ["렌더링 엔진", "나무마크 (서버 렌더링)"], ["서버", "Node.js"], ["문서 저장소", "SQLite"]
+      ["엔진 버전", "Aonix 1.0.0"], ["지원 문법", "나무마크"]
     ]) {
       addText(details, "dt", term);
       addText(details, "dd", description);
     }
     form.append(details);
-    addText(form, "p", "문서를 열면 서버에서 나무마크를 HTML로 변환합니다. 브라우저에서는 각주와 접기 기능을 연결합니다. 편집기 미리보기에도 같은 렌더링 엔진을 사용합니다.");
+    addText(form, "p", "편집기 미리보기와 저장한 문서에 같은 나무마크 문법이 적용됩니다.");
     heading.focus({preventScroll: true});
     return;
   }
